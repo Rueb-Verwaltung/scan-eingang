@@ -134,6 +134,23 @@ const OD = {
       method: "PATCH", body: { name, parentReference: { id: zielId } },
     });
   },
+  // Kopie in einen zweiten Ordner. OneDrive kopiert im Hintergrund; danach wird geprüft, ob die Kopie angekommen ist.
+  async kopieren(id, zielId, name, zielPfad) {
+    const res = await graph(`${GRAPH}/items/${encodeURIComponent(id)}/copy?@microsoft.graph.conflictBehavior=fail`, {
+      method: "POST", body: { parentReference: { driveId: await this.driveId(), id: zielId }, name }, roh: true,
+    });
+    if (res.status === 409) throw new Error(`Im zweiten Ordner gibt es schon „${name}“.`);
+    if (!res.ok) throw new Error(`Kopie in den zweiten Ordner fehlgeschlagen (${res.status}).`);
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (await this.element(`${zielPfad}/${name}`)) return true;
+    }
+    throw new Error(`Die Kopie in „${zielPfad}“ ist noch nicht angekommen. Bitte später im OneDrive nachsehen.`);
+  },
+  async driveId() {
+    if (!this._driveId) this._driveId = (await graph(`${GRAPH}?$select=id`)).id;
+    return this._driveId;
+  },
   // JSON-Datei lesen; gibt { daten, etag } oder null
   async jsonLesen(pfad) {
     const meta = await graph(`${pfadUrl(pfad)}?select=id,eTag,@microsoft.graph.downloadUrl`);

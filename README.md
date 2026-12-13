@@ -3,6 +3,7 @@
 Web-App für das Handy: Gescannte Dokumente prüfen, To-Dos abarbeiten und nach Bestätigung im OneDrive ablegen.
 
 - **Eingang:** neue Scans aus `OneDrive/Scans` mit Vorschlag für Dateiname, Ordner und To-Do
+- **Zwei Orte:** optional zusätzlich eine Kopie in einem zweiten Ordner (z. B. Belege + Steuern)
 - **To-Dos:** Dokumente mit offener Aufgabe, nach Frist sortiert; nach „Erledigt“ ein Ablagevorschlag
 - **Mehr:** Testmodus, Protokoll, Darstellung, Konto
 
