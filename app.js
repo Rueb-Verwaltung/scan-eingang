@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.5";
+const VERSION = "1.6";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -136,7 +136,7 @@ function viewMehr() {
     <button class="eintrag" id="m-laden"><span class="e-text">Neu laden</span>${ic("pfeil", "pfeil")}</button>
   </div>
   <div class="gruppe"><h2>E-Mails</h2>
-    <div class="eintrag"><span class="e-text">Outlook-Ordner „${esc(CFG.outlookOrdner)}“<span class="e-sub">E-Mail in Outlook (PC, Browser oder Handy) in diesen Ordner verschieben, dann im Eingang „Aus Outlook holen“. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Danach liegt die E-Mail in „${esc(CFG.outlookOrdner)}/Übernommen“. Den Ordner legt die App beim ersten Abholen selbst an.</span></span></div>
+    <div class="eintrag"><span class="e-text">Outlook-Ordner „${esc(CFG.outlookOrdner)}“<span class="e-sub">„Aus Outlook holen“ zeigt die letzten E-Mails aus dem Posteingang zur Auswahl; nichts muss verschoben werden. Übernommene E-Mails bleiben im Posteingang und erhalten die Kategorie „${esc(CFG.outlookKategorie)}“. Wer lieber verschiebt: E-Mails im Ordner „${esc(CFG.outlookOrdner)}“ werden ohne Auswahl übernommen. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Danach liegt die E-Mail in „${esc(CFG.outlookOrdner)}/Übernommen“. Den Ordner legt die App beim ersten Abholen selbst an.</span></span></div>
     <div class="eintrag"><span class="e-text">Outlook am PC<span class="e-sub">E-Mail aus Outlook auf den Desktop ziehen (wird zur .msg- bzw. .eml-Datei), dann diese Datei ins Hochlade-Feld ziehen. Anhänge bleiben in der E-Mail enthalten.</span></span></div>
     <div class="eintrag"><span class="e-text">Outlook im Browser<span class="e-sub">E-Mail öffnen → ⋯ → Speichern unter (.eml) → Datei ins Hochlade-Feld ziehen.</span></span></div>
     <div class="eintrag"><span class="e-text">Handy<span class="e-sub">Anhang öffnen → Teilen → In Dateien sichern, dann hier „Auswählen“. Ganze E-Mail: Drucken → mit zwei Fingern aufziehen → als PDF teilen.</span></span></div>
@@ -415,18 +415,41 @@ addEventListener("drop", (e) => {
   hochladen(e.dataTransfer?.files || []);
 });
 
+async function mailsUebernehmen(mails, ordnerId) {
+  let n = 0;
+  for (const [i, m] of mails.entries()) {
+    status(`E-Mail ${i + 1}/${mails.length}: ${m.subject || "(ohne Betreff)"}`);
+    n += (await OUTLOOK.uebernehmen(m, ordnerId)).length;
+  }
+  status(`${mails.length} E-Mail${mails.length === 1 ? "" : "s"} übernommen, ${n} Datei${n === 1 ? "" : "en"} im Eingang`);
+  await neuLaden();
+}
+const mailDatum = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); };
 async function ausOutlookHolen(knopf) {
   knopf.disabled = true; knopf.textContent = "Outlook wird gelesen …";
   try {
+    // 1. was im Ordner „Scan-Eingang“ liegt, kommt wie bisher automatisch
     const { ordnerId, mails } = await OUTLOOK.mails();
-    if (!mails.length) { status(`Keine E-Mails im Outlook-Ordner „${CFG.outlookOrdner}“.`); return; }
-    let n = 0;
-    for (const [i, m] of mails.entries()) {
-      status(`E-Mail ${i + 1}/${mails.length}: ${m.subject || "(ohne Betreff)"}`);
-      n += (await OUTLOOK.uebernehmen(m, ordnerId)).length;
-    }
-    status(`${mails.length} E-Mail${mails.length === 1 ? "" : "s"} übernommen, ${n} Datei${n === 1 ? "" : "en"} im Eingang`);
-    await neuLaden();
+    if (mails.length) await mailsUebernehmen(mails, ordnerId);
+    // 2. Posteingang zur Auswahl
+    const liste = await OUTLOOK.posteingang();
+    if (!liste.length) { status("Der Posteingang ist leer."); return; }
+    const schon = (m) => (m.categories || []).includes(CFG.outlookKategorie);
+    const zeilen = liste.map((m, i) => `<label class="mail-zeile${schon(m) ? " schon" : ""}">
+        <input type="checkbox" name="m" value="${i}">
+        <span class="e-text">${esc(m.subject || "(ohne Betreff)")}
+          <span class="e-sub">${esc(m.from?.emailAddress?.name || m.from?.emailAddress?.address || "")} · ${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · mit Anhang" : ""}${schon(m) ? " · schon übernommen" : ""}</span></span>
+      </label>`).join("");
+    const dlg = blattOeffnen(blattHtml("Aus dem Posteingang",
+      `<p class="mail-hinweis">Antippen, was in den Eingang soll. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Die E-Mail bleibt im Posteingang und erhält die Kategorie „${esc(CFG.outlookKategorie)}“.</p>
+       <div class="feldgruppe">${zeilen}</div>`,
+      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="mw-ok" disabled>Übernehmen</button>`, "mwform"));
+    const gewaehlt = () => $$("input[name=m]:checked", dlg).map((x) => liste[+x.value]);
+    dlg.addEventListener("change", () => { const n = gewaehlt().length; $("#mw-ok").disabled = !n; $("#mw-ok").textContent = n ? `${n} übernehmen` : "Übernehmen"; });
+    $("#mwform").addEventListener("submit", async (e) => {
+      e.preventDefault(); const wahl = gewaehlt(); dlg.close();
+      try { await mailsUebernehmen(wahl, null); } catch (err) { fehler(err); }
+    });
   } catch (e) {
     if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden (Zugriff auf E-Mails bestätigen)."));
     else fehler(e);

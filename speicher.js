@@ -206,6 +206,11 @@ const OUTLOOK = {
     if (j?.value?.length) return j.value[0].id;
     return (await graph(basis, { method: "POST", body: { displayName: name } })).id;
   },
+  // Posteingang direkt: die letzten E-Mails zur Auswahl, ohne sie vorher verschieben zu müssen
+  async posteingang(anzahl = 40) {
+    const j = await graph(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories&$top=${anzahl}&$orderby=receivedDateTime desc`);
+    return j?.value || [];
+  },
   async mails() {
     const id = await this.ordner(CFG.outlookOrdner);
     const j = await graph(`${MAIL}/mailFolders/${encodeURIComponent(id)}/messages?$select=id,subject,from,receivedDateTime,hasAttachments&$top=50&$orderby=receivedDateTime desc`);
@@ -235,8 +240,14 @@ const OUTLOOK = {
       await OD.hochladen(CFG.eingang, new File([blob], name, { type: "message/rfc822" }));
       namen.push(name);
     }
-    const uebernommen = await this.ordner("Übernommen", ordnerId);
-    await graph(`${MAIL}/messages/${encodeURIComponent(mail.id)}/move`, { method: "POST", body: { destinationId: uebernommen } });
+    if (ordnerId) {
+      const uebernommen = await this.ordner("Übernommen", ordnerId);
+      await graph(`${MAIL}/messages/${encodeURIComponent(mail.id)}/move`, { method: "POST", body: { destinationId: uebernommen } });
+    } else {
+      // aus dem Posteingang: E-Mail bleibt liegen, bekommt nur die Kategorie als Merker
+      const kat = [...new Set([...(mail.categories || []), CFG.outlookKategorie])];
+      await graph(`${MAIL}/messages/${encodeURIComponent(mail.id)}`, { method: "PATCH", body: { categories: kat } });
+    }
     return namen;
   },
 };

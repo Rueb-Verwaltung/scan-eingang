@@ -8,5 +8,6 @@ window.SCAN_CONFIG = {
   eingang: "Scans",                                      // hier legt der ScanSnap ab
   offen: "Scans/_Offen",                                 // Dokumente mit offenem To-Do
   daten: "Scans/_Scan-Eingang",                          // Vorschläge von Claude und Status der App
-  outlookOrdner: "Scan-Eingang",                         // Outlook-Ordner, aus dem die App E-Mails abholt
+  outlookOrdner: "Scan-Eingang",
+  outlookKategorie: "Scan-Eingang",                      // Merker an übernommenen E-Mails im Posteingang                         // Outlook-Ordner, aus dem die App E-Mails abholt
 };

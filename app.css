@@ -418,3 +418,13 @@ a.zeile { color: inherit; text-decoration: none; }
 .aktion-werte { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 14px 12px; font-size: 13px; }
 .aktion-werte dt { color: var(--text-2); }
 .aktion-werte dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Auswahl aus dem Posteingang */
+.mail-hinweis { margin: 4px 4px 12px; color: var(--text-2); font-size: 14px; }
+.mail-zeile { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border-top: 1px solid var(--linie); cursor: pointer; }
+.mail-zeile:first-child { border-top: 0; }
+.mail-zeile input { flex: none; width: 22px; height: 22px; accent-color: var(--akzent); }
+.mail-zeile .e-text { min-width: 0; overflow-wrap: anywhere; }
+.mail-zeile.schon .e-text { color: var(--text-2); }
+.mail-zeile .e-text { flex: 1; }
+.mail-zeile .e-sub { display: block; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
