@@ -1,0 +1,40 @@
+# Scan-Eingang
+
+Web-App für das Handy: Gescannte Dokumente prüfen, To-Dos abarbeiten und nach Bestätigung im OneDrive ablegen.
+
+- **Eingang:** neue Scans aus `OneDrive/Scans` mit Vorschlag für Dateiname, Ordner und To-Do
+- **To-Dos:** Dokumente mit offener Aufgabe, nach Frist sortiert; nach „Erledigt“ ein Ablagevorschlag
+- **Mehr:** Testmodus, Protokoll, Darstellung, Konto
+
+## Wer macht was
+
+| Teil | Wer |
+|---|---|
+| Scannen nach `OneDrive/Scans` (durchsuchbares PDF) | ScanSnap |
+| Lesen und Vorschlag (`Scans/_Scan-Eingang/vorschlaege.json`) | Claude über das bestehende Abo, siehe `CLAUDE-ANLEITUNG.md` |
+| Prüfen, bestätigen, umbenennen, verschieben (`status.json`) | diese App |
+
+Nichts wird ohne Bestätigung verschoben. Im **Testmodus** (Standard) wird gar nichts verschoben.
+Korrekturen an Vorschlägen landen im Protokoll; Claude berücksichtigt sie beim nächsten Durchlauf.
+
+## Datenschutz
+
+Dieses Repository enthält **nur Programmcode, keine Dokumente oder Daten**.
+Die App spricht nach der Microsoft-Anmeldung direkt mit dem eigenen OneDrive (Microsoft Graph).
+
+## Einrichtung (einmalig)
+
+1. **Umleitungs-URI ergänzen** – <https://entra.microsoft.com> → App-Registrierungen → *Real Cash* →
+   Authentifizierung → Single-Page-Anwendung → URI hinzufügen: `https://rueb-verwaltung.github.io/scan-eingang/`
+2. **GitHub Pages** – Repository → Settings → Pages → *Deploy from a branch* → `main` / `/ (root)`
+3. **ScanSnap Home** – Profil: Speicherort `OneDrive\Scans`, Dateiformat PDF, „durchsuchbares PDF“, Sprache Deutsch
+4. **Auf dem Handy** – Seite öffnen → Teilen → **Zum Home-Bildschirm**
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `config.js` | Anmeldung, Ordnerpfade |
+| `speicher.js` | Anmeldung, OneDrive-Zugriff, Status speichern |
+| `app.js`, `app.css` | Oberfläche (Gestaltung wie Real Cash) |
+| `CLAUDE-ANLEITUNG.md` | Regeln für Claude: Namensmuster, Ordner, To-Do-Erkennung, Dateiformat |

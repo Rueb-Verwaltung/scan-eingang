@@ -1,0 +1,386 @@
+/* Scan-Eingang – Oberfläche.
+   Drei Bereiche: Eingang · To-Dos · Mehr. Alles Bedienbare unten (wie Real Cash).
+   Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
+"use strict";
+
+const VERSION = "1.0";
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+
+const ICON = {
+  eingang: "M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20M4 13.5 6.5 5h11l2.5 8.5V19H4z",
+  todos: "M4 6.5l1.5 1.5L8.5 5M11 7h9M4 12.5l1.5 1.5 3-3M11 13h9M11 19h9M5.5 19h.01",
+  mehr: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  pfeil: "M9 6l6 6-6 6",
+  oeffnen: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+  dokument: "M7 3.5h7l4 4V20.5H7zM14 3.5v4h4",
+  frist: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2",
+  warten: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12h.01M12 12h.01M15.5 12h.01",
+  gut: "M5 12.5l4.5 4.5L19 7.5",
+};
+const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
+
+const BEREICHE = [["eingang", "Eingang"], ["todos", "To-Dos"], ["mehr", "Mehr"]];
+const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "eingang"; };
+
+/* ---------- Hilfen ---------- */
+const heuteIso = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const datumDe = (iso) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "");
+const zeitDe = (iso) => { try { return new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+const ordnerKurz = (p) => String(p || "").split("/").filter(Boolean).slice(-2).join(" › ");
+const testmodus = () => S.status?.testmodus !== false;
+const konto = () => LS.get("konto", null);
+function fristKlasse(f) { if (!f) return ""; const h = heuteIso(); if (f < h) return "neg"; const in7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10); return f <= in7 ? "bald" : ""; }
+function imTestGeprueft(id) { return (S.status?.protokoll || []).some((p) => p.id === id && p.test); }
+function ordnerListe() {
+  const set = new Set(S.vorschlaege?.ordner || []);
+  for (const p of S.status?.protokoll || []) if (p.ordner && !p.todo) set.add(p.ordner);
+  return [...set].sort((a, b) => a.localeCompare(b, "de"));
+}
+
+/* ---------- Ansicht ---------- */
+function render() {
+  if (!S.status) return;
+  const b = aktuellerBereich();
+  $(".nav").hidden = false;
+  $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
+  const main = $("#inhalt");
+  main.innerHTML = (b === "eingang" ? viewEingang : b === "todos" ? viewTodos : viewMehr)();
+  binde(main);
+  standAktuell();
+  masse();
+}
+function masse() { document.documentElement.style.setProperty("--nav-h", $(".nav").offsetHeight + "px"); }
+addEventListener("resize", masse);
+
+function testBanner() {
+  return testmodus() ? `<div class="karte test-banner"><b>Testmodus</b><span>Die App zeigt nur an, was passieren würde. Es wird nichts verschoben oder umbenannt. Ausschalten unter Mehr.</span></div>` : "";
+}
+
+function viewEingang() {
+  const liste = S.eingang;
+  if (!liste.length) {
+    return testBanner() + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(CFG.eingang)}“.</p>
+      <p class="hinweis">Neue Scans erscheinen hier, sobald der ScanSnap sie dort abgelegt hat.</p></div>`;
+  }
+  const mit = liste.filter((d) => vorschlagFuer(d)), ohne = liste.filter((d) => !vorschlagFuer(d));
+  let html = testBanner();
+  if (mit.length) {
+    html += `<div class="karte"><div class="karte-kopf"><h2>Bitte prüfen</h2><span class="neben">${mit.length}</span></div><ul class="liste">`;
+    for (const d of mit) {
+      const v = vorschlagFuer(d);
+      const unsicher = v.sicherheit === "niedrig";
+      html += `<li><button class="zeile" data-pruefen="${esc(d.id)}">
+        <span class="z-icon">${ic(v.todo ? "frist" : "dokument")}</span>
+        <span class="zeile-haupt">
+          <span class="zeile-titel">${esc(v.dateiname || d.name)}</span>
+          <span class="zeile-sub">${v.todo ? `<span class="${fristKlasse(v.todo.frist)}">To-Do${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}</span>` : `<span>${esc(ordnerKurz(v.zielordner))}</span>`}
+            ${unsicher ? `<span class="chip-gelb">unsicher</span>` : ""}${imTestGeprueft(d.id) ? `<span>im Test geprüft</span>` : ""}</span>
+        </span>${ic("pfeil", "pfeil")}</button></li>`;
+    }
+    html += `</ul></div>`;
+  }
+  if (ohne.length) {
+    html += `<div class="karte"><div class="karte-kopf"><h2>Wartet auf Claude</h2><span class="neben">${ohne.length}</span></div><ul class="liste">`;
+    for (const d of ohne) {
+      html += `<li><a class="zeile" href="${esc(d.webUrl)}" target="_blank" rel="noopener">
+        <span class="z-icon leise">${ic("warten")}</span>
+        <span class="zeile-haupt"><span class="zeile-titel">${esc(d.name)}</span>
+        <span class="zeile-sub"><span>eingegangen ${esc(zeitDe(d.createdDateTime))}</span></span></span>${ic("oeffnen", "pfeil")}</a></li>`;
+    }
+    html += `</ul><p class="hinweis">Claude liest diese Scans, sobald Sie im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
+  }
+  return html;
+}
+
+function todoDaten(d) {
+  const t = S.status.todos?.[d.id];
+  if (t) return t;
+  const v = vorschlagFuer(d);
+  return { text: v?.todo?.text || "", frist: v?.todo?.frist || "", dateiname: v?.dateiname || d.name, zielordner: v?.zielordner || "", zusammenfassung: v?.zusammenfassung || "" };
+}
+
+function viewTodos() {
+  let html = testBanner();
+  if (!S.offen.length) return html + `<div class="karte"><p class="leer">Keine offenen To-Dos.</p></div>`;
+  const l = S.offen.map((d) => ({ d, t: todoDaten(d) })).sort((a, b) => (a.t.frist || "9999").localeCompare(b.t.frist || "9999"));
+  html += `<div class="karte"><div class="karte-kopf"><h2>Offen</h2><span class="neben">${l.length}</span></div><ul class="liste">`;
+  for (const { d, t } of l) {
+    const fk = fristKlasse(t.frist);
+    html += `<li><button class="zeile" data-todo="${esc(d.id)}">
+      <span class="datum ${fk}">${t.frist ? `<b>${t.frist.slice(8, 10)}</b>${t.frist.slice(5, 7)}.${t.frist.slice(2, 4)}` : "–"}</span>
+      <span class="zeile-haupt"><span class="zeile-titel">${esc(t.text || "To-Do")}</span>
+      <span class="zeile-sub"><span>${esc(t.dateiname || d.name)}</span>${fk === "neg" ? `<span class="neg">überfällig</span>` : ""}</span></span>
+      ${ic("pfeil", "pfeil")}</button></li>`;
+  }
+  return html + `</ul></div>`;
+}
+
+function viewMehr() {
+  const k = konto(), st = S.vorschlaege?.stand;
+  const prot = (S.status.protokoll || []).slice(-15).reverse();
+  return `
+  <div class="gruppe"><h2>Verarbeitung</h2>
+    <button class="eintrag" id="m-test"><span class="e-text">Testmodus<span class="e-sub">${testmodus() ? "An: es wird nichts verschoben" : "Aus: Bestätigen verschiebt und benennt um"}</span></span><span class="e-wert">${testmodus() ? "An" : "Aus"}</span></button>
+    <div class="eintrag"><span class="e-text">Vorschläge von Claude<span class="e-sub">${st ? "zuletzt erstellt " + esc(zeitDe(st)) : "noch keine"} · Neue Scans: im Claude-Chat „Scans verarbeiten“ schreiben</span></span></div>
+    <button class="eintrag" id="m-laden"><span class="e-text">Neu laden</span>${ic("pfeil", "pfeil")}</button>
+  </div>
+  <div class="gruppe"><h2>Ordner im OneDrive</h2>
+    <div class="eintrag"><span class="e-text">Eingang<span class="e-sub">${esc(CFG.eingang)}</span></span></div>
+    <div class="eintrag"><span class="e-text">Offene To-Dos<span class="e-sub">${esc(CFG.offen)}</span></span></div>
+    <div class="eintrag"><span class="e-text">Vorschläge und Protokoll<span class="e-sub">${esc(CFG.daten)}</span></span></div>
+  </div>
+  <div class="gruppe"><h2>Protokoll</h2>
+    ${prot.length ? prot.map((p) => `<div class="eintrag"><span class="e-text">${esc(p.nach || p.von)}<span class="e-sub">${esc(zeitDe(p.zeit))} · ${p.erledigt ? "erledigt, " : ""}${p.todo ? "zu den To-Dos" : "nach " + esc(ordnerKurz(p.ordner))}${p.test ? " · Test, nicht ausgeführt" : ""}${p.wer ? " · " + esc(p.wer) : ""}</span></span></div>`).join("") : `<div class="eintrag"><span class="e-text leise">Noch nichts abgelegt.</span></div>`}
+  </div>
+  <div class="gruppe"><h2>Darstellung</h2>
+    <div class="seg-feld"><div class="segment" id="m-design">${[["dunkel", "Dunkel"], ["hell", "Hell"], ["automatisch", "Wie System"]].map(([w, t]) => `<button type="button" data-w="${w}" aria-pressed="${LS.get("design", "dunkel") === w}">${t}</button>`).join("")}</div></div>
+  </div>
+  <div class="gruppe"><h2>Konto</h2>
+    <div class="eintrag"><span class="e-text">${esc(k?.name || "Angemeldet")}<span class="e-sub">${esc(k?.mail || "")}</span></span></div>
+    <button class="eintrag gefahr" id="m-ab"><span class="e-text">Abmelden</span></button>
+  </div>
+  <p class="fuss">Scan-Eingang ${VERSION}</p>`;
+}
+
+/* ---------- Blätter ---------- */
+const blattHtml = (titel, inhalt, leiste, formId = "bform") =>
+  `<form class="blatt-form" id="${formId}" novalidate>
+    <header class="blatt-titel"><h2 id="dlg-titel">${titel}</h2></header>
+    <div class="blatt-inhalt">${inhalt}</div>
+    <footer class="blatt-leiste">${leiste}</footer>
+  </form>`;
+function blattOeffnen(html, { dlg = $("#dlg"), klein = false } = {}) {
+  dlg.className = "blatt" + (klein ? " klein" : "");
+  dlg.innerHTML = html;
+  $$("[data-zu]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+  if (!dlg.open) dlg.showModal();
+  return dlg;
+}
+const blattOffen = () => $("#dlg").open || $("#dlg2").open;
+for (const id of ["dlg", "dlg2"]) { const d = document.getElementById(id); d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); }
+function frage(titel, text, { ja = "Ja" } = {}) {
+  return new Promise((fertig) => {
+    const dlg = $("#dlg2"); let antwort = false;
+    blattOeffnen(blattHtml(titel, `<p style="margin:4px 4px 8px;color:var(--text-2)">${esc(text)}</p>`,
+      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer">${esc(ja)}</button>`, "frform"), { dlg, klein: true });
+    $("#frform").addEventListener("submit", (e) => { e.preventDefault(); antwort = true; dlg.close(); });
+    dlg.addEventListener("close", () => fertig(antwort), { once: true });
+  });
+}
+
+const ordnerDatalist = () => `<datalist id="ordnerliste">${ordnerListe().map((o) => `<option value="${esc(o)}">`).join("")}</datalist>`;
+const feldText = (id, label, wert, extra = "") =>
+  `<div class="feld block"><label for="${id}">${label}</label><input id="${id}" name="${id}" value="${esc(wert)}" autocomplete="off" ${extra}></div>`;
+function infoBlock(v) {
+  if (!v) return "";
+  const zeilen = [["Absender", v.absender], ["Datum", datumDe(v.datum)], ["Person", v.person], ["Art", { R: "Rechnung", G: "Gutschrift", L: "Lieferschein", S: "Sonstiges", Z: "Zertifikat" }[v.art] || v.art]].filter(([, w]) => w);
+  return `<div class="feldgruppe">
+    ${v.zusammenfassung ? `<div class="feld block"><span class="lbl">Inhalt</span><span>${esc(v.zusammenfassung)}</span></div>` : ""}
+    ${zeilen.map(([l, w]) => `<div class="feld"><span class="lbl">${l}</span><span class="wert">${esc(w)}</span></div>`).join("")}
+    ${v.hinweis || v.sicherheit === "niedrig" ? `<div class="feld block"><span class="lbl chip-gelb-text">Hinweis von Claude</span><span>${esc(v.hinweis || "Claude ist sich bei diesem Vorschlag unsicher.")}</span></div>` : ""}
+  </div>`;
+}
+
+// Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
+function pruefen(d) {
+  const v = vorschlagFuer(d) || {};
+  const hatTodo = !!v.todo;
+  const html = blattHtml("Prüfen", `
+    <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
+    <p class="vorschau">Original: ${esc(d.name)}</p>
+    <div class="gruppen-titel">Inhalt laut Claude</div>${infoBlock(v)}
+    <div class="gruppen-titel">To-Do</div>
+    <div class="feldgruppe">
+      <div class="feld"><label for="p-hat">Es gibt etwas zu tun</label><input type="checkbox" id="p-hat" ${hatTodo ? "checked" : ""}></div>
+      <div id="p-todo" ${hatTodo ? "" : "hidden"}>
+        ${feldText("p-text", "Was ist zu tun?", v.todo?.text || "")}
+        <div class="feld"><label for="p-frist">Frist</label><input type="date" id="p-frist" value="${esc(v.todo?.frist || "")}"></div>
+      </div>
+    </div>
+    <div class="gruppen-titel" id="p-ablage-titel">${hatTodo ? "Ablage nach Erledigung" : "Ablage"}</div>
+    <div class="feldgruppe">
+      ${feldText("p-name", "Dateiname", v.dateiname || d.name)}
+      ${feldText("p-ordner", "Ordner", v.zielordner || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
+    </div>${ordnerDatalist()}
+    <p class="vorschau" id="p-vorschau"></p>`,
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
+  const dlg = blattOeffnen(html);
+  const aktual = () => {
+    const todo = $("#p-hat").checked;
+    $("#p-todo").hidden = !todo;
+    $("#p-ablage-titel").textContent = todo ? "Ablage nach Erledigung" : "Ablage";
+    $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Zu den To-Dos" : "Ablegen");
+    const name = sichererName($("#p-name").value, d.name);
+    $("#p-vorschau").textContent = todo
+      ? `Wird umbenannt in „${name}“ und kommt nach „${CFG.offen}“. Nach Erledigung schlägt die App „${$("#p-ordner").value || "–"}“ vor.`
+      : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.`;
+  };
+  $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
+  $("#p-hat").addEventListener("change", aktual);
+  aktual();
+  $("#pform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const todo = $("#p-hat").checked;
+    const ein = {
+      dateiname: sichererName($("#p-name").value, d.name), zielordner: $("#p-ordner").value.trim().replace(/^\/+|\/+$/g, ""),
+      todo: todo ? { text: $("#p-text").value.trim(), frist: $("#p-frist").value } : null,
+    };
+    if (!todo && !ein.zielordner) { status("Bitte einen Ordner angeben.", true); return; }
+    if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
+    const knopf = $("#p-ok"); knopf.disabled = true;
+    try {
+      await uebernehmen(d, v, ein);
+      dlg.close();
+    } catch (err) { fehler(err); knopf.disabled = false; }
+  });
+}
+
+// Abweichungen vom Vorschlag festhalten: daraus lernt Claude beim nächsten Mal
+function abweichungen(v, ein) {
+  const a = {};
+  if ((v.dateiname || "") !== ein.dateiname) a.dateiname = [v.dateiname || "", ein.dateiname];
+  if ((v.zielordner || "") !== ein.zielordner) a.zielordner = [v.zielordner || "", ein.zielordner];
+  if (!!v.todo !== !!ein.todo) a.todo = [!!v.todo, !!ein.todo];
+  else if (v.todo && ein.todo && (v.todo.text !== ein.todo.text || (v.todo.frist || "") !== ein.todo.frist)) a.todoText = [v.todo, ein.todo];
+  return Object.keys(a).length ? a : undefined;
+}
+
+async function uebernehmen(d, v, ein) {
+  const test = testmodus();
+  const zielPfad = ein.todo ? CFG.offen : ein.zielordner;
+  if (!test) {
+    const zielId = ein.todo ? await OD.ordnerSicher(CFG.offen) : await OD.ordnerId(ein.zielordner);
+    await OD.verschieben(d.id, zielId, ein.dateiname);
+  } else if (!ein.todo) {
+    await OD.ordnerId(ein.zielordner); // auch im Test prüfen, ob es den Ordner gibt
+  }
+  await statusAendern((s) => {
+    if (ein.todo && !test) s.todos[d.id] = { text: ein.todo.text, frist: ein.todo.frist, dateiname: ein.dateiname, zielordner: ein.zielordner, zusammenfassung: v.zusammenfassung || "", seit: new Date().toISOString() };
+    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, ordner: zielPfad, todo: !!ein.todo, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein) });
+    if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
+  });
+  status(test ? "Test: nichts verschoben" : ein.todo ? "Zu den To-Dos genommen" : "Abgelegt");
+  await neuLaden();
+}
+
+// To-Do: ansehen, ändern, erledigt melden und ablegen
+function todoBlatt(d) {
+  const t = todoDaten(d);
+  const html = blattHtml("To-Do", `
+    <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
+    ${t.zusammenfassung ? `<p class="vorschau">${esc(t.zusammenfassung)}</p>` : ""}
+    <div class="gruppen-titel">Aufgabe</div>
+    <div class="feldgruppe">
+      ${feldText("t-text", "Was ist zu tun?", t.text)}
+      <div class="feld"><label for="t-frist">Frist</label><input type="date" id="t-frist" value="${esc(t.frist || "")}"></div>
+    </div>
+    <div class="gruppen-titel">Ablagevorschlag nach Erledigung</div>
+    <div class="feldgruppe">
+      ${feldText("t-name", "Dateiname", t.dateiname || d.name)}
+      ${feldText("t-ordner", "Ordner", t.zielordner || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
+    </div>${ordnerDatalist()}`,
+    `<button type="button" class="knopf" id="t-sichern">Sichern</button><button type="submit" class="knopf primaer">${testmodus() ? "Test: " : ""}Erledigt · ablegen</button>`, "tform");
+  const dlg = blattOeffnen(html);
+  const werte = () => ({ text: $("#t-text").value.trim(), frist: $("#t-frist").value, dateiname: sichererName($("#t-name").value, d.name), zielordner: $("#t-ordner").value.trim().replace(/^\/+|\/+$/g, "") });
+  $("#t-sichern").addEventListener("click", async () => {
+    try { const w = werte(); await statusAendern((s) => { s.todos[d.id] = { ...t, ...w }; }); status("Gespeichert"); dlg.close(); render(); }
+    catch (err) { fehler(err); }
+  });
+  $("#tform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const w = werte();
+    if (!w.zielordner) { status("Bitte einen Ordner für die Ablage angeben.", true); return; }
+    const test = testmodus();
+    if (!(await frage("Erledigt und ablegen?", `„${w.dateiname}“ wird nach „${w.zielordner}“ verschoben.${test ? " Testmodus: Es wird nichts verschoben." : ""}`, { ja: test ? "Test ausführen" : "Ablegen" }))) return;
+    try {
+      const zielId = await OD.ordnerId(w.zielordner);
+      if (!test) await OD.verschieben(d.id, zielId, w.dateiname);
+      await statusAendern((s) => {
+        if (!test) delete s.todos[d.id];
+        s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: w.dateiname, ordner: w.zielordner, todo: false, erledigt: true, aufgabe: w.text, test, wer: konto()?.name || "" });
+      });
+      dlg.close();
+      status(test ? "Test: nichts verschoben" : "Erledigt und abgelegt");
+      await neuLaden();
+    } catch (err) { fehler(err); }
+  });
+}
+
+/* ---------- Bedienung ---------- */
+function binde(main) {
+  $$("[data-pruefen]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.pruefen); if (d) pruefen(d); }));
+  $$("[data-todo]", main).forEach((b) => b.addEventListener("click", () => { const d = S.offen.find((x) => x.id === b.dataset.todo); if (d) todoBlatt(d); }));
+  $("#m-test", main)?.addEventListener("click", async () => {
+    const an = testmodus();
+    if (an && !(await frage("Testmodus ausschalten?", "Danach werden Dateien beim Bestätigen wirklich umbenannt und verschoben – für Peter und Jana.", { ja: "Ausschalten" }))) return;
+    try { await statusAendern((s) => { s.testmodus = !an; }); status(an ? "Testmodus aus" : "Testmodus an"); render(); } catch (e) { fehler(e); }
+  });
+  $("#m-laden", main)?.addEventListener("click", () => neuLaden());
+  $("#m-ab", main)?.addEventListener("click", () => AUTH.abmelden());
+  $$("#m-design button", main).forEach((b) => b.addEventListener("click", () => { LS.set("design", b.dataset.w); design(); render(); }));
+}
+
+/* ---------- Meldungen ---------- */
+function status(t, istFehler = false) {
+  const el = $("#meldung");
+  el.textContent = t; el.classList.toggle("fehler", istFehler); el.classList.add("an");
+  clearTimeout(status.t); status.t = setTimeout(() => el.classList.remove("an"), istFehler ? 6000 : 2200);
+}
+function fehler(e) {
+  console.error(e);
+  if (e instanceof NichtAngemeldet) { zeigeLogin("Die Anmeldung ist abgelaufen. Bitte erneut anmelden."); return; }
+  status(e.message || String(e), true);
+}
+function standAktuell() {
+  const n = S.eingang.length, o = S.offen.length;
+  $("#stand").textContent = `${n} neu · ${o} offen`;
+}
+
+/* ---------- Darstellung ---------- */
+function design() {
+  const d = LS.get("design", "dunkel"), root = document.documentElement;
+  if (d === "dunkel") root.setAttribute("data-theme", "dark");
+  else if (d === "hell") root.setAttribute("data-theme", "light");
+  else root.removeAttribute("data-theme");
+  const dunkel = d === "dunkel" || (d === "automatisch" && matchMedia("(prefers-color-scheme: dark)").matches);
+  $('meta[name="theme-color"]').setAttribute("content", dunkel ? "#151515" : "#ffffff");
+}
+design();
+
+/* ---------- Start ---------- */
+function zeigeLogin(text) {
+  $("#stand").textContent = ""; $(".nav").hidden = true; masse();
+  $("#inhalt").innerHTML = `<div class="login">
+    <img src="icons/icon-192.png" alt="" width="72" height="72" style="border-radius:18px;margin:0 auto 18px;display:block">
+    <h2>Anmelden</h2>
+    <p>${esc(text || "Mit dem Microsoft-Konto anmelden. Die Scans kommen direkt aus dem OneDrive.")}</p>
+    <button class="knopf primaer" id="btn-login">Mit Microsoft anmelden</button></div>`;
+  $("#btn-login").addEventListener("click", () => AUTH.anmelden());
+}
+async function neuLaden() {
+  try { await allesLaden(); render(); }
+  catch (e) { if (e instanceof NichtAngemeldet) zeigeLogin(); else fehler(e); }
+}
+async function start() {
+  $("#stand").textContent = "Laden …";
+  try {
+    await AUTH.rueckkehr();
+    if (!LS.get("token", null)) { zeigeLogin(); return; }
+    await allesLaden();
+    render();
+  } catch (e) {
+    if (e instanceof NichtAngemeldet) zeigeLogin();
+    else zeigeLogin("Fehler: " + (e.message || e));
+  }
+}
+
+addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
+// Beim Zurückkehren in die App frisch laden (nicht, solange ein Blatt offen ist)
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && S.status && !blattOffen() && Date.now() - S.geladenUm > 60 * 1000) neuLaden();
+});
+if (!location.hash) history.replaceState(null, "", "#eingang");
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+start();

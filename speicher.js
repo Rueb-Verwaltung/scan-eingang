@@ -1,0 +1,206 @@
+/* Scan-Eingang – Anmeldung und OneDrive.
+   Alles läuft direkt zwischen Gerät und eigenem OneDrive (Microsoft Graph), kein anderer Server.
+   Anmeldung übernommen aus Real Cash (OAuth 2.0 mit PKCE, ohne Zusatzbibliothek). */
+"use strict";
+
+const CFG = window.SCAN_CONFIG || {};
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem("se." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("se." + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem("se." + k); } catch {} },
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+class NichtAngemeldet extends Error {}
+class Konflikt extends Error {}
+
+function jwtKonto(idToken) {
+  try {
+    let b = idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    b += "=".repeat((4 - (b.length % 4)) % 4);
+    const c = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), (x) => x.charCodeAt(0))));
+    const mail = c.preferred_username || c.email || c.upn || "";
+    return mail || c.name ? { name: c.name || "", mail } : null;
+  } catch { return null; }
+}
+
+/* ---------- Anmeldung ---------- */
+const AUTH = {
+  scope: "openid profile offline_access Files.ReadWrite",
+  basis() { return `https://login.microsoftonline.com/${CFG.tenantId || "organizations"}/oauth2/v2.0`; },
+  redirect() { return location.origin + location.pathname; },
+  b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
+  async anmelden() {
+    const verifier = this.b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge = this.b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const state = uid() + uid();
+    LS.set("pkce", { verifier, state, hash: location.hash });
+    const q = new URLSearchParams({
+      client_id: CFG.clientId, response_type: "code", redirect_uri: this.redirect(), response_mode: "query",
+      scope: this.scope, state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account",
+    });
+    location.assign(`${this.basis()}/authorize?${q}`);
+  },
+  async tokenAnfragen(params) {
+    const res = await fetch(`${this.basis()}/token`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: CFG.clientId, scope: this.scope, ...params }),
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error_description || j.error || "Anmeldung fehlgeschlagen");
+    const t = { access: j.access_token, refresh: j.refresh_token, ablauf: Date.now() + (j.expires_in - 60) * 1000 };
+    LS.set("token", t);
+    const konto = jwtKonto(j.id_token);
+    if (konto) LS.set("konto", konto);
+    return t;
+  },
+  async rueckkehr() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has("code") && !q.has("error")) return false;
+    const pk = LS.get("pkce", null);
+    LS.del("pkce");
+    history.replaceState(null, "", this.redirect() + (pk?.hash || "#eingang"));
+    if (q.has("error")) throw new Error(q.get("error_description") || q.get("error"));
+    if (!pk || pk.state !== q.get("state")) throw new Error("Anmeldung ungültig – bitte erneut versuchen.");
+    await this.tokenAnfragen({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: this.redirect(), code_verifier: pk.verifier });
+    return true;
+  },
+  async token() {
+    const t = LS.get("token", null);
+    if (!t) return null;
+    if (t.access && Date.now() < t.ablauf) return t.access;
+    if (!t.refresh) return null;
+    try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
+    catch { LS.del("token"); return null; }
+  },
+  abmelden() { LS.del("token"); LS.del("konto"); location.hash = "#eingang"; location.reload(); },
+};
+
+/* ---------- Microsoft Graph ---------- */
+const GRAPH = "https://graph.microsoft.com/v1.0/me/drive";
+const pfadUrl = (pfad) => `${GRAPH}/root:/${pfad.split("/").filter(Boolean).map(encodeURIComponent).join("/")}`;
+
+async function graph(url, { method = "GET", body, headers = {}, roh = false } = {}) {
+  const tok = await AUTH.token();
+  if (!tok) throw new NichtAngemeldet();
+  const h = { Authorization: "Bearer " + tok, ...headers };
+  if (body !== undefined && typeof body !== "string") { h["Content-Type"] = "application/json"; body = JSON.stringify(body); }
+  const res = await fetch(url, { method, headers: h, body, cache: "no-store" });
+  if (res.status === 401) { LS.del("token"); throw new NichtAngemeldet(); }
+  if (roh) return res;
+  if (res.status === 404) return null;
+  if (res.status === 412) throw new Konflikt();
+  if (!res.ok) {
+    let msg = "";
+    try { const j = await res.json(); msg = j.error?.code === "nameAlreadyExists" ? "Im Zielordner gibt es schon eine Datei mit diesem Namen." : j.error?.message || ""; } catch {}
+    throw new Error(msg || `OneDrive-Fehler (${res.status})`);
+  }
+  return res.status === 204 ? true : res.json();
+}
+
+const OD = {
+  // Dateien (keine Ordner) eines Ordners, neueste zuerst
+  async dateien(pfad) {
+    const sel = "id,name,file,size,webUrl,lastModifiedDateTime,createdDateTime";
+    let url = `${pfadUrl(pfad)}:/children?$select=${sel}&$top=200`, alle = [];
+    while (url) {
+      const j = await graph(url);
+      if (!j) return [];
+      alle = alle.concat(j.value.filter((i) => i.file));
+      url = j["@odata.nextLink"] || null;
+    }
+    return alle.sort((a, b) => String(b.createdDateTime).localeCompare(String(a.createdDateTime)));
+  },
+  async element(pfad) { return graph(`${pfadUrl(pfad)}?$select=id,name,folder,file,eTag`); },
+  // Ordner anlegen, falls er fehlt (auch mehrere Ebenen); gibt die ID zurück
+  async ordnerSicher(pfad) {
+    const da = await this.element(pfad);
+    if (da) { if (!da.folder) throw new Error(`„${pfad}“ ist kein Ordner.`); return da.id; }
+    const teile = pfad.split("/").filter(Boolean), name = teile.pop();
+    const elternUrl = teile.length ? `${pfadUrl(teile.join("/"))}:/children` : `${GRAPH}/root/children`;
+    if (teile.length) await this.ordnerSicher(teile.join("/"));
+    const neu = await graph(elternUrl, { method: "POST", body: { name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" } });
+    return neu.id;
+  },
+  async ordnerId(pfad) {
+    const e = await this.element(pfad);
+    if (!e || !e.folder) throw new Error(`Ordner „${pfad}“ gibt es im OneDrive nicht.`);
+    return e.id;
+  },
+  // Verschieben und/oder umbenennen. Vorhandene Dateien werden nie überschrieben.
+  async verschieben(id, zielId, name) {
+    return graph(`${GRAPH}/items/${encodeURIComponent(id)}?@microsoft.graph.conflictBehavior=fail`, {
+      method: "PATCH", body: { name, parentReference: { id: zielId } },
+    });
+  },
+  // JSON-Datei lesen; gibt { daten, etag } oder null
+  async jsonLesen(pfad) {
+    const meta = await graph(`${pfadUrl(pfad)}?select=id,eTag,@microsoft.graph.downloadUrl`);
+    if (!meta) return null;
+    const res = await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" });
+    if (!res.ok) throw new Error(`„${pfad}“ konnte nicht geladen werden (${res.status})`);
+    const text = await res.text();
+    try { return { daten: JSON.parse(text), etag: meta.eTag }; }
+    catch { throw new Error(`„${pfad}“ ist keine gültige JSON-Datei.`); }
+  },
+  async jsonSchreiben(pfad, daten, etag) {
+    const h = etag ? { "If-Match": etag } : {};
+    const m = await graph(`${pfadUrl(pfad)}:/content`, { method: "PUT", body: JSON.stringify(daten, null, 1), headers: { ...h, "Content-Type": "application/json" } });
+    return m.eTag;
+  },
+};
+
+/* ---------- Daten der App ----------
+   vorschlaege.json schreibt nur Claude, status.json schreibt nur die App.
+   So können sich beide nie gegenseitig überschreiben. */
+const DATEI_VORSCHLAEGE = () => `${CFG.daten}/vorschlaege.json`;
+const DATEI_STATUS = () => `${CFG.daten}/status.json`;
+const statusLeer = () => ({ version: 1, testmodus: true, todos: {}, protokoll: [] });
+
+const S = { eingang: [], offen: [], vorschlaege: null, status: null, statusEtag: null, geladenUm: 0 };
+
+async function allesLaden() {
+  const [eingang, offen, vor, st] = await Promise.all([
+    OD.dateien(CFG.eingang), OD.dateien(CFG.offen), OD.jsonLesen(DATEI_VORSCHLAEGE()), OD.jsonLesen(DATEI_STATUS()),
+  ]);
+  S.eingang = eingang;
+  S.offen = offen;
+  S.vorschlaege = vor?.daten || { version: 1, stand: null, ordner: [], vorschlaege: [] };
+  S.status = { ...statusLeer(), ...(st?.daten || {}) };
+  S.statusEtag = st?.etag || null;
+  S.geladenUm = Date.now();
+}
+
+// Status ändern und speichern; hat das andere Gerät inzwischen gespeichert, neu laden und erneut anwenden
+async function statusAendern(mutator) {
+  for (let versuch = 0; versuch < 3; versuch++) {
+    const kopie = structuredClone(S.status);
+    mutator(kopie);
+    try {
+      if (!S.statusEtag) await OD.ordnerSicher(CFG.daten);
+      S.statusEtag = await OD.jsonSchreiben(DATEI_STATUS(), kopie, S.statusEtag);
+      S.status = kopie;
+      return;
+    } catch (e) {
+      if (!(e instanceof Konflikt)) throw e;
+      const st = await OD.jsonLesen(DATEI_STATUS());
+      S.status = { ...statusLeer(), ...(st?.daten || {}) };
+      S.statusEtag = st?.etag || null;
+    }
+  }
+  throw new Error("Speichern nicht möglich – bitte neu laden.");
+}
+
+function vorschlagFuer(datei) {
+  const l = S.vorschlaege?.vorschlaege || [];
+  return l.find((v) => v.id === datei.id) || l.find((v) => v.datei === datei.name) || null;
+}
+
+// Dateinamen für OneDrive bereinigen; Endung der Originaldatei bleibt erhalten
+function sichererName(name, original) {
+  const endung = (original.match(/\.[A-Za-z0-9]{2,5}$/) || [".pdf"])[0];
+  let n = String(name || "").replace(/[\\/:*?"<>|#%]/g, " ").replace(/\s+/g, " ").trim();
+  n = n.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[. ]+$/, "");
+  return (n || original.replace(/\.[^.]+$/, "")) + endung.toLowerCase();
+}
