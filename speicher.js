@@ -27,7 +27,7 @@ function jwtKonto(idToken) {
 
 /* ---------- Anmeldung ---------- */
 const AUTH = {
-  scope: "openid profile offline_access Files.ReadWrite Mail.ReadWrite",
+  scope: "openid profile offline_access Files.ReadWrite Mail.ReadWrite Mail.Send",
   basis() { return `https://login.microsoftonline.com/${CFG.tenantId || "organizations"}/oauth2/v2.0`; },
   redirect() { return location.origin + location.pathname; },
   b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
@@ -208,9 +208,20 @@ const OUTLOOK = {
   },
   // Posteingang direkt: die letzten E-Mails zur Auswahl, ohne sie vorher verschieben zu müssen
   async posteingang(anzahl = 40) {
-    const j = await graph(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories&$top=${anzahl}&$orderby=receivedDateTime desc`);
+    const j = await graph(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories,isRead,bodyPreview&$top=${anzahl}&$orderby=receivedDateTime desc`);
     return j?.value || [];
   },
+  async lesen(id) {
+    const m = await graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,from,toRecipients,receivedDateTime,hasAttachments,categories,body,isRead,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+    if (m && !m.isRead) graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { isRead: true } }).catch(() => {});
+    return m;
+  },
+  async antworten(id, text) {
+    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/reply`, { method: "POST", body: { comment: text }, roh: true });
+    if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr abmelden und neu anmelden und „E-Mails senden“ bestätigen.");
+    if (!res.ok) throw new Error(`Antwort nicht gesendet (${res.status})`);
+  },
+  async archivieren(id) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/move`, { method: "POST", body: { destinationId: "archive" } }); },
   async mails() {
     const id = await this.ordner(CFG.outlookOrdner);
     const j = await graph(`${MAIL}/mailFolders/${encodeURIComponent(id)}/messages?$select=id,subject,from,receivedDateTime,hasAttachments&$top=50&$orderby=receivedDateTime desc`);

@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.6";
+const VERSION = "1.7";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -20,7 +20,7 @@ const ICON = {
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
-const BEREICHE = [["eingang", "Eingang"], ["todos", "To-Dos"], ["mehr", "Mehr"]];
+const BEREICHE = [["eingang", "Eingang"], ["post", "Post"], ["todos", "To-Dos"], ["mehr", "Mehr"]];
 const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "eingang"; };
 
 /* ---------- Hilfen ---------- */
@@ -48,7 +48,8 @@ function render() {
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
-  main.innerHTML = (b === "eingang" ? viewEingang : b === "todos" ? viewTodos : viewMehr)();
+  main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "todos" ? viewTodos : viewMehr)();
+  if (b === "post" && !S.post && !postLaedt) postLaden();
   binde(main);
   standAktuell();
   masse();
@@ -456,7 +457,89 @@ async function ausOutlookHolen(knopf) {
   } finally { knopf.disabled = false; knopf.textContent = "Aus Outlook holen"; }
 }
 
+/* ---------- Post: Posteingang lesen, antworten, weitergeben ---------- */
+let postLaedt = false;
+async function postLaden() {
+  postLaedt = true;
+  try { S.post = await OUTLOOK.posteingang(40); }
+  catch (e) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden.")); else fehler(e); }
+  finally { postLaedt = false; if (aktuellerBereich() === "post") render(); }
+}
+function viewPost() {
+  if (!S.post) return `<div class="karte"><p class="leer">Posteingang wird gelesen …</p></div>`;
+  if (!S.post.length) return `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
+  const neu = S.post.filter((m) => !m.isRead).length;
+  return `<div class="karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen` : `${S.post.length}`}</span></div>
+    <ul class="liste">${S.post.map((m) => `<li><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}"><span class="zeile-haupt">
+      <span class="zeile-titel">${esc(m.from?.emailAddress?.name || m.from?.emailAddress?.address || "")}</span>
+      <span class="zeile-sub"><span>${esc(m.subject || "(ohne Betreff)")}</span></span>
+      <span class="post-vorschau">${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · Anhang" : ""}${(m.categories || []).includes(CFG.outlookKategorie) ? " · im Scan-Eingang" : ""} · ${esc((m.bodyPreview || "").slice(0, 140))}</span></span></button></li>`).join("")}</ul>
+    <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
+}
+async function mailOeffnen(id) {
+  const kurz = S.post.find((x) => x.id === id);
+  status("E-Mail wird geladen …");
+  let m;
+  try { m = await OUTLOOK.lesen(id); } catch (e) { fehler(e); return; }
+  if (!m) { status("E-Mail nicht gefunden.", true); return; }
+  if (kurz) kurz.isRead = true;
+  $("#meldung").classList.remove("an");
+  const absender = m.from?.emailAddress || {};
+  const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
+    `<p class="post-kopf">${esc(absender.name || "")} &lt;${esc(absender.address || "")}&gt; · ${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · mit Anhang" : ""}</p>
+     <div class="post-text">${esc((m.body?.content || "").trim())}</div>
+     <div class="post-aktionen">
+       <button type="button" class="knopf" id="p-scan">In den Scan-Eingang</button>
+       <button type="button" class="knopf" id="p-aufgabe">Als Aufgabe</button>
+       <button type="button" class="knopf" id="p-archiv">Archivieren</button>
+       ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}
+     </div>
+     <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>`,
+    `<button type="button" class="knopf" data-zu>Schließen</button><button type="submit" class="knopf primaer">Antworten</button>`, "pform"));
+  const fertig = (text) => { dlg.close(); status(text); render(); };
+  $("#p-scan", dlg).addEventListener("click", async () => {
+    try { status("Wird übernommen …"); const n = await OUTLOOK.uebernehmen(m, null); m.categories = [...(m.categories || []), CFG.outlookKategorie]; if (kurz) kurz.categories = m.categories; dlg.close(); status(`${n.length} Datei${n.length === 1 ? "" : "en"} im Scan-Eingang`); await neuLaden(); } catch (e) { fehler(e); }
+  });
+  $("#p-aufgabe", dlg).addEventListener("click", async () => {
+    try {
+      const vs = { format: "rueb-vorschlag", version: 1, sammlung: "eintraege", von: "Post", titel: `Aus E-Mail von ${absender.name || absender.address || ""}`,
+        eintraege: [{ titel: `${m.subject || "E-Mail"} (${absender.name || absender.address || ""})`.slice(0, 140), datum: "", notiz: `E-Mail vom ${mailDatum(m.receivedDateTime)}${m.webLink ? "\n" + m.webLink : ""}`, mitHaken: true }] };
+      await OD.ordnerSicher?.(CFG.kalenderEingang);
+      await graph(`${pfadUrl(`${CFG.kalenderEingang}/${new Date().toISOString().replace(/[:.]/g, "-")}.json`)}:/content`, { method: "PUT", body: JSON.stringify(vs), headers: { "Content-Type": "application/json" } });
+      fertig("Als Vorschlag im Kalender – dort übernehmen");
+    } catch (e) { fehler(e); }
+  });
+  $("#p-archiv", dlg).addEventListener("click", async () => {
+    try { await OUTLOOK.archivieren(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Archiviert"); } catch (e) { fehler(e); }
+  });
+  $("#pform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = $("#p-text", dlg).value.trim();
+    if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
+    try { await OUTLOOK.antworten(m.id, text); fertig("Antwort gesendet"); } catch (err) { fehler(err); }
+  });
+}
+
+/* ---------- Teilen-Menü: Dateien aus anderen Apps (Service Worker legt sie im Cache „scan-geteilt“ ab) ---------- */
+async function geteilteHochladen() {
+  if (!("caches" in window)) return;
+  const c = await caches.open("scan-geteilt");
+  const keys = await c.keys();
+  if (!keys.length) return;
+  const dateien = [];
+  for (const k of keys) {
+    const r = await c.match(k);
+    const name = decodeURIComponent(r.headers.get("X-Name") || "geteilt");
+    dateien.push(new File([await r.blob()], name, { type: r.headers.get("Content-Type") || "" }));
+  }
+  for (const k of keys) await c.delete(k);
+  if (location.hash === "#geteilt") history.replaceState(null, "", "#eingang");
+  await hochladen(dateien);
+}
+
 function binde(main) {
+  $$("[data-mail]", main).forEach((b) => b.addEventListener("click", () => mailOeffnen(b.dataset.mail)));
+  $("#post-neu", main)?.addEventListener("click", () => { S.post = null; render(); });
   $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));
   $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
   $("#ablage-datei", main)?.addEventListener("change", (e) => hochladen(e.target.files));
@@ -520,6 +603,7 @@ async function start() {
     if (!LS.get("token", null)) { zeigeLogin(); return; }
     await allesLaden();
     render();
+    geteilteHochladen().catch(fehler);
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
     else zeigeLogin("Fehler: " + (e.message || e));

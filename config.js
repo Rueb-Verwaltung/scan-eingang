@@ -7,6 +7,7 @@ window.SCAN_CONFIG = {
   // Ordner im OneDrive (relativ zu „Dokumente“)
   eingang: "Scans",                                      // hier legt der ScanSnap ab
   offen: "Scans/_Offen",                                 // Dokumente mit offenem To-Do
+  kalenderEingang: "Kalender App/Eingang",               // Post → Aufgabe: Vorschlag für den Kalender (Übernahme dort per Knopf)
   daten: "Scans/_Scan-Eingang",                          // Vorschläge von Claude und Status der App
   outlookOrdner: "Scan-Eingang",
   outlookKategorie: "Scan-Eingang",                      // Merker an übernommenen E-Mails im Posteingang                         // Outlook-Ordner, aus dem die App E-Mails abholt

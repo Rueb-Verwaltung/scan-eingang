@@ -428,3 +428,15 @@ a.zeile { color: inherit; text-decoration: none; }
 .mail-zeile.schon .e-text { color: var(--text-2); }
 .mail-zeile .e-text { flex: 1; }
 .mail-zeile .e-sub { display: block; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+
+.nav.vier { grid-template-columns: repeat(4, 1fr); }
+/* Post */
+.post-zeile .zeile-titel { font-weight: 500; }
+.post-zeile.ungelesen .zeile-titel { font-weight: 700; }
+.post-zeile.ungelesen .zeile-titel::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--marke, #6aa0ff); margin-right: 8px; vertical-align: middle; }
+.post-vorschau { display: block; color: var(--text-2); font-size: 13px; line-height: 1.35; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.post-text { white-space: pre-wrap; word-break: break-word; font-size: 15px; line-height: 1.5; margin: 8px 4px 12px; max-height: 45vh; overflow: auto; }
+.post-kopf { color: var(--text-2); font-size: 13px; margin: 0 4px; }
+.post-aktionen { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.post-antwort { width: 100%; min-height: 120px; border-radius: 10px; padding: 10px; font: inherit; background: transparent; color: inherit; border: 1px solid var(--linie, rgba(128,128,128,.35)); }
+.post-aktionen a.knopf { text-decoration: none; display: flex; align-items: center; justify-content: center; }
