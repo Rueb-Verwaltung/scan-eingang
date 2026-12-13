@@ -27,7 +27,7 @@ function jwtKonto(idToken) {
 
 /* ---------- Anmeldung ---------- */
 const AUTH = {
-  scope: "openid profile offline_access Files.ReadWrite",
+  scope: "openid profile offline_access Files.ReadWrite Mail.ReadWrite",
   basis() { return `https://login.microsoftonline.com/${CFG.tenantId || "organizations"}/oauth2/v2.0`; },
   redirect() { return location.origin + location.pathname; },
   b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
@@ -151,6 +151,33 @@ const OD = {
     if (!this._driveId) this._driveId = (await graph(`${GRAPH}?$select=id`)).id;
     return this._driveId;
   },
+  // Datei in einen Ordner hochladen. Gleichnamige Dateien werden nicht überschrieben (OneDrive hängt eine Nummer an).
+  // Bis 4 MB in einem Stück, größere in Teilen über eine Upload-Sitzung.
+  async hochladen(ordner, datei, fortschritt = () => {}) {
+    const ziel = `${pfadUrl(ordner + "/" + datei.name)}`;
+    if (datei.size <= 4 * 1024 * 1024) {
+      const tok = await AUTH.token();
+      if (!tok) throw new NichtAngemeldet();
+      const res = await fetch(`${ziel}:/content?@microsoft.graph.conflictBehavior=rename`, {
+        method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": datei.type || "application/octet-stream" }, body: datei,
+      });
+      if (!res.ok) throw new Error(`„${datei.name}“ konnte nicht hochgeladen werden (${res.status}).`);
+      fortschritt(1);
+      return res.json();
+    }
+    const sitzung = await graph(`${ziel}:/createUploadSession`, { method: "POST", body: { item: { "@microsoft.graph.conflictBehavior": "rename" } } });
+    const teil = 320 * 1024 * 16; // 5 MB, Vielfaches von 320 KiB
+    let ergebnis = null;
+    for (let start = 0; start < datei.size; start += teil) {
+      const ende = Math.min(start + teil, datei.size);
+      // Die Upload-Adresse enthält ihre eigene Berechtigung: kein Anmelde-Token mitschicken
+      const res = await fetch(sitzung.uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${start}-${ende - 1}/${datei.size}` }, body: datei.slice(start, ende) });
+      if (!res.ok && res.status !== 202) throw new Error(`„${datei.name}“ konnte nicht hochgeladen werden (${res.status}).`);
+      if (res.status === 200 || res.status === 201) ergebnis = await res.json();
+      fortschritt(ende / datei.size);
+    }
+    return ergebnis;
+  },
   // JSON-Datei lesen; gibt { daten, etag } oder null
   async jsonLesen(pfad) {
     const meta = await graph(`${pfadUrl(pfad)}?select=id,eTag,@microsoft.graph.downloadUrl`);
@@ -165,6 +192,52 @@ const OD = {
     const h = etag ? { "If-Match": etag } : {};
     const m = await graph(`${pfadUrl(pfad)}:/content`, { method: "PUT", body: JSON.stringify(daten, null, 1), headers: { ...h, "Content-Type": "application/json" } });
     return m.eTag;
+  },
+};
+
+/* ---------- Outlook: Ordner „Scan-Eingang“ ----------
+   E-Mails, die dort liegen, holt die App ab: Anhänge als einzelne Dateien nach „Scans“,
+   E-Mails ohne Anhang als .eml. Danach wandert die E-Mail in den Unterordner „Übernommen“. */
+const MAIL = "https://graph.microsoft.com/v1.0/me";
+const OUTLOOK = {
+  async ordner(name, elternId = null) {
+    const basis = elternId ? `${MAIL}/mailFolders/${encodeURIComponent(elternId)}/childFolders` : `${MAIL}/mailFolders`;
+    const j = await graph(`${basis}?$filter=${encodeURIComponent(`displayName eq '${name.replace(/'/g, "''")}'`)}&$select=id,displayName`);
+    if (j?.value?.length) return j.value[0].id;
+    return (await graph(basis, { method: "POST", body: { displayName: name } })).id;
+  },
+  async mails() {
+    const id = await this.ordner(CFG.outlookOrdner);
+    const j = await graph(`${MAIL}/mailFolders/${encodeURIComponent(id)}/messages?$select=id,subject,from,receivedDateTime,hasAttachments&$top=50&$orderby=receivedDateTime desc`);
+    return { ordnerId: id, mails: j?.value || [] };
+  },
+  async roh(url) {
+    const res = await graph(url, { roh: true });
+    if (!res.ok) throw new Error(`Outlook-Fehler (${res.status})`);
+    return res.blob();
+  },
+  // Eine E-Mail übernehmen; gibt die Namen der hochgeladenen Dateien zurück
+  async uebernehmen(mail, ordnerId) {
+    const datum = String(mail.receivedDateTime || "").slice(0, 10);
+    const namen = [];
+    if (mail.hasAttachments) {
+      const a = await graph(`${MAIL}/messages/${encodeURIComponent(mail.id)}/attachments?$select=id,name,contentType,size,isInline`);
+      for (const anh of (a?.value || []).filter((x) => x["@odata.type"] === "#microsoft.graph.fileAttachment" && !x.isInline)) {
+        const blob = await this.roh(`${MAIL}/messages/${encodeURIComponent(mail.id)}/attachments/${encodeURIComponent(anh.id)}/$value`);
+        const datei = new File([blob], sichererName(anh.name, anh.name), { type: anh.contentType || blob.type });
+        await OD.hochladen(CFG.eingang, datei);
+        namen.push(datei.name);
+      }
+    }
+    if (!namen.length) {
+      const blob = await this.roh(`${MAIL}/messages/${encodeURIComponent(mail.id)}/$value`);
+      const name = sichererName(`${datum} ${mail.subject || "E-Mail"}`.slice(0, 120), "x.eml");
+      await OD.hochladen(CFG.eingang, new File([blob], name, { type: "message/rfc822" }));
+      namen.push(name);
+    }
+    const uebernommen = await this.ordner("Übernommen", ordnerId);
+    await graph(`${MAIL}/messages/${encodeURIComponent(mail.id)}/move`, { method: "POST", body: { destinationId: uebernommen } });
+    return namen;
   },
 };
 

@@ -1,6 +1,6 @@
 // App-Dateien immer zuerst frisch aus dem Netz, nur offline aus dem Cache.
 // OneDrive-Inhalte und Anmeldung werden NIE zwischengespeichert (andere Herkunft).
-const CACHE = "scan-eingang-v2";
+const CACHE = "scan-eingang-v4";
 const DATEIEN = ["./", "index.html", "app.css", "config.js", "speicher.js", "app.js", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "manifest.webmanifest", "icons/icon-192.png", "icons/logo.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {

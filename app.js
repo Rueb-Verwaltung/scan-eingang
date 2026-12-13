@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.1";
+const VERSION = "1.3";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -59,14 +59,20 @@ function testBanner() {
   return testmodus() ? `<div class="karte test-banner"><b>Testmodus</b><span>Die App zeigt nur an, was passieren würde. Es wird nichts verschoben oder umbenannt. Ausschalten unter Mehr.</span></div>` : "";
 }
 
+const HOCHLADEN = `<div class="ablage" id="ablage">
+    <input type="file" id="ablage-datei" multiple hidden>
+    <span class="ablage-text"><b>Dateien hierher ziehen</b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span>
+    <button type="button" class="knopf-klein primaer" id="ablage-waehlen">Auswählen</button>
+  </div>
+  <button type="button" class="knopf" id="outlook-holen" style="margin:0 0 12px">Aus Outlook holen</button>`;
 function viewEingang() {
   const liste = S.eingang;
   if (!liste.length) {
-    return testBanner() + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(CFG.eingang)}“.</p>
+    return testBanner() + HOCHLADEN + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(CFG.eingang)}“.</p>
       <p class="hinweis">Neue Scans erscheinen hier, sobald der ScanSnap sie dort abgelegt hat.</p></div>`;
   }
   const mit = liste.filter((d) => vorschlagFuer(d)), ohne = liste.filter((d) => !vorschlagFuer(d));
-  let html = testBanner();
+  let html = testBanner() + HOCHLADEN;
   if (mit.length) {
     html += `<div class="karte"><div class="karte-kopf"><h2>Bitte prüfen</h2><span class="neben">${mit.length}</span></div><ul class="liste">`;
     for (const d of mit) {
@@ -126,6 +132,12 @@ function viewMehr() {
     <button class="eintrag" id="m-test"><span class="e-text">Testmodus<span class="e-sub">${testmodus() ? "An: es wird nichts verschoben" : "Aus: Bestätigen verschiebt und benennt um"}</span></span><span class="e-wert">${testmodus() ? "An" : "Aus"}</span></button>
     <div class="eintrag"><span class="e-text">Vorschläge von Claude<span class="e-sub">${st ? "zuletzt erstellt " + esc(zeitDe(st)) : "noch keine"} · Neue Scans: im Claude-Chat „Scans verarbeiten“ schreiben</span></span></div>
     <button class="eintrag" id="m-laden"><span class="e-text">Neu laden</span>${ic("pfeil", "pfeil")}</button>
+  </div>
+  <div class="gruppe"><h2>E-Mails</h2>
+    <div class="eintrag"><span class="e-text">Outlook-Ordner „${esc(CFG.outlookOrdner)}“<span class="e-sub">E-Mail in Outlook (PC, Browser oder Handy) in diesen Ordner verschieben, dann im Eingang „Aus Outlook holen“. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Danach liegt die E-Mail in „${esc(CFG.outlookOrdner)}/Übernommen“. Den Ordner legt die App beim ersten Abholen selbst an.</span></span></div>
+    <div class="eintrag"><span class="e-text">Outlook am PC<span class="e-sub">E-Mail aus Outlook auf den Desktop ziehen (wird zur .msg- bzw. .eml-Datei), dann diese Datei ins Hochlade-Feld ziehen. Anhänge bleiben in der E-Mail enthalten.</span></span></div>
+    <div class="eintrag"><span class="e-text">Outlook im Browser<span class="e-sub">E-Mail öffnen → ⋯ → Speichern unter (.eml) → Datei ins Hochlade-Feld ziehen.</span></span></div>
+    <div class="eintrag"><span class="e-text">Handy<span class="e-sub">Anhang öffnen → Teilen → In Dateien sichern, dann hier „Auswählen“. Ganze E-Mail: Drucken → mit zwei Fingern aufziehen → als PDF teilen.</span></span></div>
   </div>
   <div class="gruppe"><h2>Ordner im OneDrive</h2>
     <div class="eintrag"><span class="e-text">Eingang<span class="e-sub">${esc(CFG.eingang)}</span></span></div>
@@ -325,7 +337,50 @@ function todoBlatt(d) {
 }
 
 /* ---------- Bedienung ---------- */
+async function hochladen(dateien) {
+  dateien = [...dateien].filter((f) => f.size > 0);
+  if (!dateien.length) { status("Keine Datei erkannt. E-Mails bitte erst als Datei speichern (siehe Mehr).", true); return; }
+  let ok = 0;
+  for (const [i, f] of dateien.entries()) {
+    try {
+      await OD.hochladen(CFG.eingang, f, (anteil) => status(`Hochladen ${i + 1}/${dateien.length}: ${f.name} ${Math.round(anteil * 100)} %`));
+      ok++;
+    } catch (e) { fehler(e); }
+  }
+  if (ok) { status(`${ok} Datei${ok === 1 ? "" : "en"} hochgeladen`); await neuLaden(); }
+}
+// Ziehen und Ablegen: auf dem Feld und überall im Fenster
+addEventListener("dragover", (e) => { if (!S.status) return; e.preventDefault(); $("#ablage")?.classList.add("ueber"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("#ablage")?.classList.remove("ueber"); });
+addEventListener("drop", (e) => {
+  if (!S.status) return;
+  e.preventDefault(); $("#ablage")?.classList.remove("ueber");
+  if (aktuellerBereich() !== "eingang") location.hash = "#eingang";
+  hochladen(e.dataTransfer?.files || []);
+});
+
+async function ausOutlookHolen(knopf) {
+  knopf.disabled = true; knopf.textContent = "Outlook wird gelesen …";
+  try {
+    const { ordnerId, mails } = await OUTLOOK.mails();
+    if (!mails.length) { status(`Keine E-Mails im Outlook-Ordner „${CFG.outlookOrdner}“.`); return; }
+    let n = 0;
+    for (const [i, m] of mails.entries()) {
+      status(`E-Mail ${i + 1}/${mails.length}: ${m.subject || "(ohne Betreff)"}`);
+      n += (await OUTLOOK.uebernehmen(m, ordnerId)).length;
+    }
+    status(`${mails.length} E-Mail${mails.length === 1 ? "" : "s"} übernommen, ${n} Datei${n === 1 ? "" : "en"} im Eingang`);
+    await neuLaden();
+  } catch (e) {
+    if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden (Zugriff auf E-Mails bestätigen)."));
+    else fehler(e);
+  } finally { knopf.disabled = false; knopf.textContent = "Aus Outlook holen"; }
+}
+
 function binde(main) {
+  $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));
+  $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
+  $("#ablage-datei", main)?.addEventListener("change", (e) => hochladen(e.target.files));
   $$("[data-pruefen]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.pruefen); if (d) pruefen(d); }));
   $$("[data-todo]", main).forEach((b) => b.addEventListener("click", () => { const d = S.offen.find((x) => x.id === b.dataset.todo); if (d) todoBlatt(d); }));
   $("#m-test", main)?.addEventListener("click", async () => {
