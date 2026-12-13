@@ -39,3 +39,7 @@ Die App spricht nach der Microsoft-Anmeldung direkt mit dem eigenen OneDrive (Mi
 | `speicher.js` | Anmeldung, OneDrive-Zugriff, Status speichern |
 | `app.js`, `app.css` | Oberfläche (Gestaltung wie Real Cash) |
 | `CLAUDE-ANLEITUNG.md` | Regeln für Claude: Namensmuster, Ordner, To-Do-Erkennung, Dateiformat |
+
+## Verbund (ab 1.5, Datei `verbund.js`)
+
+Schreibt `Rüb Cockpit/scan-eingang.json` für die Tagesansicht der Rüb-Startseite: neue Scans, To-Dos mit Frist (überfällig und die nächsten 14 Tage), To-Dos ohne Frist als Sammelhinweis. Geschrieben wird nur bei Änderungen oder an einem neuen Tag. Ohne `verbund.js` läuft die App unverändert.

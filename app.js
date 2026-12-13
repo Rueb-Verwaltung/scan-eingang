@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.4";
+const VERSION = "1.5";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -42,6 +42,7 @@ function ordnerListe() {
 /* ---------- Ansicht ---------- */
 function render() {
   if (!S.status) return;
+  if (typeof VERBUND !== "undefined") VERBUND.bald();
   const b = aktuellerBereich();
   $(".nav").hidden = false;
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
