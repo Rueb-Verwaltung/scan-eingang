@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.3";
+const VERSION = "1.4";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -103,8 +103,9 @@ function viewEingang() {
 
 function todoDaten(d) {
   const t = S.status.todos?.[d.id];
-  if (t) return t;
   const v = vorschlagFuer(d);
+  // Leere Felder eines To-Dos füllt ein neuerer Vorschlag von Claude (z. B. zweiter Ordner)
+  if (t) return { ...t, zielordner: t.zielordner || v?.zielordner || "", zweitordner: t.zweitordner || v?.zweitordner || "" };
   return { text: v?.todo?.text || "", frist: v?.todo?.frist || "", dateiname: v?.dateiname || d.name, zielordner: v?.zielordner || "", zweitordner: v?.zweitordner || "", zusammenfassung: v?.zusammenfassung || "" };
 }
 
@@ -196,6 +197,50 @@ function infoBlock(v) {
   </div>`;
 }
 
+/* ---------- Aktionen: Claude schlägt vor, die App führt nach Bestätigung aus ---------- */
+const aktionen = (v) => (Array.isArray(v?.aktionen) ? v.aktionen : []);
+function aktionErledigt(id, nr) {
+  return (S.status?.protokoll || []).some((p) => p.id === id && !p.test && (p.aktionen || []).some((x) => x.nr === nr && x.ok));
+}
+function wertDe(w) {
+  if (typeof w === "number") return w.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (typeof w === "string" && /^\d{4}-\d{2}-\d{2}$/.test(w)) return datumDe(w);
+  return String(w ?? "");
+}
+function aktionenHtml(v, d) {
+  const l = aktionen(v);
+  if (!l.length) return "";
+  return `<div class="gruppen-titel">Erledigt die App mit</div>
+    <div class="feldgruppe">${l.map((a, nr) => {
+      const typ = AKTIONEN[a.art], fertig = aktionErledigt(d.id, nr);
+      const werte = Object.entries(a.werte || {}).filter(([, w]) => w !== null && w !== "");
+      return `<div class="aktion">
+        <div class="feld"><label for="a-${nr}">${esc(typ ? typ.titel(a) : `Unbekannte Aktion „${a.art}“`)}</label>
+          <input type="checkbox" id="a-${nr}" data-aktion="${nr}" ${typ && !fertig ? "checked" : "disabled"}></div>
+        ${fertig ? `<p class="aktion-info pos">Schon erledigt.</p>` : ""}
+        ${a.datei ? `<p class="aktion-info">${esc(ordnerKurz(a.datei))}${a.blatt ? ` · ${esc(a.blatt)}` : ""}</p>` : ""}
+        ${werte.length ? `<dl class="aktion-werte">${werte.map(([k, w]) => `<dt>${esc(k)}</dt><dd>${esc(wertDe(w))}</dd>`).join("")}</dl>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+}
+const aktionenGewaehlt = (dlg) => $$("[data-aktion]", dlg).filter((c) => c.checked && !c.disabled).map((c) => +c.dataset.aktion);
+async function aktionenAusfuehren(v, nrs, test) {
+  const erg = [];
+  for (const nr of nrs) {
+    const a = aktionen(v)[nr], typ = AKTIONEN[a?.art];
+    if (!typ) continue;
+    const titel = typ.titel(a);
+    if (test) { erg.push({ nr, art: a.art, titel, ok: true }); continue; }
+    try { await typ.ausfuehren(a); erg.push({ nr, art: a.art, titel, ok: true }); }
+    catch (e) { erg.push({ nr, art: a.art, titel, ok: false, fehler: String(e.message || e) }); }
+  }
+  return erg;
+}
+const aktionenMeldung = (erg) => {
+  const f = erg.filter((x) => !x.ok);
+  return f.length ? `Nicht erledigt: ${f.map((x) => `${x.titel} (${x.fehler})`).join("; ")}` : "";
+};
+
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 function pruefen(d) {
   const v = vorschlagFuer(d) || {};
@@ -204,6 +249,7 @@ function pruefen(d) {
     <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
     <p class="vorschau">Original: ${esc(d.name)}</p>
     <div class="gruppen-titel">Inhalt laut Claude</div>${infoBlock(v)}
+    ${aktionenHtml(v, d)}
     <div class="gruppen-titel">To-Do</div>
     <div class="feldgruppe">
       <div class="feld"><label for="p-hat">Es gibt etwas zu tun</label><input type="checkbox" id="p-hat" ${hatTodo ? "checked" : ""}></div>
@@ -228,9 +274,10 @@ function pruefen(d) {
     $("#p-ablage-titel").textContent = todo ? "Ablage nach Erledigung" : "Ablage";
     $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Zu den To-Dos" : "Ablegen");
     const name = sichererName($("#p-name").value, d.name);
+    const n = aktionenGewaehlt(dlg).length, akt = n ? (todo ? ` ${n === 1 ? "Die Aktion läuft" : "Die Aktionen laufen"} beim Erledigen.` : ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.`) : "";
     $("#p-vorschau").textContent = todo
-      ? `Wird umbenannt in „${name}“ und kommt nach „${CFG.offen}“. Nach Erledigung schlägt die App „${$("#p-ordner").value || "–"}“ vor.${kopieText()}`
-      : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}`;
+      ? `Wird umbenannt in „${name}“ und kommt nach „${CFG.offen}“. Nach Erledigung schlägt die App „${$("#p-ordner").value || "–"}“ vor.${kopieText()}${akt}`
+      : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}${akt}`;
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
   $("#p-hat").addEventListener("change", aktual);
@@ -247,7 +294,7 @@ function pruefen(d) {
     if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
-      await uebernehmen(d, v, ein);
+      await uebernehmen(d, v, ein, todo ? [] : aktionenGewaehlt(dlg));
       dlg.close();
     } catch (err) { fehler(err); knopf.disabled = false; }
   });
@@ -264,7 +311,7 @@ function abweichungen(v, ein) {
   return Object.keys(a).length ? a : undefined;
 }
 
-async function uebernehmen(d, v, ein) {
+async function uebernehmen(d, v, ein, nrs = []) {
   const test = testmodus();
   const zielPfad = ein.todo ? CFG.offen : ein.zielordner;
   // Erst alle Ordner prüfen, dann handeln – auch im Test
@@ -276,19 +323,22 @@ async function uebernehmen(d, v, ein) {
     // Bei einem To-Do wird die Kopie erst bei der Ablage nach Erledigung angelegt
     if (zweitId && !ein.todo) { try { await OD.kopieren(d.id, zweitId, ein.dateiname, ein.zweitordner); } catch (e) { kopieFehler = e; } }
   }
+  const erg = await aktionenAusfuehren(v, nrs, test);
   await statusAendern((s) => {
     if (ein.todo && !test) s.todos[d.id] = { text: ein.todo.text, frist: ein.todo.frist, dateiname: ein.dateiname, zielordner: ein.zielordner, zweitordner: ein.zweitordner, zusammenfassung: v.zusammenfassung || "", seit: new Date().toISOString() };
-    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, ordner: zielPfad, zweitordner: !ein.todo && ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein) });
+    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, ordner: zielPfad, zweitordner: !ein.todo && ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
     if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
   });
+  const aFehler = aktionenMeldung(erg);
   if (kopieFehler) fehler(kopieFehler);
-  else status(test ? "Test: nichts verschoben" : ein.todo ? "Zu den To-Dos genommen" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
+  else if (aFehler) status("Abgelegt. " + aFehler, true);
+  else status(test ? "Test: nichts verschoben" : ein.todo ? "Zu den To-Dos genommen" : erg.length ? "Abgelegt und erledigt" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
   await neuLaden();
 }
 
 // To-Do: ansehen, ändern, erledigt melden und ablegen
 function todoBlatt(d) {
-  const t = todoDaten(d);
+  const t = todoDaten(d), v = vorschlagFuer(d);
   const html = blattHtml("To-Do", `
     <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
     ${t.zusammenfassung ? `<p class="vorschau">${esc(t.zusammenfassung)}</p>` : ""}
@@ -297,6 +347,7 @@ function todoBlatt(d) {
       ${feldText("t-text", "Was ist zu tun?", t.text)}
       <div class="feld"><label for="t-frist">Frist</label><input type="date" id="t-frist" value="${esc(t.frist || "")}"></div>
     </div>
+    ${aktionenHtml(v, d)}
     <div class="gruppen-titel">Ablagevorschlag nach Erledigung</div>
     <div class="feldgruppe">
       ${feldText("t-name", "Dateiname", t.dateiname || d.name)}
@@ -316,7 +367,9 @@ function todoBlatt(d) {
     if (!w.zielordner) { status("Bitte einen Ordner für die Ablage angeben.", true); return; }
     if (w.zweitordner && w.zweitordner === w.zielordner) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
     const test = testmodus();
-    if (!(await frage("Erledigt und ablegen?", `„${w.dateiname}“ wird nach „${w.zielordner}“ verschoben${w.zweitordner ? `, eine Kopie kommt nach „${w.zweitordner}“` : ""}.${test ? " Testmodus: Es wird nichts verschoben." : ""}`, { ja: test ? "Test ausführen" : "Ablegen" }))) return;
+    const nrs = aktionenGewaehlt(dlg);
+    const aText = nrs.length ? ` Außerdem: ${nrs.map((nr) => AKTIONEN[aktionen(v)[nr].art].titel(aktionen(v)[nr])).join(", ")}.` : "";
+    if (!(await frage("Erledigt und ablegen?", `„${w.dateiname}“ wird nach „${w.zielordner}“ verschoben${w.zweitordner ? `, eine Kopie kommt nach „${w.zweitordner}“` : ""}.${aText}${test ? " Testmodus: Es wird nichts verändert." : ""}`, { ja: test ? "Test ausführen" : "Ablegen" }))) return;
     try {
       const zielId = await OD.ordnerId(w.zielordner);
       const zweitId = w.zweitordner ? await OD.ordnerId(w.zweitordner) : null;
@@ -325,12 +378,14 @@ function todoBlatt(d) {
         await OD.verschieben(d.id, zielId, w.dateiname);
         if (zweitId) { try { await OD.kopieren(d.id, zweitId, w.dateiname, w.zweitordner); } catch (e) { kopieFehler = e; } }
       }
+      const erg = await aktionenAusfuehren(v, nrs, test);
       await statusAendern((s) => {
         if (!test) delete s.todos[d.id];
-        s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: w.dateiname, ordner: w.zielordner, zweitordner: w.zweitordner && !kopieFehler ? w.zweitordner : undefined, todo: false, erledigt: true, aufgabe: w.text, test, wer: konto()?.name || "" });
+        s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: w.dateiname, ordner: w.zielordner, zweitordner: w.zweitordner && !kopieFehler ? w.zweitordner : undefined, todo: false, erledigt: true, aufgabe: w.text, test, wer: konto()?.name || "", aktionen: erg.length ? erg : undefined });
       });
       dlg.close();
-      if (kopieFehler) fehler(kopieFehler); else status(test ? "Test: nichts verschoben" : "Erledigt und abgelegt");
+      const aFehler = aktionenMeldung(erg);
+      if (kopieFehler) fehler(kopieFehler); else if (aFehler) status("Abgelegt. " + aFehler, true); else status(test ? "Test: nichts verändert" : "Erledigt und abgelegt");
       await neuLaden();
     } catch (err) { fehler(err); }
   });

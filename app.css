@@ -411,3 +411,10 @@ a.zeile { color: inherit; text-decoration: none; }
 .ablage-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ablage-text b { font-weight: 600; }
 .ablage-text span { font-size: 13px; color: var(--text-2); }
+
+/* Aktionen, die die App nach Bestätigung miterledigt */
+.aktion + .aktion { border-top: 1px solid var(--linie); }
+.aktion-info { margin: -4px 14px 6px; color: var(--text-2); font-size: 13px; }
+.aktion-werte { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 14px 12px; font-size: 13px; }
+.aktion-werte dt { color: var(--text-2); }
+.aktion-werte dd { margin: 0; overflow-wrap: anywhere; }

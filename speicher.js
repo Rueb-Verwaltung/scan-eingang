@@ -248,6 +248,48 @@ const DATEI_VORSCHLAEGE = () => `${CFG.daten}/vorschlaege.json`;
 const DATEI_STATUS = () => `${CFG.daten}/status.json`;
 const statusLeer = () => ({ version: 1, testmodus: true, todos: {}, protokoll: [] });
 
+/* ---------- Excel: Zeile in eine Tabelle eintragen (nur nach Bestätigung) ----------
+   werte: { Spaltenüberschrift: Wert }. Datum als "JJJJ-MM-TT" wird zum Excel-Datum, Zahlen bleiben Zahlen.
+   Spalten, die nicht genannt sind, bleiben leer (Formeln der Tabelle rechnet Excel selbst). */
+const excelDatum = (iso) => (Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5;
+const EXCEL = {
+  async zeile({ datei, blatt, werte = {}, oben = true, markieren = "" }) {
+    const el = await OD.element(datei);
+    if (!el || !el.file) throw new Error(`Excel-Datei „${datei}“ gibt es im OneDrive nicht.`);
+    const wb = `${GRAPH}/items/${encodeURIComponent(el.id)}/workbook`;
+    const ws = `${wb}/worksheets/${encodeURIComponent(blatt)}`;
+    const tabs = await graph(`${ws}/tables?$select=name`);
+    if (!tabs?.value?.length) throw new Error(`Auf dem Blatt „${blatt}“ gibt es keine Excel-Tabelle.`);
+    const tUrl = `${wb}/tables/${encodeURIComponent(tabs.value[0].name)}`;
+    const spalten = (await graph(`${tUrl}/columns?$select=name`)).value.map((c) => c.name);
+    const fremd = Object.keys(werte).filter((k) => !spalten.includes(k));
+    if (fremd.length) throw new Error(`Spalte nicht gefunden: ${fremd.join(", ")}`);
+    const zeile = spalten.map((n) => {
+      const w = werte[n];
+      if (w === undefined || w === null) return null;
+      return typeof w === "string" && /^\d{4}-\d{2}-\d{2}$/.test(w) ? excelDatum(w) : w;
+    });
+    const r = await graph(`${tUrl}/rows/add`, { method: "POST", body: oben ? { index: 0, values: [zeile] } : { values: [zeile] } });
+    // Neue Zeile so färben wie die Legende (z. B. „vorerfasst, noch nicht bestätigt“)
+    if (markieren) {
+      try {
+        const fill = await graph(`${ws}/range(address='${markieren}')/format/fill`);
+        if (fill?.color && !/^#?FFFFFF$/i.test(fill.color)) {
+          const rng = await graph(`${tUrl}/rows/itemAt(index=${r.index ?? 0})/range?$select=address`);
+          const adr = String(rng.address).split("!").pop();
+          await graph(`${ws}/range(address='${adr}')/format/fill`, { method: "PATCH", body: { color: fill.color } });
+        }
+      } catch { /* Färben ist nur Komfort */ }
+    }
+    return true;
+  },
+};
+
+// Aktionen, die Claude vorschlägt und die App nach Bestätigung ausführt
+const AKTIONEN = {
+  excelZeile: { titel: (a) => a.titel || `Zeile in „${a.blatt}“ eintragen`, ausfuehren: (a) => EXCEL.zeile(a) },
+};
+
 const S = { eingang: [], offen: [], vorschlaege: null, status: null, statusEtag: null, geladenUm: 0 };
 
 async function allesLaden() {
