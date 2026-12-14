@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.7";
+const VERSION = "1.8";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -485,6 +485,9 @@ async function mailOeffnen(id) {
   if (kurz) kurz.isRead = true;
   $("#meldung").classList.remove("an");
   const absender = m.from?.emailAddress || {};
+  // Andere Empfänger (für „Allen antworten“): alle außer Absender und dem eigenen Konto
+  const ich = String(LS.get("konto", null)?.mail || "").toLowerCase();
+  const weitere = [...(m.toRecipients || []), ...(m.ccRecipients || [])].filter((r) => { const a = String(r.emailAddress?.address || "").toLowerCase(); return a && a !== ich && a !== String(absender.address || "").toLowerCase(); });
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
     `<p class="post-kopf">${esc(absender.name || "")} &lt;${esc(absender.address || "")}&gt; · ${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · mit Anhang" : ""}</p>
      <div class="post-text">${esc((m.body?.content || "").trim())}</div>
@@ -494,8 +497,11 @@ async function mailOeffnen(id) {
        <button type="button" class="knopf" id="p-archiv">Archivieren</button>
        ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}
      </div>
-     <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>`,
-    `<button type="button" class="knopf" data-zu>Schließen</button><button type="submit" class="knopf primaer">Antworten</button>`, "pform"));
+     ${m.hasAttachments ? `<ul class="liste post-anhaenge" id="p-anh"><li class="hinweis">Anhänge werden gelesen …</li></ul>` : ""}
+     <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
+     ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}`,
+    `<button type="button" class="knopf" data-zu>Schließen</button><button type="button" class="knopf" id="p-entwurf">Entwurf</button><button type="submit" class="knopf primaer">Senden</button>`, "pform"));
+  if (m.hasAttachments) anhaengeZeigen(m.id, dlg);
   const fertig = (text) => { dlg.close(); status(text); render(); };
   $("#p-scan", dlg).addEventListener("click", async () => {
     try { status("Wird übernommen …"); const n = await OUTLOOK.uebernehmen(m, null); m.categories = [...(m.categories || []), CFG.outlookKategorie]; if (kurz) kurz.categories = m.categories; dlg.close(); status(`${n.length} Datei${n.length === 1 ? "" : "en"} im Scan-Eingang`); await neuLaden(); } catch (e) { fehler(e); }
@@ -516,8 +522,33 @@ async function mailOeffnen(id) {
     e.preventDefault();
     const text = $("#p-text", dlg).value.trim();
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
-    try { await OUTLOOK.antworten(m.id, text); fertig("Antwort gesendet"); } catch (err) { fehler(err); }
+    try { await OUTLOOK.antworten(m.id, text, !!$("#p-alle", dlg)?.checked); fertig("Antwort gesendet"); } catch (err) { fehler(err); }
   });
+  $("#p-entwurf", dlg).addEventListener("click", async () => {
+    const text = $("#p-text", dlg).value.trim();
+    try { await OUTLOOK.entwurf(m.id, text, !!$("#p-alle", dlg)?.checked); fertig("Entwurf in Outlook gespeichert"); } catch (err) { fehler(err); }
+  });
+}
+async function anhaengeZeigen(mid, dlg) {
+  const ul = $("#p-anh", dlg);
+  let liste;
+  try { liste = await OUTLOOK.anhaenge(mid); } catch (e) { ul.innerHTML = `<li class="hinweis">Anhänge konnten nicht gelesen werden.</li>`; return; }
+  if (!liste.length) { ul.remove(); return; }
+  const groesse = (b) => b > 1048576 ? `${(b / 1048576).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+  ul.innerHTML = liste.map((a, i) => `<li><button type="button" class="zeile" data-anh="${i}"><span class="zeile-haupt"><span class="zeile-titel">${esc(a.name)}</span><span class="zeile-sub"><span>${groesse(a.size || 0)}</span></span></span><span class="neben">Öffnen</span></button></li>`).join("");
+  $$("[data-anh]", ul).forEach((b) => b.addEventListener("click", async () => {
+    const a = liste[+b.dataset.anh];
+    b.disabled = true;
+    try {
+      const blob = await OUTLOOK.anhang(mid, a.id);
+      const url = URL.createObjectURL(new File([blob], a.name, { type: a.contentType || blob.type }));
+      const link = Object.assign(document.createElement("a"), { href: url, target: "_blank", rel: "noopener" });
+      if (!/pdf|image|text/i.test(a.contentType || blob.type)) link.download = a.name;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { fehler(e); }
+    finally { b.disabled = false; }
+  }));
 }
 
 /* ---------- Teilen-Menü: Dateien aus anderen Apps (Service Worker legt sie im Cache „scan-geteilt“ ab) ---------- */

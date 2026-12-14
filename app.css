@@ -440,3 +440,6 @@ a.zeile { color: inherit; text-decoration: none; }
 .post-aktionen { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
 .post-antwort { width: 100%; min-height: 120px; border-radius: 10px; padding: 10px; font: inherit; background: transparent; color: inherit; border: 1px solid var(--linie, rgba(128,128,128,.35)); }
 .post-aktionen a.knopf { text-decoration: none; display: flex; align-items: center; justify-content: center; }
+.post-anhaenge { margin: 4px 0 10px; }
+.post-alle { display: flex; gap: 10px; align-items: center; margin: 8px 2px; color: var(--text-2, inherit); }
+.post-alle input { width: 20px; height: 20px; }

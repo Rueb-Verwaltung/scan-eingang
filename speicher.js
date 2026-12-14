@@ -212,12 +212,24 @@ const OUTLOOK = {
     return j?.value || [];
   },
   async lesen(id) {
-    const m = await graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,from,toRecipients,receivedDateTime,hasAttachments,categories,body,isRead,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+    const m = await graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,hasAttachments,categories,body,isRead,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
     if (m && !m.isRead) graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { isRead: true } }).catch(() => {});
     return m;
   },
-  async antworten(id, text) {
-    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/reply`, { method: "POST", body: { comment: text }, roh: true });
+  // Anhänge (ohne eingebettete Bilder) zum Öffnen
+  async anhaenge(id) {
+    const a = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/attachments?$select=id,name,contentType,size,isInline`);
+    return (a?.value || []).filter((x) => x["@odata.type"] === "#microsoft.graph.fileAttachment" && !x.isInline);
+  },
+  anhang(mid, aid) { return this.roh(`${MAIL}/messages/${encodeURIComponent(mid)}/attachments/${encodeURIComponent(aid)}/$value`); },
+  // Antwort nicht senden, sondern als Entwurf in Outlook ablegen
+  async entwurf(id, text, alle = false) {
+    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text }, roh: true });
+    if (res.status === 403) throw new Error("Kein Schreibzugriff auf E-Mails. Bitte unter Mehr abmelden und neu anmelden.");
+    if (!res.ok) throw new Error(`Entwurf nicht gespeichert (${res.status})`);
+  },
+  async antworten(id, text, alle = false) {
+    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "replyAll" : "reply"}`, { method: "POST", body: { comment: text }, roh: true });
     if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr abmelden und neu anmelden und „E-Mails senden“ bestätigen.");
     if (!res.ok) throw new Error(`Antwort nicht gesendet (${res.status})`);
   },
