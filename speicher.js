@@ -384,7 +384,7 @@ const AKTIONEN = {
   excelZeile: { titel: (a) => a.titel || `Zeile in „${a.blatt}“ eintragen`, ausfuehren: (a) => EXCEL.zeile(a) },
 };
 
-const S = { eingang: [], offen: [], vorschlaege: null, status: null, statusEtag: null, geladenUm: 0 };
+const S = { eingang: [], offen: [], vorschlaege: null, regel: {}, status: null, statusEtag: null, geladenUm: 0 };
 
 async function allesLaden() {
   await window.ORDNER?.klaeren(await AUTH.token());
@@ -428,7 +428,8 @@ async function statusAendern(mutator) {
 
 function vorschlagFuer(datei) {
   const l = S.vorschlaege?.vorschlaege || [];
-  return l.find((v) => v.id === datei.id) || l.find((v) => v.datei === datei.name) || null;
+  // Claudes Vorschlag geht vor; sonst der Regelvorschlag aus bisherigen Ablagen (nur im Speicher, nie in OneDrive)
+  return l.find((v) => v.id === datei.id) || l.find((v) => v.datei === datei.name) || S.regel?.[datei.id] || null;
 }
 
 // Dateinamen für OneDrive bereinigen; Endung der Originaldatei bleibt erhalten

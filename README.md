@@ -57,6 +57,13 @@ Code-Änderungen dürfen Inhalte (Aufgaben, Termine, Listen, Status) nie veränd
 
 Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, Kalender, Familie, Real Cash, Büro, Büro/Scans = Zielordner des ScanSnap, Büro/Steuer, KI-Gedächtnis). Der Code nennt weiter die alten Pfade (z. B. „Kalender App/…“); `/ordner.js` lenkt sie um, sobald der neue Ordner existiert. Jeder Ordner wird einzeln geprüft, angelegt oder verschoben wird nichts. Test: `tests/ordner-test.js` im Repo der Startseite.
 
+## Regeln und Handlungsempfehlung (ab 2.3)
+
+- Für Scans von **bekannten Absendern** schlägt die App sofort Ordner und Dateinamen vor – ohne Claude, ohne Verbrauch. Gelernt wird aus euren bisherigen Ablagen (Protokoll in `status.json`, gemerkte E-Mail-Absender aus der Post).
+- Gelesen wird die Textebene des durchsuchbaren PDFs (pdf.js, `vendor/pdfjs`, Apache-2.0) bzw. der Kopf einer `.eml`. ScanSnap muss „durchsuchbares PDF“ erzeugen.
+- Jeder Vorschlag zeigt oben eine **Handlungsempfehlung** („Was tun, bis wann, wohin danach“). Es wird nichts verschoben, bevor ihr im Prüfen-Blatt bestätigt.
+- Regeln erkennen keine Fristen. Claude liest einmal täglich (20:43 Uhr) alle Scans, prüft Fristen und ersetzt den Regelvorschlag.
+
 ## Post-Ansicht (ab 2.2)
 
 Posteingang mit Initialen-Kreis je Absender, Tagesgruppen (Heute, Gestern, Diese Woche, Dieser Monat, Älter), Suche nach Absender/Betreff und Filter Alle/Ungelesen/Mit Anhang (filtert ohne Neuladen). Ungelesene: fett und roter Ring. Geöffnete E-Mail: Absenderkopf, vier Aktionskacheln (In OneDrive ablegen, Archivieren, Als Aufgabe, Zu den Scans), Text, Anhänge, darunter „In Outlook öffnen“ und „Löschen“ abgesetzt, dann Antworten.

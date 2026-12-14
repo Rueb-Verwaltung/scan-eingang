@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.2";
+const VERSION = "2.3";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -91,7 +91,8 @@ function viewEingang() {
         <span class="zeile-haupt">
           <span class="zeile-titel">${esc(v.dateiname || d.name)}</span>
           <span class="zeile-sub">${v.todo ? `<span class="${fristKlasse(v.todo.frist)}">To-Do${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}</span>` : `<span>${esc(ordnerKurz(v.zielordner))}${v.zweitordner ? " + Kopie" : ""}</span>`}
-            ${unsicher ? `<span class="chip-gelb">unsicher</span>` : ""}${imTestGeprueft(d.id) ? `<span>im Test geprüft</span>` : ""}</span>
+            ${v.quelle === "regel" ? `<span class="chip-regel">Regel</span>` : ""}${unsicher ? `<span class="chip-gelb">unsicher</span>` : ""}</span>
+          <span class="zeile-empf">${esc(empfehlungText(v).replace(/^(.+?\.)\s.*$/s, "$1"))}${imTestGeprueft(d.id) ? `<span>im Test geprüft</span>` : ""}</span>
         </span>${ic("pfeil", "pfeil")}</button></li>`;
     }
     html += `</ul></div>`;
@@ -104,7 +105,7 @@ function viewEingang() {
         <span class="zeile-haupt"><span class="zeile-titel">${esc(d.name)}</span>
         <span class="zeile-sub"><span>eingegangen ${esc(zeitDe(d.createdDateTime))}</span></span></span>${ic("oeffnen", "pfeil")}</a></li>`;
     }
-    html += `</ul><p class="hinweis">Claude liest neue Scans automatisch um 7:43, 12:43 und 20:43 Uhr. Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
+    html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude täglich um 20:43 Uhr. Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
   }
   return html;
 }
@@ -193,6 +194,14 @@ function frage(titel, text, { ja = "Ja" } = {}) {
 }
 
 const ordnerDatalist = () => `<datalist id="ordnerliste">${ordnerListe().map((o) => `<option value="${esc(o)}">`).join("")}</datalist>`;
+// Handlungsempfehlung: von Claude/Regel geliefert, sonst aus To-Do und Ordner gebildet
+function empfehlungText(v) {
+  if (!v) return "";
+  if (v.empfehlung) return String(v.empfehlung);
+  const ziel = ordnerKurz(v.zielordner || "");
+  if (v.todo) return `${v.todo.text || "Erledigen"}${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}${ziel ? ` – danach ablegen in „${ziel}“` : ""}.`;
+  return ziel ? `Ablegen in „${ziel}“${v.zweitordner ? " (plus Kopie)" : ""}.` : "Ordner wählen.";
+}
 const feldText = (id, label, wert, extra = "") =>
   `<div class="feld block"><label for="${id}">${label}</label><input id="${id}" name="${id}" value="${esc(wert)}" autocomplete="off" ${extra}></div>`;
 function infoBlock(v) {
@@ -201,7 +210,7 @@ function infoBlock(v) {
   return `<div class="feldgruppe">
     ${v.zusammenfassung ? `<div class="feld block"><span class="lbl">Inhalt</span><span>${esc(v.zusammenfassung)}</span></div>` : ""}
     ${zeilen.map(([l, w]) => `<div class="feld"><span class="lbl">${l}</span><span class="wert">${esc(w)}</span></div>`).join("")}
-    ${v.hinweis || v.sicherheit === "niedrig" ? `<div class="feld block"><span class="lbl chip-gelb-text">Hinweis von Claude</span><span>${esc(v.hinweis || "Claude ist sich bei diesem Vorschlag unsicher.")}</span></div>` : ""}
+    ${v.hinweis || v.sicherheit === "niedrig" ? `<div class="feld block"><span class="lbl chip-gelb-text">${v.quelle === "regel" ? "Hinweis" : "Hinweis von Claude"}</span><span>${esc(v.hinweis || "Claude ist sich bei diesem Vorschlag unsicher.")}</span></div>` : ""}
   </div>`;
 }
 
@@ -254,9 +263,10 @@ function pruefen(d) {
   const v = vorschlagFuer(d) || {};
   const hatTodo = !!v.todo;
   const html = blattHtml("Prüfen", `
+    ${v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : ""}
     <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
     <p class="vorschau">Original: ${esc(d.name)}</p>
-    <div class="gruppen-titel">Inhalt laut Claude</div>${infoBlock(v)}
+    <div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}
     ${aktionenHtml(v, d)}
     <div class="gruppen-titel">To-Do</div>
     <div class="feldgruppe">
@@ -334,7 +344,7 @@ async function uebernehmen(d, v, ein, nrs = []) {
   const erg = await aktionenAusfuehren(v, nrs, test);
   await statusAendern((s) => {
     if (ein.todo && !test) s.todos[d.id] = { text: ein.todo.text, frist: ein.todo.frist, dateiname: ein.dateiname, zielordner: ein.zielordner, zweitordner: ein.zweitordner, zusammenfassung: v.zusammenfassung || "", seit: new Date().toISOString() };
-    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, ordner: zielPfad, zweitordner: !ein.todo && ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
+    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, absender: v?.absender || undefined, ordner: zielPfad, zweitordner: !ein.todo && ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
     if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
   });
   const aFehler = aktionenMeldung(erg);
@@ -389,7 +399,7 @@ function todoBlatt(d) {
       const erg = await aktionenAusfuehren(v, nrs, test);
       await statusAendern((s) => {
         if (!test) delete s.todos[d.id];
-        s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: w.dateiname, ordner: w.zielordner, zweitordner: w.zweitordner && !kopieFehler ? w.zweitordner : undefined, todo: false, erledigt: true, aufgabe: w.text, test, wer: konto()?.name || "", aktionen: erg.length ? erg : undefined });
+        s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: w.dateiname, absender: v?.absender || undefined, ordner: w.zielordner, zweitordner: w.zweitordner && !kopieFehler ? w.zweitordner : undefined, todo: false, erledigt: true, aufgabe: w.text, test, wer: konto()?.name || "", aktionen: erg.length ? erg : undefined });
       });
       dlg.close();
       const aFehler = aktionenMeldung(erg);
@@ -843,8 +853,23 @@ function zeigeLogin(text) {
   $("#btn-login").addEventListener("click", () => AUTH.anmelden());
 }
 async function neuLaden() {
-  try { await allesLaden(); render(); }
+  try { await allesLaden(); render(); regelnAnwenden(); }
   catch (e) { if (e instanceof NichtAngemeldet) zeigeLogin(); else fehler(e); }
+}
+// Regeln: für Scans ohne Claude-Vorschlag sofort einen Vorschlag aus bisherigen Ablagen bilden (kein Verbrauch, nichts wird bewegt)
+async function regelnAnwenden() {
+  if (!window.REGELN || S.regelLaeuft) return;
+  const ids = new Set(S.eingang.map((d) => d.id));
+  for (const id of Object.keys(S.regel)) if (!ids.has(id)) delete S.regel[id];
+  const l = S.vorschlaege?.vorschlaege || [];
+  const istClaude = (d) => l.some((v) => v.id === d.id || v.datei === d.name);
+  const offen = S.eingang.filter((d) => !istClaude(d) && !S.regel[d.id]);
+  if (!offen.length) return;
+  S.regelLaeuft = true;
+  const neuZeichnen = () => { if (aktuellerBereich() === "eingang" && !blattOffen()) render(); };
+  try { await REGELN.anwenden(offen, S.status, S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }); }
+  catch (e) { console.warn("Regeln", e); }
+  finally { S.regelLaeuft = false; neuZeichnen(); }
 }
 async function start() {
   $("#stand").textContent = "Laden …";
@@ -853,6 +878,7 @@ async function start() {
     if (!LS.get("token", null)) { zeigeLogin(); return; }
     await allesLaden();
     render();
+    regelnAnwenden();
     geteilteHochladen().catch(fehler);
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();

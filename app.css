@@ -511,3 +511,11 @@ details.karte summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 
 /* Rücksprung zur Startseite: Logo bleibt 26 px, Tippfläche 44 px */
 .logo-link { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -9px; flex: none; }
+
+/* Regeln + Handlungsempfehlung (ab 2.3) */
+.zeile-empf { display: block; font-size: 13px; color: var(--text); margin-top: 3px; line-height: 1.35; overflow-wrap: anywhere; }
+.chip-regel { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--linie); color: var(--text-2); }
+.empfehlung { border: 1px solid var(--linie); border-left: 3px solid var(--akzent); background: var(--flaeche-2); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
+.empfehlung .lbl { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); }
+.empfehlung p { margin: 4px 0 6px; font-size: 16px; line-height: 1.4; }
+.empfehlung .klein { font-size: 12px; color: var(--text-2); }
