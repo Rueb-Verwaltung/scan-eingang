@@ -26,7 +26,7 @@ const VERBUND = {
     if (!S.status) return;
     const e = this.eintraege(), sig = heuteIso() + JSON.stringify(e);
     if (LS.get("cockpitSig", "") === sig) return;
-    await OD.jsonSchreiben(this.pfad, { format: "rueb-cockpit", version: 1, modul: "scan-eingang", name: "Scan", link: this.link,
+    await OD.jsonSchreiben(this.pfad, { format: "rueb-cockpit", version: 1, modul: "scan-eingang", name: "Büro", link: this.link,
       stand: new Date().toISOString(), tage: this.tage, eintraege: e });
     LS.set("cockpitSig", sig);
   },

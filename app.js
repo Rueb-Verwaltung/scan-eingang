@@ -157,7 +157,7 @@ function viewMehr() {
     <div class="eintrag"><span class="e-text">${esc(k?.name || "Angemeldet")}<span class="e-sub">${esc(k?.mail || "")}</span></span></div>
     <button class="eintrag gefahr" id="m-ab"><span class="e-text">Abmelden</span></button>
   </div>
-  <p class="fuss">Scan-Eingang ${VERSION}</p>`;
+  <p class="fuss">Büro (Scan-Eingang) ${VERSION}</p>`;
 }
 
 /* ---------- Blätter ---------- */
@@ -489,7 +489,7 @@ async function mailOeffnen(id) {
     `<p class="post-kopf">${esc(absender.name || "")} &lt;${esc(absender.address || "")}&gt; · ${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · mit Anhang" : ""}</p>
      <div class="post-text">${esc((m.body?.content || "").trim())}</div>
      <div class="post-aktionen">
-       <button type="button" class="knopf" id="p-scan">In den Scan-Eingang</button>
+       <button type="button" class="knopf" id="p-scan">Zu den Scans</button>
        <button type="button" class="knopf" id="p-aufgabe">Als Aufgabe</button>
        <button type="button" class="knopf" id="p-archiv">Archivieren</button>
        ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}

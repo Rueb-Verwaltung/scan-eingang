@@ -1,6 +1,6 @@
 {
-  "name": "Scan-Eingang",
-  "short_name": "Scans",
+  "name": "Büro",
+  "short_name": "Büro",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
