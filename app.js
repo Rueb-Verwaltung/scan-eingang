@@ -17,6 +17,12 @@ const ICON = {
   frist: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2",
   warten: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12h.01M12 12h.01M15.5 12h.01",
   gut: "M5 12.5l4.5 4.5L19 7.5",
+  anhang: "M19.5 11.5l-7.8 7.8a4.8 4.8 0 0 1-6.8-6.8l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.8 1.8 0 0 1-2.6-2.6l7.4-7.4",
+  archiv: "M3.5 4.5h17v4.5h-17zM5 9v10.5h14V9M10 13h4",
+  ordner: "M3.5 6h6.5l2 2.5h8.5v11h-17z",
+  papierkorb: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5",
+  suche: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8",
+  antworten: "M10 7L4.5 12l5.5 5M5 12h9a6 6 0 0 1 6 6",
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
@@ -472,6 +478,26 @@ async function postLaden() {
   finally { postLaedt = false; if (aktuellerBereich() === "post") render(); }
 }
 const postOrdner = () => LS.get("postOrdner", "eingang");
+// Post-Darstellung: Initialen-Kreis, kurzes Datum, Tagesgruppen
+const initialen = (name, adresse) => { const t = String(name || adresse || "?").replace(/["'(<].*$/, "").trim().split(/[\s.@_-]+/).filter(Boolean); return ((t[0]?.[0] || "?") + (t.length > 1 ? t[t.length - 1][0] : "")).toUpperCase(); };
+const farbton = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const avatar = (name, adresse, gross) => `<span class="post-avatar${gross ? " gross" : ""}" style="--ton:${farbton(adresse || name)}" aria-hidden="true">${esc(initialen(name, adresse))}</span>`;
+const tagAb = (iso) => { const d = new Date(iso); if (isNaN(d)) return null; const h = new Date(); h.setHours(0, 0, 0, 0); const t = new Date(d); t.setHours(0, 0, 0, 0); return Math.round((h - t) / 864e5); };
+function kurzDatum(iso) {
+  const d = new Date(iso), n = tagAb(iso); if (n === null) return "";
+  if (n <= 0) return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (n === 1) return "Gestern";
+  if (n < 7) return d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
+  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", ...(n > 300 ? { year: "2-digit" } : {}) });
+}
+const tagGruppe = (iso) => { const n = tagAb(iso); return n === null ? "Älter" : n <= 0 ? "Heute" : n === 1 ? "Gestern" : n < 7 ? "Diese Woche" : n < 31 ? "Dieser Monat" : "Älter"; };
+function postListe(mails, datumFeld, zeile) {
+  let letzte = "", html = "";
+  for (const m of mails) { const g = tagGruppe(m[datumFeld]); if (g !== letzte) { html += `<li class="post-gruppe" aria-hidden="true">${g}</li>`; letzte = g; } html += zeile(m); }
+  return `<ul class="liste post-liste">${html}</ul>`;
+}
+const postWerkzeug = (ungelesen, anhaenge) => `<div class="post-werkzeug"><label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender oder Betreff suchen" aria-label="Post durchsuchen" autocomplete="off"></label>
+  <div class="segment post-filter" role="group" aria-label="Filter">${[["alle", "Alle"], ["ungelesen", `Ungelesen${ungelesen ? ` ${ungelesen}` : ""}`], ["anhang", "Mit Anhang"]].slice(0, anhaenge === null ? 1 : 3).map(([w, t], i) => `<button type="button" data-post-filter="${w}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div></div>`;
 const postSegment = () => `<div class="segment" role="group" aria-label="Ordner" style="margin-bottom:10px">${[["eingang", "Eingang"], ["gesendet", "Gesendet"]].map(([w, t]) => `<button type="button" data-post-ordner="${w}" aria-pressed="${postOrdner() === w}">${t}</button>`).join("")}</div>`;
 const plusTageIso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const empfaenger = (m) => (m.toRecipients || []).map((r) => r.emailAddress?.name || r.emailAddress?.address).filter(Boolean).join(", ");
@@ -486,13 +512,13 @@ function nachhakStatus(m) {
 function viewGesendet() {
   if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Gesendete E-Mails werden gelesen …</p></div>`;
   const offen = S.post.filter((m) => m.flag?.flagStatus === "flagged");
-  const zeile = (m) => { const st = nachhakStatus(m); return `<li><button class="zeile post-zeile" data-gesendet="${esc(m.id)}"><span class="zeile-haupt">
-      <span class="zeile-titel">${esc(empfaenger(m) || "(ohne Empfänger)")}</span>
-      <span class="zeile-sub"><span>${esc(m.subject || "(ohne Betreff)")}</span></span>
-      <span class="post-vorschau">${esc(mailDatum(m.sentDateTime))}${st ? ` · <b class="${m.antwort ? "post-antwort-da" : ""}">${esc(st)}</b>` : ""}</span></span></button></li>`; };
-  return postSegment() + (offen.length ? `<div class="karte"><div class="karte-kopf"><h2>Warte auf Antwort</h2><span class="neben">${offen.length}</span></div><ul class="liste">${offen.map(zeile).join("")}</ul></div>` : "") +
+  const zeile = (m) => { const st = nachhakStatus(m), an = m.toRecipients?.[0]?.emailAddress || {}; return `<li data-such="${esc(`${empfaenger(m)} ${m.subject || ""}`.toLowerCase())}"><button class="zeile post-zeile" data-gesendet="${esc(m.id)}">${avatar(an.name, an.address)}<span class="zeile-haupt">
+      <span class="post-z1"><span class="zeile-titel">${esc(empfaenger(m) || "(ohne Empfänger)")}</span><span class="post-zeit">${esc(kurzDatum(m.sentDateTime))}</span></span>
+      <span class="post-betreff">${esc(m.subject || "(ohne Betreff)")}</span>
+      ${st ? `<span class="post-marken"><span class="post-marke${m.antwort ? " gut" : ""}">${esc(st)}</span></span>` : ""}</span></button></li>`; };
+  return postSegment() + (offen.length ? `<div class="karte"><div class="karte-kopf"><h2>Warte auf Antwort</h2><span class="neben">${offen.length}</span></div><ul class="liste post-liste">${offen.map(zeile).join("")}</ul></div>` : "") +
     `<div class="karte"><div class="karte-kopf"><h2>Gesendet</h2><span class="neben">${S.post.length}</span></div>
-    ${S.post.length ? `<ul class="liste">${S.post.map(zeile).join("")}</ul>` : `<p class="leer">Keine gesendeten E-Mails.</p>`}
+    ${S.post.length ? postListe(S.post, "sentDateTime", zeile) : `<p class="leer">Keine gesendeten E-Mails.</p>`}
     <p class="hinweis">Auch in Outlook gesendete E-Mails erscheinen hier. Nachhaken setzt die Outlook-Kennzeichnung und legt eine Aufgabe im Kalender an – statt BCC an sich selbst.</p>
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
 }
@@ -533,11 +559,15 @@ function viewPost() {
   if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Posteingang wird gelesen …</p></div>`;
   if (!S.post.length) return postSegment() + `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
   const neu = S.post.filter((m) => !m.isRead).length;
-  return postSegment() + `<div class="karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen` : `${S.post.length}`}</span></div>
-    <ul class="liste">${S.post.map((m) => `<li><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}"><span class="zeile-haupt">
-      <span class="zeile-titel">${esc(m.from?.emailAddress?.name || m.from?.emailAddress?.address || "")}</span>
-      <span class="zeile-sub"><span>${esc(m.subject || "(ohne Betreff)")}</span></span>
-      <span class="post-vorschau">${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · Anhang" : ""}${(m.categories || []).includes(CFG.outlookKategorie) ? " · im Scan-Eingang" : ""} · ${esc((m.bodyPreview || "").slice(0, 140))}</span></span></button></li>`).join("")}</ul>
+  const zeile = (m) => { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
+    return `<li data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${avatar(f.name, f.address)}<span class="zeile-haupt">
+      <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
+      <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
+      <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
+      ${scan ? `<span class="post-marken"><span class="post-marke">im Scan-Eingang</span></span>` : ""}</span></button></li>`; };
+  return postSegment() + postWerkzeug(neu, 1) + `<div class="karte post-karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen · ${S.post.length}` : `${S.post.length}`}</span></div>
+    ${postListe(S.post, "receivedDateTime", zeile)}
+    <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
 }
 async function mailOeffnen(id) {
@@ -553,17 +583,20 @@ async function mailOeffnen(id) {
   const ich = String(LS.get("konto", null)?.mail || "").toLowerCase();
   const weitere = [...(m.toRecipients || []), ...(m.ccRecipients || [])].filter((r) => { const a = String(r.emailAddress?.address || "").toLowerCase(); return a && a !== ich && a !== String(absender.address || "").toLowerCase(); });
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
-    `<p class="post-kopf">${esc(absender.name || "")} &lt;${esc(absender.address || "")}&gt; · ${esc(mailDatum(m.receivedDateTime))}${m.hasAttachments ? " · mit Anhang" : ""}</p>
-     <div class="post-text">${esc((m.body?.content || "").trim())}</div>
-     <div class="post-aktionen">
-       <button type="button" class="knopf" id="p-scan">Zu den Scans</button>
-       <button type="button" class="knopf" id="p-aufgabe">Als Aufgabe</button>
-       <button type="button" class="knopf" id="p-archiv">Archivieren</button>
-       <button type="button" class="knopf" id="p-ablage">In OneDrive ablegen</button>
-       <button type="button" class="knopf gefahr" id="p-loeschen">Löschen</button>
-       ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}
+    `<div class="post-absender">${avatar(absender.name, absender.address, true)}<div class="post-absender-text"><b>${esc(absender.name || absender.address || "")}</b><span>${esc(absender.address || "")}</span></div><span class="post-zeit">${esc(mailDatum(m.receivedDateTime))}</span></div>
+     <div class="post-kacheln">
+       <button type="button" class="post-kachel" id="p-ablage">${ic("ordner")}<span>In OneDrive ablegen</span></button>
+       <button type="button" class="post-kachel" id="p-archiv">${ic("archiv")}<span>Archivieren</span></button>
+       <button type="button" class="post-kachel" id="p-aufgabe">${ic("todos")}<span>Als Aufgabe</span></button>
+       <button type="button" class="post-kachel" id="p-scan">${ic("eingang")}<span>Zu den Scans</span></button>
      </div>
-     ${m.hasAttachments ? `<ul class="liste post-anhaenge" id="p-anh"><li class="hinweis">Anhänge werden gelesen …</li></ul>` : ""}
+     <div class="post-text">${esc((m.body?.content || "").trim())}</div>
+     ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><ul class="liste post-anhaenge" id="p-anh"><li class="hinweis">Anhänge werden gelesen …</li></ul>` : ""}
+     <div class="post-nebenaktionen">
+       ${m.webLink ? `<a class="knopf-text" href="${esc(m.webLink)}" target="_blank" rel="noopener">${ic("oeffnen")}In Outlook öffnen</a>` : "<span></span>"}
+       <button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button>
+     </div>
+     <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
      <label class="post-alle"><input type="checkbox" id="p-nach"> In 1 Woche nachhaken (Aufgabe im Kalender)</label>
      ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}`,
@@ -716,6 +749,20 @@ async function geteilteHochladen() {
 function binde(main) {
   $$("[data-mail]", main).forEach((b) => b.addEventListener("click", () => mailOeffnen(b.dataset.mail)));
   $("#post-neu", main)?.addEventListener("click", () => { S.post = null; render(); });
+  const postFiltern = () => {
+    const q = ($("#post-suche", main)?.value || "").trim().toLowerCase(), f = $("[data-post-filter][aria-pressed=true]", main)?.dataset.postFilter || "alle";
+    let sichtbar = 0;
+    $$(".post-liste", main).forEach((ul) => { let gruppe = null, inGruppe = 0;
+      const abschliessen = () => { if (gruppe) gruppe.hidden = !inGruppe; };
+      [...ul.children].forEach((li) => {
+        if (li.classList.contains("post-gruppe")) { abschliessen(); gruppe = li; inGruppe = 0; return; }
+        const zeigen = (!q || (li.dataset.such || "").includes(q)) && (f === "alle" || (f === "ungelesen" ? li.dataset.ungelesen === "1" : li.dataset.anhang === "1"));
+        li.hidden = !zeigen; if (zeigen) { inGruppe++; sichtbar++; }
+      }); abschliessen(); });
+    const nichts = $("#post-nichts", main); if (nichts) nichts.hidden = sichtbar > 0;
+  };
+  $("#post-suche", main)?.addEventListener("input", postFiltern);
+  $$("[data-post-filter]", main).forEach((b) => b.addEventListener("click", () => { $$("[data-post-filter]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); postFiltern(); }));
   steuerBinden(main);
   $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));

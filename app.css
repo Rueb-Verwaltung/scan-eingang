@@ -431,14 +431,69 @@ a.zeile { color: inherit; text-decoration: none; }
 
 .nav.vier { grid-template-columns: repeat(4, 1fr); }
 /* Post */
-.post-zeile .zeile-titel { font-weight: 500; }
-.post-zeile.ungelesen .zeile-titel { font-weight: 700; }
-.post-zeile.ungelesen .zeile-titel::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--marke, #6aa0ff); margin-right: 8px; vertical-align: middle; }
+/* Post: Liste mit Initialen, Tagesgruppen, Suche */
+.post-werkzeug { display: grid; gap: 8px; margin-bottom: 10px; }
+.post-suche { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: var(--r-klein); background: var(--flaeche); border: 1px solid var(--linie); }
+.post-suche:focus-within { border-color: var(--text-2); }
+.post-suche svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--text-2); stroke-width: 1.75; stroke-linecap: round; }
+.post-suche input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; outline: none; min-height: 42px; }
+.post-filter button { min-height: 32px; font-size: 13px; }
+.post-karte { padding-top: 14px; }
+.post-liste > li.post-gruppe { border-top: 0; padding: 14px 2px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.post-liste > li.post-gruppe:first-child { padding-top: 0; }
+.post-liste > li.post-gruppe + li { border-top: 0; }
+.post-liste > li[hidden] { display: none; }
+.post-zeile { align-items: flex-start; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
+.post-avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 14px; font-weight: 600; letter-spacing: .02em;
+  background: hsl(var(--ton) 28% 26%); color: hsl(var(--ton) 60% 86%);
+}
+.post-avatar.gross { width: 48px; height: 48px; font-size: 16px; }
+:root[data-theme="light"] .post-avatar { background: hsl(var(--ton) 55% 90%); color: hsl(var(--ton) 45% 28%); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .post-avatar { background: hsl(var(--ton) 55% 90%); color: hsl(var(--ton) 45% 28%); } }
+.post-z1 { display: flex; align-items: baseline; gap: 8px; }
+.post-z1 .zeile-titel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.post-zeit { flex: none; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.post-betreff { display: block; font-size: 14.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.post-klammer { display: inline; }
+.post-klammer svg { display: inline-block;  width: 14px; height: 14px; fill: none; stroke: var(--text-2); stroke-width: 1.9; stroke-linecap: round; vertical-align: -2px; margin-right: 4px; }
+.post-zeile.ungelesen .zeile-titel, .post-zeile.ungelesen .post-betreff { font-weight: 700; }
+.post-zeile.ungelesen .post-zeit { color: var(--text); font-weight: 600; }
+.post-zeile.ungelesen .post-avatar { box-shadow: 0 0 0 2px var(--flaeche), 0 0 0 4px var(--marke); }
 .post-vorschau { display: block; color: var(--text-2); font-size: 13px; line-height: 1.35; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.post-text { white-space: pre-wrap; word-break: break-word; font-size: 15px; line-height: 1.5; margin: 8px 4px 12px; max-height: 45vh; overflow: auto; }
+.post-marken { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.post-marke { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: var(--flaeche-2); border: 1px solid var(--linie); color: var(--text-2); }
+.post-marke.gut { color: var(--pos); border-color: currentColor; }
+/* Post: geöffnete E-Mail */
+.post-absender { display: flex; align-items: center; gap: 12px; margin: 2px 2px 14px; }
+.post-absender-text { flex: 1; min-width: 0; display: grid; }
+.post-absender-text b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.post-absender-text span { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.post-absender .post-zeit { align-self: flex-start; margin-top: 3px; }
+.post-kacheln { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.post-kachel {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 72px; padding: 8px 4px;
+  border-radius: 12px; border: 1px solid var(--linie); background: var(--flaeche-2); color: var(--text);
+  font: inherit; font-size: 12.5px; font-weight: 500; line-height: 1.2; text-align: center;
+  transition: background-color .15s ease-out, transform .15s cubic-bezier(.2, .8, .2, 1);
+}
+.post-kachel:active { transform: scale(.96); background: var(--seg-an); }
+.post-kachel svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.post-kachel:focus-visible, .knopf-text:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.post-abschnitt { display: flex; align-items: center; gap: 6px; margin: 16px 2px 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.post-abschnitt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.post-nebenaktionen { display: flex; justify-content: space-between; gap: 8px; margin: 10px 0 0; }
+.knopf-text {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px;
+  background: none; color: var(--text-2); font: inherit; font-size: 14px; font-weight: 500; text-decoration: none;
+}
+.knopf-text svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.knopf-text.gefahr { color: var(--marke); }
+.post-text { white-space: pre-wrap; word-break: break-word; font-size: 15px; line-height: 1.55; margin: 0; padding: 14px 16px; max-height: 45vh; overflow: auto; background: var(--flaeche-2); border: 1px solid var(--linie); border-radius: var(--r-klein); }
 .post-kopf { color: var(--text-2); font-size: 13px; margin: 0 4px; }
 .post-aktionen { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
-.post-antwort { width: 100%; min-height: 120px; border-radius: 10px; padding: 10px; font: inherit; background: transparent; color: inherit; border: 1px solid var(--linie, rgba(128,128,128,.35)); }
+.post-antwort { width: 100%; min-height: 120px; border-radius: 10px; padding: 12px; font: inherit; font-size: 15px; background: var(--flaeche); color: inherit; border: 1px solid var(--linie, rgba(128,128,128,.35)); }
 .post-aktionen a.knopf { text-decoration: none; display: flex; align-items: center; justify-content: center; }
 .post-anhaenge { margin: 4px 0 10px; }
 .post-alle { display: flex; gap: 10px; align-items: center; margin: 8px 2px; color: var(--text-2, inherit); }

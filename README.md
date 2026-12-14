@@ -57,6 +57,10 @@ Code-Änderungen dürfen Inhalte (Aufgaben, Termine, Listen, Status) nie veränd
 
 Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, Kalender, Familie, Real Cash, Büro, Büro/Steuer, KI-Gedächtnis). Der Code nennt weiter die alten Pfade (z. B. „Kalender App/…“); `/ordner.js` lenkt sie um, sobald der neue Ordner existiert. Jeder Ordner wird einzeln geprüft, angelegt oder verschoben wird nichts. Test: `tests/ordner-test.js` im Repo der Startseite.
 
+### Post-Ansicht
+
+Posteingang mit Initialen-Kreis je Absender, Tagesgruppen (Heute, Gestern, Diese Woche, Dieser Monat, Älter), Suche nach Absender/Betreff und Filter Alle/Ungelesen/Mit Anhang (filtert ohne Neuladen). Ungelesene: fett und roter Ring. Geöffnete E-Mail: Absenderkopf, vier Aktionskacheln (In OneDrive ablegen, Archivieren, Als Aufgabe, Zu den Scans), Text, Anhänge, darunter „In Outlook öffnen“ und „Löschen“ abgesetzt, dann Antworten.
+
 ## E-Mails im OneDrive ablegen und löschen (ab 2.1)
 
 In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen**.
