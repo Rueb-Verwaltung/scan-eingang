@@ -266,6 +266,28 @@ const OUTLOOK = {
     if (!res.ok) throw new Error(`Antwort nicht gesendet (${res.status})`);
   },
   async archivieren(id) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/move`, { method: "POST", body: { destinationId: "archive" } }); },
+  // Löschen = in „Gelöschte Elemente“ verschieben (in Outlook wiederherstellbar)
+  async loeschen(id) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/move`, { method: "POST", body: { destinationId: "deleteditems" } }); },
+  // Ablage im OneDrive: E-Mail als .eml und/oder Anhänge einzeln in den bestätigten Ordner; gibt die Dateinamen zurück
+  async ablegen(mail, ordner, { eml = true, anhaenge = true } = {}) {
+    const datum = String(mail.receivedDateTime || "").slice(0, 10), namen = [];
+    if (anhaenge && mail.hasAttachments) {
+      const a = await graph(`${MAIL}/messages/${encodeURIComponent(mail.id)}/attachments?$select=id,name,contentType,size,isInline`);
+      for (const anh of (a?.value || []).filter((x) => x["@odata.type"] === "#microsoft.graph.fileAttachment" && !x.isInline)) {
+        const blob = await this.roh(`${MAIL}/messages/${encodeURIComponent(mail.id)}/attachments/${encodeURIComponent(anh.id)}/$value`);
+        const datei = new File([blob], sichererName(`${datum} ${anh.name}`.slice(0, 150), anh.name), { type: anh.contentType || blob.type });
+        const erg = await OD.hochladen(ordner, datei);
+        namen.push(erg?.name || datei.name);
+      }
+    }
+    if (eml) {
+      const blob = await this.roh(`${MAIL}/messages/${encodeURIComponent(mail.id)}/$value`);
+      const name = sichererName(`${datum} ${mail.subject || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
+      const erg = await OD.hochladen(ordner, new File([blob], name, { type: "message/rfc822" }));
+      namen.push(erg?.name || name);
+    }
+    return namen;
+  },
   async mails() {
     const id = await this.ordner(CFG.outlookOrdner);
     const j = await graph(`${MAIL}/mailFolders/${encodeURIComponent(id)}/messages?$select=id,subject,from,receivedDateTime,hasAttachments&$top=50&$orderby=receivedDateTime desc`);

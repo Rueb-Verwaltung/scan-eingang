@@ -56,3 +56,10 @@ Code-Änderungen dürfen Inhalte (Aufgaben, Termine, Listen, Status) nie veränd
 ## Speicherort im OneDrive
 
 Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, Kalender, Familie, Real Cash, Büro, Büro/Steuer, KI-Gedächtnis). Der Code nennt weiter die alten Pfade (z. B. „Kalender App/…“); `/ordner.js` lenkt sie um, sobald der neue Ordner existiert. Jeder Ordner wird einzeln geprüft, angelegt oder verschoben wird nichts. Test: `tests/ordner-test.js` im Repo der Startseite.
+
+## E-Mails im OneDrive ablegen und löschen (ab 2.1)
+
+In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen**.
+
+- **Ablegen:** Ordner wird vorgeschlagen (zuletzt für diesen Absender, sonst für seine Domain, sonst ein bekannter Ordner, dessen Name in Absender oder Betreff vorkommt) und muss **immer bestätigt** werden: Der Knopf nennt den Ordner, vorher wird geprüft, ob er existiert; fehlt er, wird nur nach Rückfrage angelegt. Abgelegt werden die E-Mail als `JJJJ-MM-TT Betreff.eml` und/oder die Anhänge einzeln (`JJJJ-MM-TT Name`), vorhandene Dateien werden nie überschrieben. Optional (Standard: an) danach in Outlook archivieren. Der Ordner wird in `status.json` unter `mailOrdner` (Adresse und `@domain`) gemerkt und gilt auf allen Geräten; die Ablage steht im Protokoll (`mail: true`).
+- **Löschen:** nach Rückfrage in „Gelöschte Elemente“ (in Outlook wiederherstellbar).

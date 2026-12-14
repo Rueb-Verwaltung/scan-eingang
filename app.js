@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.0";
+const VERSION = "2.1";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -559,6 +559,8 @@ async function mailOeffnen(id) {
        <button type="button" class="knopf" id="p-scan">Zu den Scans</button>
        <button type="button" class="knopf" id="p-aufgabe">Als Aufgabe</button>
        <button type="button" class="knopf" id="p-archiv">Archivieren</button>
+       <button type="button" class="knopf" id="p-ablage">In OneDrive ablegen</button>
+       <button type="button" class="knopf gefahr" id="p-loeschen">Löschen</button>
        ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}
      </div>
      ${m.hasAttachments ? `<ul class="liste post-anhaenge" id="p-anh"><li class="hinweis">Anhänge werden gelesen …</li></ul>` : ""}
@@ -583,6 +585,11 @@ async function mailOeffnen(id) {
   $("#p-archiv", dlg).addEventListener("click", async () => {
     try { await OUTLOOK.archivieren(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Archiviert"); } catch (e) { fehler(e); }
   });
+  $("#p-loeschen", dlg).addEventListener("click", async () => {
+    if (!(await frage("E-Mail löschen?", `„${m.subject || "(ohne Betreff)"}“ kommt in „Gelöschte Elemente“ und lässt sich dort in Outlook wiederherstellen.`, { ja: "Löschen" }))) return;
+    try { await OUTLOOK.loeschen(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Gelöscht"); } catch (e) { fehler(e); }
+  });
+  $("#p-ablage", dlg).addEventListener("click", () => mailAblegen(m, absender, () => { S.post = S.post.filter((x) => x.id !== m.id); fertig("Abgelegt und archiviert"); }, () => { dlg.close(); render(); }));
   $("#pform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("#p-text", dlg).value.trim();
@@ -600,6 +607,71 @@ async function mailOeffnen(id) {
   $("#p-entwurf", dlg).addEventListener("click", async () => {
     const text = $("#p-text", dlg).value.trim();
     try { await OUTLOOK.entwurf(m.id, text, !!$("#p-alle", dlg)?.checked); fertig("Entwurf in Outlook gespeichert"); } catch (err) { fehler(err); }
+  });
+}
+/* ---------- E-Mail im OneDrive ablegen: Ordner wird vorgeschlagen, aber immer bestätigt ---------- */
+// Vorschlag: zuletzt für diesen Absender, sonst für seine Domain (gemerkt in der Statusdatei, gilt für alle Geräte)
+function mailOrdnerVorschlag(adresse, name, betreff) {
+  const a = String(adresse || "").toLowerCase(), map = S.status?.mailOrdner || {};
+  if (map[a]) return { pfad: map[a], grund: "zuletzt für diesen Absender" };
+  const dom = a.includes("@") ? "@" + a.split("@")[1] : "";
+  if (dom && map[dom]) return { pfad: map[dom], grund: `zuletzt für ${dom.slice(1)}` };
+  // sonst: bekannter Ordner, dessen Name in Absender oder Betreff vorkommt (z. B. „Stadtwerke“, „Hausrat“)
+  const text = ` ${String(name || "")} ${a.split("@")[1] || ""} ${String(betreff || "")} `.toLowerCase();
+  const treffer = ordnerListe().map((o) => ({ o, w: o.split("/").filter(Boolean).pop().toLowerCase() }))
+    .filter((x) => x.w.length > 3 && text.includes(x.w)).sort((x, y) => y.w.length - x.w.length)[0];
+  if (treffer) return { pfad: treffer.o, grund: `weil „${treffer.o.split("/").pop()}“ passt` };
+  return { pfad: "", grund: "" };
+}
+function mailAblegen(m, absender, nachArchiv, nachAblage) {
+  const v = mailOrdnerVorschlag(absender.address, absender.name, m.subject);
+  const dlg = $("#dlg2");
+  blattOeffnen(blattHtml("In OneDrive ablegen", `
+    ${ordnerDatalist()}
+    <div class="feldgruppe">
+      ${feldText("a-ordner", "Ordner im OneDrive", v.pfad, 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
+      <p class="hinweis" id="a-pruef" style="margin:4px 12px 8px">${v.pfad ? esc("Vorschlag " + v.grund + " – bitte prüfen") : "Kein Vorschlag – bitte Ordner wählen"}</p>
+    </div>
+    <label class="post-alle"><input type="checkbox" id="a-eml" checked> E-Mail als Datei (.eml)</label>
+    ${m.hasAttachments ? `<label class="post-alle"><input type="checkbox" id="a-anh" checked> Anhänge einzeln</label>` : ""}
+    <label class="post-alle"><input type="checkbox" id="a-archiv" checked> Danach in Outlook archivieren</label>`,
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="a-ok" disabled>Ordner bestätigen</button>`, "aform"), { dlg });
+  const feld = $("#a-ordner", dlg), ok = $("#a-ok", dlg), pruef = $("#a-pruef", dlg);
+  let stand = null, lauf = 0;
+  const pruefen = async () => {
+    const pfad = pfadSauber(feld.value), nr = ++lauf;
+    stand = null; ok.disabled = true;
+    if (!pfad) { pruef.textContent = "Bitte Ordner wählen"; ok.textContent = "Ordner bestätigen"; return; }
+    pruef.textContent = "Ordner wird geprüft …";
+    let e = null; try { e = await OD.element(pfad); } catch (err) { e = null; }
+    if (nr !== lauf) return;
+    stand = { pfad, da: !!(e && e.folder) };
+    pruef.textContent = (v.pfad && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (stand.da ? `Ordner vorhanden: ${pfad}` : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
+    ok.textContent = `In „${ordnerKurz(pfad)}“ ablegen`; ok.disabled = false;
+  };
+  feld.addEventListener("input", () => { clearTimeout(pruefen.t); pruefen.t = setTimeout(pruefen, 400); });
+  feld.addEventListener("change", pruefen);
+  pruefen();
+  $("#aform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!stand || stand.pfad !== pfadSauber(feld.value)) { await pruefen(); return; }
+    const eml = $("#a-eml", dlg).checked, anh = !!$("#a-anh", dlg)?.checked, archiv = $("#a-archiv", dlg).checked;
+    if (!eml && !anh) { status("Bitte E-Mail oder Anhänge wählen.", true); return; }
+    const pfad = stand.pfad;
+    // Rückfrage im selben Fenster (frage nutzt #dlg2), sonst schließen
+    if (!stand.da) { if (!(await frage("Ordner anlegen?", `„${pfad}“ gibt es im OneDrive noch nicht. Neu anlegen und die E-Mail dort ablegen?`, { ja: "Anlegen" }))) return; }
+    else dlg.close();
+    try {
+      status("Wird abgelegt …");
+      if (!stand.da) await OD.ordnerSicher(pfad);
+      const namen = await OUTLOOK.ablegen(m, pfad, { eml, anhaenge: anh });
+      const adr = String(absender.address || "").toLowerCase(), dom = adr.includes("@") ? "@" + adr.split("@")[1] : "";
+      await statusAendern((s) => {
+        s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: pfad } : {}), ...(dom ? { [dom]: pfad } : {}) };
+        s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: namen.join(", "), ordner: pfad, todo: false, test: false, wer: konto()?.name || "", mail: true });
+      });
+      if (archiv) { await OUTLOOK.archivieren(m.id); nachArchiv(); } else { nachAblage(); status(`${namen.length} Datei${namen.length === 1 ? "" : "en"} in „${ordnerKurz(pfad)}“`); }
+    } catch (e) { fehler(e); }
   });
 }
 async function anhaengeZeigen(mid, dlg) {
