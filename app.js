@@ -105,7 +105,7 @@ function viewEingang() {
         <span class="zeile-haupt"><span class="zeile-titel">${esc(d.name)}</span>
         <span class="zeile-sub"><span>eingegangen ${esc(zeitDe(d.createdDateTime))}</span></span></span>${ic("oeffnen", "pfeil")}</a></li>`;
     }
-    html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude täglich um 20:43 Uhr. Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
+    html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude stündlich (7–22 Uhr, jeweils kurz nach voll). Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
   }
   return html;
 }

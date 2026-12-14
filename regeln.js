@@ -114,7 +114,7 @@
       id: d.id, datei: d.name, quelle: "regel", datum, absender: treffer.absender, art: treffer.art, person: treffer.person,
       dateiname, zielordner: treffer.ordner, zweitordner: treffer.zweitordner || "", todo: null, sicherheit: "mittel",
       empfehlung: `Ablegen in „${kurz}“ – wie zuletzt bei ${treffer.absender}. Fristen sind noch nicht geprüft: im Zweifel öffnen oder auf Claude warten.`,
-      hinweis: `Vorschlag aus euren bisherigen Ablagen (${treffer.grund} „${treffer.absender}“), ohne Claude. Claudes Lauf um 20:43 ersetzt ihn, falls er etwas anderes oder eine Frist findet.`,
+      hinweis: `Vorschlag aus euren bisherigen Ablagen (${treffer.grund} „${treffer.absender}“), ohne Claude. Claudes nächster stündlicher Lauf ersetzt ihn, falls er etwas anderes oder eine Frist findet.`,
     };
   }
 

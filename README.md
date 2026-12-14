@@ -62,7 +62,7 @@ Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, 
 - Für Scans von **bekannten Absendern** schlägt die App sofort Ordner und Dateinamen vor – ohne Claude, ohne Verbrauch. Gelernt wird aus euren bisherigen Ablagen (Protokoll in `status.json`, gemerkte E-Mail-Absender aus der Post).
 - Gelesen wird die Textebene des durchsuchbaren PDFs (pdf.js, `vendor/pdfjs`, Apache-2.0) bzw. der Kopf einer `.eml`. ScanSnap muss „durchsuchbares PDF“ erzeugen.
 - Jeder Vorschlag zeigt oben eine **Handlungsempfehlung** („Was tun, bis wann, wohin danach“). Es wird nichts verschoben, bevor ihr im Prüfen-Blatt bestätigt.
-- Regeln erkennen keine Fristen. Claude liest einmal täglich (20:43 Uhr) alle Scans, prüft Fristen und ersetzt den Regelvorschlag.
+- Regeln erkennen keine Fristen. Claude liest stündlich von 7 bis 22 Uhr (jeweils :07) neue Scans, prüft Fristen und ersetzt den Regelvorschlag.
 
 ## Post-Ansicht (ab 2.2)
 
