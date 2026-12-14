@@ -211,6 +211,23 @@ const OUTLOOK = {
     const j = await graph(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories,isRead,bodyPreview&$top=${anzahl}&$orderby=receivedDateTime desc`);
     return j?.value || [];
   },
+  // Gesendete E-Mails (auch aus Outlook selbst) mit Nachhak-Markierung (Outlook-Kennzeichnung)
+  async gesendet(anzahl = 30) {
+    const j = await graph(`${MAIL}/mailFolders/sentitems/messages?$select=id,subject,toRecipients,sentDateTime,conversationId,flag,bodyPreview,webLink&$top=${anzahl}&$orderby=sentDateTime desc`);
+    return j?.value || [];
+  },
+  // Kam nach dem Senden schon eine Antwort im selben Verlauf?
+  async antwortDa(m) {
+    if (!m.conversationId) return false;
+    const f = `conversationId eq '${String(m.conversationId).replace(/'/g, "''")}'`;
+    const j = await graph(`${MAIL}/mailFolders/inbox/messages?$filter=${encodeURIComponent(f)}&$select=id,receivedDateTime&$top=10`);
+    return (j?.value || []).some((x) => x.receivedDateTime > m.sentDateTime);
+  },
+  // Outlook-Kennzeichnung setzen: datum "JJJJ-MM-TT" = nachhaken bis; null = entfernen; "erledigt" = abgeschlossen
+  async kennzeichnen(id, datum) {
+    const flag = datum === "erledigt" ? { flagStatus: "complete" } : datum ? { flagStatus: "flagged", startDateTime: { dateTime: new Date().toISOString().slice(0, 10) + "T08:00:00", timeZone: "Europe/Berlin" }, dueDateTime: { dateTime: datum + "T08:00:00", timeZone: "Europe/Berlin" } } : { flagStatus: "notFlagged" };
+    return graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { flag } });
+  },
   async lesen(id) {
     const m = await graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,hasAttachments,categories,body,isRead,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
     if (m && !m.isRead) graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { isRead: true } }).catch(() => {});

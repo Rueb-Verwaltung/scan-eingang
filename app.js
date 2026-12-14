@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.8";
+const VERSION = "1.9";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -461,15 +461,79 @@ async function ausOutlookHolen(knopf) {
 let postLaedt = false;
 async function postLaden() {
   postLaedt = true;
-  try { S.post = await OUTLOOK.posteingang(40); }
+  try {
+    if (postOrdner() === "gesendet") {
+      S.post = await OUTLOOK.gesendet(30);
+      // Bei markierten Mails nachsehen, ob schon eine Antwort kam
+      await Promise.all(S.post.filter((m) => m.flag?.flagStatus === "flagged").map(async (m) => { try { m.antwort = await OUTLOOK.antwortDa(m); } catch {} }));
+    } else S.post = await OUTLOOK.posteingang(40);
+  }
   catch (e) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden.")); else fehler(e); }
   finally { postLaedt = false; if (aktuellerBereich() === "post") render(); }
 }
+const postOrdner = () => LS.get("postOrdner", "eingang");
+const postSegment = () => `<div class="segment" role="group" aria-label="Ordner" style="margin-bottom:10px">${[["eingang", "Eingang"], ["gesendet", "Gesendet"]].map(([w, t]) => `<button type="button" data-post-ordner="${w}" aria-pressed="${postOrdner() === w}">${t}</button>`).join("")}</div>`;
+const plusTageIso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const empfaenger = (m) => (m.toRecipients || []).map((r) => r.emailAddress?.name || r.emailAddress?.address).filter(Boolean).join(", ");
+function nachhakStatus(m) {
+  const f = m.flag || {};
+  if (f.flagStatus === "complete") return "erledigt";
+  if (f.flagStatus !== "flagged") return "";
+  const bis = String(f.dueDateTime?.dateTime || "").slice(0, 10);
+  if (m.antwort) return "Antwort da";
+  return bis ? `nachhaken ${bis.slice(8, 10)}.${bis.slice(5, 7)}.` : "nachhaken";
+}
+function viewGesendet() {
+  if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Gesendete E-Mails werden gelesen …</p></div>`;
+  const offen = S.post.filter((m) => m.flag?.flagStatus === "flagged");
+  const zeile = (m) => { const st = nachhakStatus(m); return `<li><button class="zeile post-zeile" data-gesendet="${esc(m.id)}"><span class="zeile-haupt">
+      <span class="zeile-titel">${esc(empfaenger(m) || "(ohne Empfänger)")}</span>
+      <span class="zeile-sub"><span>${esc(m.subject || "(ohne Betreff)")}</span></span>
+      <span class="post-vorschau">${esc(mailDatum(m.sentDateTime))}${st ? ` · <b class="${m.antwort ? "post-antwort-da" : ""}">${esc(st)}</b>` : ""}</span></span></button></li>`; };
+  return postSegment() + (offen.length ? `<div class="karte"><div class="karte-kopf"><h2>Warte auf Antwort</h2><span class="neben">${offen.length}</span></div><ul class="liste">${offen.map(zeile).join("")}</ul></div>` : "") +
+    `<div class="karte"><div class="karte-kopf"><h2>Gesendet</h2><span class="neben">${S.post.length}</span></div>
+    ${S.post.length ? `<ul class="liste">${S.post.map(zeile).join("")}</ul>` : `<p class="leer">Keine gesendeten E-Mails.</p>`}
+    <p class="hinweis">Auch in Outlook gesendete E-Mails erscheinen hier. Nachhaken setzt die Outlook-Kennzeichnung und legt eine Aufgabe im Kalender an – statt BCC an sich selbst.</p>
+    <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
+}
+// Nachhaken: Kennzeichnung in Outlook + Aufgabe im Kalender (sofort übernommen)
+async function nachhakAufgabe(m, datum, an) {
+  const vs = { format: "rueb-vorschlag", version: 1, sammlung: "eintraege", von: "Post", titel: "Nachhaken", sofort: true,
+    eintraege: [{ titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum, notiz: `Gesendet ${mailDatum(m.sentDateTime || m.receivedDateTime)}${m.webLink ? "\n" + m.webLink : ""}`, mitHaken: true }] };
+  await OD.ordnerSicher?.(CFG.kalenderEingang);
+  await graph(`${pfadUrl(`${CFG.kalenderEingang}/${new Date().toISOString().replace(/[:.]/g, "-")}.json`)}:/content`, { method: "PUT", body: JSON.stringify(vs), headers: { "Content-Type": "application/json" } });
+}
+function gesendetOeffnen(id) {
+  const m = S.post.find((x) => x.id === id); if (!m) return;
+  const an = empfaenger(m), st = nachhakStatus(m);
+  const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
+    `<p class="post-kopf">An ${esc(an)} · ${esc(mailDatum(m.sentDateTime))}${st ? ` · ${esc(st)}` : ""}</p>
+     <div class="post-text">${esc(m.bodyPreview || "")}</div>
+     <h3 style="margin:14px 2px 6px;font-size:15px">Nachhaken in</h3>
+     <div class="post-aktionen">${[[3, "3 Tagen"], [7, "1 Woche"], [14, "2 Wochen"], [30, "1 Monat"]].map(([n, t]) => `<button type="button" class="knopf" data-nach="${n}">${t}</button>`).join("")}</div>
+     <div class="post-aktionen">
+       ${m.flag?.flagStatus === "flagged" ? `<button type="button" class="knopf" id="g-erledigt">Erledigt</button><button type="button" class="knopf" id="g-weg">Nicht mehr nachhaken</button>` : ""}
+       ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}
+     </div>`, `<button type="button" class="knopf primaer" data-zu style="flex:1">Schließen</button>`, "gform"));
+  const fertig = (t) => { dlg.close(); status(t); render(); };
+  $$("[data-nach]", dlg).forEach((b) => b.addEventListener("click", async () => {
+    const datum = plusTageIso(+b.dataset.nach);
+    try {
+      await OUTLOOK.kennzeichnen(m.id, datum);
+      m.flag = { flagStatus: "flagged", dueDateTime: { dateTime: datum + "T08:00:00" } };
+      await nachhakAufgabe(m, datum, an);
+      fertig(`Nachhaken am ${datum.slice(8, 10)}.${datum.slice(5, 7)}. – Aufgabe im Kalender`);
+    } catch (e) { fehler(e); }
+  }));
+  $("#g-erledigt", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, "erledigt"); m.flag = { flagStatus: "complete" }; fertig("Erledigt"); } catch (e) { fehler(e); } });
+  $("#g-weg", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, null); m.flag = { flagStatus: "notFlagged" }; fertig("Nachhaken entfernt"); } catch (e) { fehler(e); } });
+}
 function viewPost() {
-  if (!S.post) return `<div class="karte"><p class="leer">Posteingang wird gelesen …</p></div>`;
-  if (!S.post.length) return `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
+  if (postOrdner() === "gesendet") return viewGesendet();
+  if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Posteingang wird gelesen …</p></div>`;
+  if (!S.post.length) return postSegment() + `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
   const neu = S.post.filter((m) => !m.isRead).length;
-  return `<div class="karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen` : `${S.post.length}`}</span></div>
+  return postSegment() + `<div class="karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen` : `${S.post.length}`}</span></div>
     <ul class="liste">${S.post.map((m) => `<li><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}"><span class="zeile-haupt">
       <span class="zeile-titel">${esc(m.from?.emailAddress?.name || m.from?.emailAddress?.address || "")}</span>
       <span class="zeile-sub"><span>${esc(m.subject || "(ohne Betreff)")}</span></span>
@@ -499,6 +563,7 @@ async function mailOeffnen(id) {
      </div>
      ${m.hasAttachments ? `<ul class="liste post-anhaenge" id="p-anh"><li class="hinweis">Anhänge werden gelesen …</li></ul>` : ""}
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
+     <label class="post-alle"><input type="checkbox" id="p-nach"> In 1 Woche nachhaken (Aufgabe im Kalender)</label>
      ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}`,
     `<button type="button" class="knopf" data-zu>Schließen</button><button type="button" class="knopf" id="p-entwurf">Entwurf</button><button type="submit" class="knopf primaer">Senden</button>`, "pform"));
   if (m.hasAttachments) anhaengeZeigen(m.id, dlg);
@@ -522,7 +587,15 @@ async function mailOeffnen(id) {
     e.preventDefault();
     const text = $("#p-text", dlg).value.trim();
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
-    try { await OUTLOOK.antworten(m.id, text, !!$("#p-alle", dlg)?.checked); fertig("Antwort gesendet"); } catch (err) { fehler(err); }
+    try {
+      await OUTLOOK.antworten(m.id, text, !!$("#p-alle", dlg)?.checked);
+      if ($("#p-nach", dlg)?.checked) {
+        const datum = plusTageIso(7);
+        await OUTLOOK.kennzeichnen(m.id, datum).catch(() => {});
+        await nachhakAufgabe({ ...m, sentDateTime: new Date().toISOString() }, datum, absender.name || absender.address || "");
+        fertig("Antwort gesendet, Nachhaken in 1 Woche");
+      } else fertig("Antwort gesendet");
+    } catch (err) { fehler(err); }
   });
   $("#p-entwurf", dlg).addEventListener("click", async () => {
     const text = $("#p-text", dlg).value.trim();
@@ -571,6 +644,8 @@ async function geteilteHochladen() {
 function binde(main) {
   $$("[data-mail]", main).forEach((b) => b.addEventListener("click", () => mailOeffnen(b.dataset.mail)));
   $("#post-neu", main)?.addEventListener("click", () => { S.post = null; render(); });
+  $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
+  $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
   $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));
   $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
   $("#ablage-datei", main)?.addEventListener("change", (e) => hochladen(e.target.files));
