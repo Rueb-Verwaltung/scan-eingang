@@ -475,8 +475,32 @@ async function postLaden() {
     } else S.post = await OUTLOOK.posteingang(40);
   }
   catch (e) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden.")); else fehler(e); }
-  finally { postLaedt = false; if (aktuellerBereich() === "post") render(); }
+  finally { postLaedt = false; if (aktuellerBereich() === "post") render(); auftragAusfuehren(); }
 }
+// Sprachbefehl (C60): „Post von Stadtwerke erledigt“ → passende E-Mail archivieren, nur nach Rückfrage.
+// Mehrere Treffer: Liste gefiltert zeigen, der Mensch wählt.
+function auftragAusfuehren() {
+  let a = null;
+  try { a = JSON.parse(sessionStorage.getItem("rb.auftrag") || "null"); } catch { a = null; }
+  if (!a || a.modul !== "buero" || Date.now() - (a.zeit || 0) > 10 * 60e3) return;
+  if (aktuellerBereich() !== "post" || postOrdner() !== "eingang") { LS.set("postOrdner", "eingang"); if (location.hash !== "#post") location.hash = "#post"; else { S.post = null; render(); } return; }
+  if (!S.post) return;   // wird nach dem Laden erneut aufgerufen
+  sessionStorage.removeItem("rb.auftrag");
+  const q = String(a.suche || "").toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const treffer = S.post.filter((m) => { const t = `${m.from?.emailAddress?.name || ""} ${m.from?.emailAddress?.address || ""} ${m.subject || ""}`.toLowerCase(); return q.length && q.every((w) => t.includes(w)); });
+  if (!treffer.length) { status(`Keine E-Mail zu „${a.suche}“ im Posteingang.`, true); return; }
+  if (treffer.length > 1) {
+    const feld = $("#post-suche"); if (feld) { feld.value = a.suche; feld.dispatchEvent(new Event("input")); }
+    status(`${treffer.length} E-Mails passen zu „${a.suche}“ – bitte die richtige öffnen und archivieren.`);
+    return;
+  }
+  const m = treffer[0], von = m.from?.emailAddress?.name || m.from?.emailAddress?.address || "";
+  frage("E-Mail archivieren?", `„${m.subject || "(ohne Betreff)"}“ von ${von} kommt ins Archiv (in Outlook jederzeit wieder auffindbar).`, { ja: "Archivieren" }).then(async (ja) => {
+    if (!ja) return;
+    try { await OUTLOOK.archivieren(m.id); S.post = S.post.filter((x) => x.id !== m.id); render(); status("Archiviert"); } catch (e) { fehler(e); }
+  });
+}
+document.addEventListener("rb-auftrag", () => setTimeout(auftragAusfuehren, 50));
 const postOrdner = () => LS.get("postOrdner", "eingang");
 // Post-Darstellung: Initialen-Kreis, kurzes Datum, Tagesgruppen
 const initialen = (name, adresse) => { const t = String(name || adresse || "?").replace(/["'(<].*$/, "").trim().split(/[\s.@_-]+/).filter(Boolean); return ((t[0]?.[0] || "?") + (t.length > 1 ? t[t.length - 1][0] : "")).toUpperCase(); };
