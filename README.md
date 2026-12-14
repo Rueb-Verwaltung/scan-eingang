@@ -11,7 +11,7 @@ Web-App für das Handy: Gescannte Dokumente prüfen, To-Dos abarbeiten und nach 
 
 | Teil | Wer |
 |---|---|
-| Scannen nach `OneDrive/Scans` (durchsuchbares PDF) | ScanSnap |
+| Scannen nach `OneDrive/Rüb-Verwaltung App/Büro/Scans` (vor dem Umzug: `OneDrive/Scans`), durchsuchbares PDF | ScanSnap |
 | Lesen und Vorschlag (`Scans/_Scan-Eingang/vorschlaege.json`) | Claude über das bestehende Abo, siehe `CLAUDE-ANLEITUNG.md` |
 | Prüfen, bestätigen, umbenennen, verschieben (`status.json`) | diese App |
 
@@ -28,7 +28,7 @@ Die App spricht nach der Microsoft-Anmeldung direkt mit dem eigenen OneDrive (Mi
 1. **Umleitungs-URI ergänzen** – <https://entra.microsoft.com> → App-Registrierungen → *Real Cash* →
    Authentifizierung → Single-Page-Anwendung → URI hinzufügen: `https://rueb-verwaltung.github.io/scan-eingang/`
 2. **GitHub Pages** – Repository → Settings → Pages → *Deploy from a branch* → `main` / `/ (root)`
-3. **ScanSnap Home** – Profil: Speicherort `OneDrive\Scans`, Dateiformat PDF, „durchsuchbares PDF“, Sprache Deutsch
+3. **ScanSnap Home** – Profil: Speicherort `OneDrive\Rüb-Verwaltung App\Büro\Scans` (vor dem Ordnerumzug `OneDrive\Scans`), Dateiformat PDF, „durchsuchbares PDF“, Sprache Deutsch
 4. **Auf dem Handy** – Seite öffnen → Teilen → **Zum Home-Bildschirm**
 
 ## Aufbau
@@ -55,7 +55,7 @@ Code-Änderungen dürfen Inhalte (Aufgaben, Termine, Listen, Status) nie veränd
 
 ## Speicherort im OneDrive
 
-Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, Kalender, Familie, Real Cash, Büro, Büro/Steuer, KI-Gedächtnis). Der Code nennt weiter die alten Pfade (z. B. „Kalender App/…“); `/ordner.js` lenkt sie um, sobald der neue Ordner existiert. Jeder Ordner wird einzeln geprüft, angelegt oder verschoben wird nichts. Test: `tests/ordner-test.js` im Repo der Startseite.
+Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, Kalender, Familie, Real Cash, Büro, Büro/Scans = Zielordner des ScanSnap, Büro/Steuer, KI-Gedächtnis). Der Code nennt weiter die alten Pfade (z. B. „Kalender App/…“); `/ordner.js` lenkt sie um, sobald der neue Ordner existiert. Jeder Ordner wird einzeln geprüft, angelegt oder verschoben wird nichts. Test: `tests/ordner-test.js` im Repo der Startseite.
 
 ## Post-Ansicht (ab 2.2)
 

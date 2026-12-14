@@ -76,7 +76,7 @@ const HOCHLADEN = `<div class="ablage" id="ablage">
 function viewEingang() {
   const liste = S.eingang;
   if (!liste.length) {
-    return testBanner() + HOCHLADEN + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(CFG.eingang)}“.</p>
+    return testBanner() + HOCHLADEN + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(op(CFG.eingang))}“.</p>
       <p class="hinweis">Neue Scans erscheinen hier, sobald der ScanSnap sie dort abgelegt hat.</p></div>`;
   }
   const mit = liste.filter((d) => vorschlagFuer(d)), ohne = liste.filter((d) => !vorschlagFuer(d));
@@ -149,9 +149,9 @@ function viewMehr() {
     <div class="eintrag"><span class="e-text">Handy<span class="e-sub">Anhang öffnen → Teilen → In Dateien sichern, dann hier „Auswählen“. Ganze E-Mail: Drucken → mit zwei Fingern aufziehen → als PDF teilen.</span></span></div>
   </div>
   <div class="gruppe"><h2>Ordner im OneDrive</h2>
-    <div class="eintrag"><span class="e-text">Eingang<span class="e-sub">${esc(CFG.eingang)}</span></span></div>
-    <div class="eintrag"><span class="e-text">Offene To-Dos<span class="e-sub">${esc(CFG.offen)}</span></span></div>
-    <div class="eintrag"><span class="e-text">Vorschläge und Protokoll<span class="e-sub">${esc(CFG.daten)}</span></span></div>
+    <div class="eintrag"><span class="e-text">Eingang (Zielordner ScanSnap)<span class="e-sub">${esc(op(CFG.eingang))}</span></span></div>
+    <div class="eintrag"><span class="e-text">Offene To-Dos<span class="e-sub">${esc(op(CFG.offen))}</span></span></div>
+    <div class="eintrag"><span class="e-text">Vorschläge und Protokoll<span class="e-sub">${esc(op(CFG.daten))}</span></span></div>
   </div>
   <div class="gruppe"><h2>Protokoll</h2>
     ${prot.length ? prot.map((p) => `<div class="eintrag"><span class="e-text">${esc(p.nach || p.von)}<span class="e-sub">${esc(zeitDe(p.zeit))} · ${p.erledigt ? "erledigt, " : ""}${p.todo ? "zu den To-Dos" : "nach " + esc(ordnerKurz(p.ordner))}${p.zweitordner ? " + Kopie in " + esc(ordnerKurz(p.zweitordner)) : ""}${p.test ? " · Test, nicht ausgeführt" : ""}${p.wer ? " · " + esc(p.wer) : ""}</span></span></div>`).join("") : `<div class="eintrag"><span class="e-text leise">Noch nichts abgelegt.</span></div>`}
