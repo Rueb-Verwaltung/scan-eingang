@@ -185,8 +185,22 @@ const OD = {
     const res = await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" });
     if (!res.ok) throw new Error(`„${pfad}“ konnte nicht geladen werden (${res.status})`);
     const text = await res.text();
-    try { return { daten: JSON.parse(text), etag: meta.eTag }; }
+    try { return { daten: JSON.parse(text), etag: meta.eTag, text }; }
     catch { throw new Error(`„${pfad}“ ist keine gültige JSON-Datei.`); }
+  },
+  // Datensicherung: einmal je Sitzung vor dem ersten Speichern den bisherigen Stand nach
+  // „<Ordner>/Sicherung/<Name>-JJJJ-MM-TT.json“ kopieren. Gibt es die Datei des Tages schon, bleibt sie.
+  // Fehler blockieren das Speichern nicht.
+  async sichern(pfad, text) {
+    const tag = new Date().toLocaleDateString("sv"), schl = pfad + tag;
+    if (!text || OD._gesichert?.[schl]) return;
+    try {
+      const teile = pfad.split("/"), name = teile.pop().replace(/\.json$/, "");
+      const ordner = [...teile, "Sicherung"].join("/");
+      await this.ordnerSicher(ordner);
+      await graph(`${pfadUrl(`${ordner}/${name}-${tag}.json`)}:/content?@microsoft.graph.conflictBehavior=fail`, { method: "PUT", body: text, headers: { "Content-Type": "application/json" } });
+    } catch (e) { if (!(e instanceof Konflikt) && !/409|exist/i.test(String(e.message))) { console.warn("Sicherung", e); return; } }
+    (OD._gesichert ||= {})[schl] = true;
   },
   async jsonSchreiben(pfad, daten, etag) {
     const h = etag ? { "If-Match": etag } : {};
@@ -297,6 +311,12 @@ const OUTLOOK = {
    So können sich beide nie gegenseitig überschreiben. */
 const DATEI_VORSCHLAEGE = () => `${CFG.daten}/vorschlaege.json`;
 const DATEI_STATUS = () => `${CFG.daten}/status.json`;
+/* ---------- Datenerhalt ab Go-Live ----------
+   DATENFORMAT zählt nur hoch, wenn sich der Aufbau der Datei ändert (nur ergänzen, nie umbenennen).
+   Findet eine ältere App eine neuere Datei, speichert sie nicht – sonst gingen neue Felder verloren. */
+const DATENFORMAT = 1;
+const NEUERE_DATEN = "Deine Daten wurden mit einer neueren App-Version gespeichert. Bitte die App neu laden (Seite aktualisieren), dann klappt das Speichern wieder.";
+const zuNeu = (d) => Number(d?.version || 1) > DATENFORMAT;
 const statusLeer = () => ({ version: 1, testmodus: true, todos: {}, protokoll: [] });
 
 /* ---------- Excel: Zeile in eine Tabelle eintragen (nur nach Bestätigung) ----------
@@ -352,24 +372,31 @@ async function allesLaden() {
   S.vorschlaege = vor?.daten || { version: 1, stand: null, ordner: [], vorschlaege: [] };
   S.status = { ...statusLeer(), ...(st?.daten || {}) };
   S.statusEtag = st?.etag || null;
+  S.statusText = st?.text || null;
+  S.nurLesen = zuNeu(S.status);
   S.geladenUm = Date.now();
 }
 
 // Status ändern und speichern; hat das andere Gerät inzwischen gespeichert, neu laden und erneut anwenden
 async function statusAendern(mutator) {
   for (let versuch = 0; versuch < 3; versuch++) {
+    if (S.nurLesen) throw new Error(NEUERE_DATEN);
     const kopie = structuredClone(S.status);
     mutator(kopie);
     try {
       if (!S.statusEtag) await OD.ordnerSicher(CFG.daten);
+      else await OD.sichern(DATEI_STATUS(), S.statusText);
       S.statusEtag = await OD.jsonSchreiben(DATEI_STATUS(), kopie, S.statusEtag);
       S.status = kopie;
+      S.statusText = JSON.stringify(kopie, null, 1);
       return;
     } catch (e) {
       if (!(e instanceof Konflikt)) throw e;
       const st = await OD.jsonLesen(DATEI_STATUS());
       S.status = { ...statusLeer(), ...(st?.daten || {}) };
       S.statusEtag = st?.etag || null;
+      S.statusText = st?.text || null;
+      S.nurLesen = zuNeu(S.status);
     }
   }
   throw new Error("Speichern nicht möglich – bitte neu laden.");

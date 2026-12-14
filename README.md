@@ -43,3 +43,12 @@ Die App spricht nach der Microsoft-Anmeldung direkt mit dem eigenen OneDrive (Mi
 ## Verbund (ab 1.5, Datei `verbund.js`)
 
 Schreibt `Rüb Cockpit/scan-eingang.json` für die Tagesansicht der Rüb-Startseite: neue Scans, To-Dos mit Frist (überfällig und die nächsten 14 Tage), To-Dos ohne Frist als Sammelhinweis. Geschrieben wird nur bei Änderungen oder an einem neuen Tag. Ohne `verbund.js` läuft die App unverändert.
+
+## Datenerhalt ab Go-Live
+
+Code-Änderungen dürfen Inhalte (Aufgaben, Termine, Listen, Status) nie verändern oder verlieren. Berechnungen und Anzeige dürfen jederzeit korrigiert werden, weil abgeleitete Werte nicht gespeichert werden.
+
+1. **Nur ergänzen:** Felder werden hinzugefügt, nie umbenannt oder gelöscht. Beim Bearbeiten werden Einträge mit `Object.assign` geändert, nicht neu aufgebaut, damit unbekannte Felder erhalten bleiben.
+2. **Datenformat:** `DATENFORMAT` in `speicher.js` zählt nur hoch, wenn sich der Aufbau ändert. Findet eine ältere App eine neuere Datei, speichert sie nicht und bittet um Neuladen.
+3. **Tagessicherung:** Vor dem ersten Speichern einer Sitzung wird der bisherige Stand nach `<Datenordner>/Sicherung/<Name>-JJJJ-MM-TT.json` kopiert (Real Cash: neben die Datendatei).
+4. **Test vor jedem Push:** `tests/datenerhalt-test.js` im Repo der Startseite (Kalender und Familie: Zusatzfelder bleiben, Sicherung entsteht, neuere Datei wird nicht überschrieben).
