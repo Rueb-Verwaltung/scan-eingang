@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "1.9";
+const VERSION = "2.0";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -20,7 +20,7 @@ const ICON = {
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
-const BEREICHE = [["eingang", "Eingang"], ["post", "Post"], ["todos", "To-Dos"], ["mehr", "Mehr"]];
+const BEREICHE = [["eingang", "Eingang"], ["post", "Post"], ["todos", "To-Dos"], ["steuer", "Steuer"], ["mehr", "Mehr"]];
 const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "eingang"; };
 
 /* ---------- Hilfen ---------- */
@@ -48,7 +48,7 @@ function render() {
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
-  main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "todos" ? viewTodos : viewMehr)();
+  main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "todos" ? viewTodos : b === "steuer" ? viewSteuer : viewMehr)();
   if (b === "post" && !S.post && !postLaedt) postLaden();
   binde(main);
   standAktuell();
@@ -644,6 +644,7 @@ async function geteilteHochladen() {
 function binde(main) {
   $$("[data-mail]", main).forEach((b) => b.addEventListener("click", () => mailOeffnen(b.dataset.mail)));
   $("#post-neu", main)?.addEventListener("click", () => { S.post = null; render(); });
+  steuerBinden(main);
   $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
   $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));

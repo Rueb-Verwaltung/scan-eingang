@@ -8,7 +8,8 @@ window.SCAN_CONFIG = {
   eingang: "Scans",                                      // hier legt der ScanSnap ab
   offen: "Scans/_Offen",                                 // Dokumente mit offenem To-Do
   kalenderEingang: "Kalender App/Eingang",               // Post → Aufgabe: Vorschlag für den Kalender (Übernahme dort per Knopf)
-  daten: "Scans/_Scan-Eingang",                          // Vorschläge von Claude und Status der App
+  daten: "Scans/_Scan-Eingang",
+  steuer: "Steuer App",                                  // Steuerakte je Jahr: <Jahr>/steuerakte.json (Claude), antworten.json (App)                          // Vorschläge von Claude und Status der App
   outlookOrdner: "Scan-Eingang",
   outlookKategorie: "Scan-Eingang",                      // Merker an übernommenen E-Mails im Posteingang                         // Outlook-Ordner, aus dem die App E-Mails abholt
 };
