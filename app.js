@@ -104,7 +104,7 @@ function viewEingang() {
         <span class="zeile-haupt"><span class="zeile-titel">${esc(d.name)}</span>
         <span class="zeile-sub"><span>eingegangen ${esc(zeitDe(d.createdDateTime))}</span></span></span>${ic("oeffnen", "pfeil")}</a></li>`;
     }
-    html += `</ul><p class="hinweis">Claude liest diese Scans, sobald Sie im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
+    html += `</ul><p class="hinweis">Claude liest neue Scans automatisch um 7:43, 12:43 und 20:43 Uhr. Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
   }
   return html;
 }
