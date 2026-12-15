@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.3";
+const VERSION = "2.4";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -69,7 +69,7 @@ function testBanner() {
 
 const HOCHLADEN = `<div class="ablage" id="ablage">
     <input type="file" id="ablage-datei" multiple hidden>
-    <span class="ablage-text"><b>Dateien hierher ziehen</b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span>
+    <span class="ablage-text"><b><span class="nur-maus">Dateien hierher ziehen</span><span class="nur-touch">Datei hinzufügen</span></b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span>
     <button type="button" class="knopf-klein primaer" id="ablage-waehlen">Auswählen</button>
   </div>
   <button type="button" class="knopf" id="outlook-holen" style="margin:0 0 12px">Aus Outlook holen</button>`;
@@ -105,7 +105,7 @@ function viewEingang() {
         <span class="zeile-haupt"><span class="zeile-titel">${esc(d.name)}</span>
         <span class="zeile-sub"><span>eingegangen ${esc(zeitDe(d.createdDateTime))}</span></span></span>${ic("oeffnen", "pfeil")}</a></li>`;
     }
-    html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude stündlich (7–22 Uhr, jeweils kurz nach voll). Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</p></div>`;
+    html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude: Mo–Fr stündlich 7–22 Uhr, Sa/So um 10 und 18 Uhr. ${esc(claudeStand())}</p></div>`;
   }
   return html;
 }
@@ -120,7 +120,7 @@ function todoDaten(d) {
 
 function viewTodos() {
   let html = testBanner();
-  if (!S.offen.length) return html + `<div class="karte"><p class="leer">Keine offenen To-Dos.</p></div>`;
+  if (!S.offen.length) return html + `<div class="karte"><p class="leer">Keine offenen To-Dos.</p><p class="hinweis" style="margin-top:6px">To-Dos entstehen, wenn du beim Ablegen eines Scans „To-Do“ bestätigst, etwa bei einer Frist. Sie bleiben hier, bis du sie erledigt ablegst.</p></div>`;
   const l = S.offen.map((d) => ({ d, t: todoDaten(d) })).sort((a, b) => (a.t.frist || "9999").localeCompare(b.t.frist || "9999"));
   html += `<div class="karte"><div class="karte-kopf"><h2>Offen</h2><span class="neben">${l.length}</span></div><ul class="liste">`;
   for (const { d, t } of l) {
@@ -134,20 +134,30 @@ function viewTodos() {
   return html + `</ul></div>`;
 }
 
+// Wann hat Claude zuletzt nachgesehen? (scan-laeufe.json, nur Zeit und Anzahl, keine Inhalte)
+function claudeStand(jetzt = new Date()) {
+  const l = (S.laeufe || []).map((x) => new Date(x.zeit)).filter((d) => !isNaN(d)).sort((a, b) => b - a)[0];
+  if (!l) return "Die Automatik ist noch nicht gelaufen.";
+  const std = (jetzt - l) / 36e5, uhr = l.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (std < 20) return `Zuletzt nachgesehen um ${uhr} Uhr.`;
+  return `Zuletzt nachgesehen am ${l.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} um ${uhr} Uhr${std > 50 ? " – die Automatik scheint zu ruhen" : ""}.`;
+}
 function viewMehr() {
   const k = konto(), st = S.vorschlaege?.stand;
   const prot = (S.status.protokoll || []).slice(-15).reverse();
   return `
   <div class="gruppe"><h2>Verarbeitung</h2>
     <button class="eintrag" id="m-test"><span class="e-text">Testmodus<span class="e-sub">${testmodus() ? "An: es wird nichts verschoben" : "Aus: Bestätigen verschiebt und benennt um"}</span></span><span class="e-wert">${testmodus() ? "An" : "Aus"}</span></button>
-    <div class="eintrag"><span class="e-text">Vorschläge von Claude<span class="e-sub">${st ? "zuletzt erstellt " + esc(zeitDe(st)) : "noch keine"} · Neue Scans: im Claude-Chat „Scans verarbeiten“ schreiben</span></span></div>
+    <div class="eintrag"><span class="e-text">Vorschläge von Claude<span class="e-sub">${st ? "zuletzt erstellt " + esc(zeitDe(st)) : "noch keine"} · ${esc(claudeStand())} Sofort: im Claude-Chat „Scans verarbeiten“ schreiben.</span></span></div>
     <button class="eintrag" id="m-laden"><span class="e-text">Neu laden</span>${ic("pfeil", "pfeil")}</button>
   </div>
   <div class="gruppe"><h2>E-Mails</h2>
     <div class="eintrag"><span class="e-text">Outlook-Ordner „${esc(CFG.outlookOrdner)}“<span class="e-sub">„Aus Outlook holen“ zeigt die letzten E-Mails aus dem Posteingang zur Auswahl; nichts muss verschoben werden. Übernommene E-Mails bleiben im Posteingang und erhalten die Kategorie „${esc(CFG.outlookKategorie)}“. Wer lieber verschiebt: E-Mails im Ordner „${esc(CFG.outlookOrdner)}“ werden ohne Auswahl übernommen. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Danach liegt die E-Mail in „${esc(CFG.outlookOrdner)}/Übernommen“. Den Ordner legt die App beim ersten Abholen selbst an.</span></span></div>
+    <details class="anleitung"><summary class="eintrag"><span class="e-text">E-Mails von Hand übernehmen<span class="e-sub">PC, Browser, Handy</span></span>${ic("pfeil", "pfeil")}</summary>
     <div class="eintrag"><span class="e-text">Outlook am PC<span class="e-sub">E-Mail aus Outlook auf den Desktop ziehen (wird zur .msg- bzw. .eml-Datei), dann diese Datei ins Hochlade-Feld ziehen. Anhänge bleiben in der E-Mail enthalten.</span></span></div>
     <div class="eintrag"><span class="e-text">Outlook im Browser<span class="e-sub">E-Mail öffnen → ⋯ → Speichern unter (.eml) → Datei ins Hochlade-Feld ziehen.</span></span></div>
     <div class="eintrag"><span class="e-text">Handy<span class="e-sub">Anhang öffnen → Teilen → In Dateien sichern, dann hier „Auswählen“. Ganze E-Mail: Drucken → mit zwei Fingern aufziehen → als PDF teilen.</span></span></div>
+    </details>
   </div>
   <div class="gruppe"><h2>Ordner im OneDrive</h2>
     <div class="eintrag"><span class="e-text">Eingang (Zielordner ScanSnap)<span class="e-sub">${esc(op(CFG.eingang))}</span></span></div>

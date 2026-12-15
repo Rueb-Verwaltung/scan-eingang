@@ -519,3 +519,12 @@ details.karte summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .empfehlung .lbl { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); }
 .empfehlung p { margin: 4px 0 6px; font-size: 16px; line-height: 1.4; }
 .empfehlung .klein { font-size: 12px; color: var(--text-2); }
+
+/* C57: Handy – kein „Ziehen“; lange Anleitungen eingeklappt */
+.nur-touch { display: none; }
+@media (pointer: coarse) { .nur-maus { display: none; } .nur-touch { display: inline; } }
+details.anleitung > summary { list-style: none; cursor: pointer; display: flex; align-items: center; }
+details.anleitung > summary::-webkit-details-marker { display: none; }
+details.anleitung > summary .pfeil { transition: transform .2s; }
+details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
+.ablage-text b span { font-size: inherit; color: inherit; }

@@ -74,3 +74,9 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 
 - **Ablegen:** Ordner wird vorgeschlagen (zuletzt für diesen Absender, sonst für seine Domain, sonst ein bekannter Ordner, dessen Name in Absender oder Betreff vorkommt) und muss **immer bestätigt** werden: Der Knopf nennt den Ordner, vorher wird geprüft, ob er existiert; fehlt er, wird nur nach Rückfrage angelegt. Abgelegt werden die E-Mail als `JJJJ-MM-TT Betreff.eml` und/oder die Anhänge einzeln (`JJJJ-MM-TT Name`), vorhandene Dateien werden nie überschrieben. Optional (Standard: an) danach in Outlook archivieren. Der Ordner wird in `status.json` unter `mailOrdner` (Adresse und `@domain`) gemerkt und gilt auf allen Geräten; die Ablage steht im Protokoll (`mail: true`).
 - **Löschen:** nach Rückfrage in „Gelöschte Elemente“ (in Outlook wiederherstellbar).
+
+## iPhone-Feinschliff (2.4, C57)
+- Am Handy heißt das Hochlade-Feld „Datei hinzufügen“ statt „hierher ziehen“.
+- Eingang und Mehr zeigen, wann Claude zuletzt nachgesehen hat. Die Angabe stammt aus `scan-laeufe.json`, die die App nur liest. Ruht die Automatik länger als zwei Tage, steht das dort.
+- Die leere To-Do-Liste erklärt, wie To-Dos entstehen.
+- Die Anleitung „E-Mails von Hand übernehmen“ ist eingeklappt.

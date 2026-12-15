@@ -384,13 +384,15 @@ const AKTIONEN = {
   excelZeile: { titel: (a) => a.titel || `Zeile in „${a.blatt}“ eintragen`, ausfuehren: (a) => EXCEL.zeile(a) },
 };
 
-const S = { eingang: [], offen: [], vorschlaege: null, regel: {}, status: null, statusEtag: null, geladenUm: 0 };
+const S = { eingang: [], offen: [], vorschlaege: null, regel: {}, status: null, statusEtag: null, geladenUm: 0, laeufe: [] };
 
 async function allesLaden() {
   await window.ORDNER?.klaeren(await AUTH.token());
-  const [eingang, offen, vor, st] = await Promise.all([
+  const [eingang, offen, vor, st, lauf] = await Promise.all([
     OD.dateien(CFG.eingang), OD.dateien(CFG.offen), OD.jsonLesen(DATEI_VORSCHLAEGE()), OD.jsonLesen(DATEI_STATUS()),
+    OD.jsonLesen(`${CFG.daten}/scan-laeufe.json`).catch(() => null),   // nur lesen: wann Claude zuletzt nachgesehen hat
   ]);
+  S.laeufe = Array.isArray(lauf?.daten?.laeufe) ? lauf.daten.laeufe : [];
   S.eingang = eingang;
   S.offen = offen;
   S.vorschlaege = vor?.daten || { version: 1, stand: null, ordner: [], vorschlaege: [] };
