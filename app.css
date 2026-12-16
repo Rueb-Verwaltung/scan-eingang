@@ -528,3 +528,6 @@ details.anleitung > summary::-webkit-details-marker { display: none; }
 details.anleitung > summary .pfeil { transition: transform .2s; }
 details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
 .ablage-text b span { font-size: inherit; color: inherit; }
+
+.st-quellen summary { cursor: pointer; font-weight: 600; }
+.st-quellen h3 { margin: 14px 0 4px; font-size: 14px; opacity: .75; }

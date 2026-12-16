@@ -38,6 +38,31 @@ async function steuerLaden() {
   finally { steuerLaedt = false; if (aktuellerBereich() === "steuer") render(); }
 }
 
+/* Quellen (C49): nur Links auf amtliche Seiten, keine kopierten Volltexte. Ausgewählt für Vermietung, Arbeitnehmer, Handwerker. */
+const GII = "https://www.gesetze-im-internet.de/";
+const STEUER_QUELLEN = [
+  ["Gesetze", [
+    ["EStG – Einkommensteuergesetz", GII + "estg/"],
+    ["§ 21 EStG – Vermietung und Verpachtung", GII + "estg/__21.html"],
+    ["§ 9 EStG – Werbungskosten", GII + "estg/__9.html"],
+    ["§ 7 EStG – Abschreibung (AfA)", GII + "estg/__7.html"],
+    ["§ 6 EStG – Bewertung (u. a. anschaffungsnahe Herstellungskosten)", GII + "estg/__6.html"],
+    ["§ 35a EStG – Handwerker und haushaltsnahe Dienste", GII + "estg/__35a.html"],
+    ["§ 82b EStDV – Erhaltungsaufwand verteilen", GII + "estdv_1955/__82b.html"],
+    ["UStG – Umsatzsteuergesetz (§ 4 Nr. 12 Vermietung steuerfrei)", GII + "ustg_1980/__4.html"],
+    ["AO – Abgabenordnung (§ 149 Abgabefristen)", GII + "ao_1977/__149.html"],
+  ]],
+  ["Verwaltung und Rechtsprechung", [
+    ["Amtliches Einkommensteuer-Handbuch (EStR, EStH)", "https://esth.bundesfinanzministerium.de/"],
+    ["Bundesfinanzministerium – BMF-Schreiben", "https://www.bundesfinanzministerium.de/"],
+    ["Bundesfinanzhof – Entscheidungen", "https://www.bundesfinanzhof.de/"],
+    ["ELSTER – Steuererklärung abgeben", "https://www.elster.de/"],
+  ]],
+];
+const quellenHtml = () => `<details class="karte st-quellen"><summary>Quellen (Gesetze, Richtlinien, Urteile)</summary>
+  ${STEUER_QUELLEN.map(([titel, liste]) => `<h3>${esc(titel)}</h3><ul class="liste">${liste.map(([t, u]) => `<li><a class="zeile" href="${esc(u)}" target="_blank" rel="noopener"><span class="zeile-haupt"><span class="zeile-titel">${esc(t)}</span><span class="zeile-sub"><span>${esc(new URL(u).hostname.replace(/^www\./, ""))}</span></span></span></a></li>`).join("")}</ul>`).join("")}
+  <p class="hinweis">Amtliche Seiten, immer aktueller Stand. Claude nennt bei Auskünften die Fundstelle.</p></details>`;
+
 function viewSteuer() {
   if (!S.steuer) { if (!steuerLaedt) steuerLaden(); return `<div class="karte"><p class="leer">Steuerakte wird gelesen …</p></div>`; }
   const st = S.steuer, a = st.akte;
@@ -45,7 +70,7 @@ function viewSteuer() {
   const kopf = `<div class="segment" role="group" aria-label="Steuerjahr" style="margin-bottom:10px">${jahre.map((j) => `<button type="button" data-st-jahr="${j}" aria-pressed="${j === st.jahr}">${j}</button>`).join("")}</div>`;
   if (!a) return kopf + `<div class="karte"><h2>Steuerjahr ${st.jahr}</h2>
     <p class="leer">Noch keine Steuerakte.</p>
-    <p class="hinweis">Claude legt sie im OneDrive unter „${esc(STEUER.ordner())}/${st.jahr}“ an und füllt sie aus Scans, Kontoauszügen und den Excel-Registern. Belege, die du scannst, merkt Claude dafür vor.</p></div>`;
+    <p class="hinweis">Claude legt sie im OneDrive unter „${esc(STEUER.ordner())}/${st.jahr}“ an und füllt sie aus Scans, Kontoauszügen und den Excel-Registern. Belege, die du scannst, merkt Claude dafür vor.</p></div>` + quellenHtml();
   const zeilen = (a.anlagen || []).flatMap((x) => x.zeilen || []);
   const zahl = (s) => zeilen.filter((z) => z.status === s).length;
   const fragen = (a.fragen || []).filter((f) => !(f.id in st.antworten));
@@ -74,7 +99,8 @@ function viewSteuer() {
   ${(a.fristen || []).length ? `<div class="karte"><h2>Fristen</h2><ul class="liste">${a.fristen.map((f) => `<li class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(f.titel)}</span></span><span class="neben">${esc(String(f.datum).split("-").reverse().join("."))}</span></li>`).join("")}</ul></div>` : ""}
   ${beantwortet.length ? `<details class="karte"><summary>Beantwortet (${beantwortet.length})</summary><ul class="liste st-fragen">${beantwortet.map(frageHtml).join("")}</ul>
     <button type="button" class="knopf" id="st-sichern2" style="width:100%;margin-top:8px">Änderungen sichern</button></details>` : ""}
-  <p class="hinweis" style="margin:12px 4px">Ausfüllhilfe, keine Übermittlung: Werte im ELSTER-Portal eintragen, Lohndaten dort per Belegabruf übernehmen. Verantwortlich bleibt ihr; bei Unsicherheit Steuerberater fragen.</p>`;
+  <p class="hinweis" style="margin:12px 4px">Ausfüllhilfe, keine Übermittlung: Werte im ELSTER-Portal eintragen, Lohndaten dort per Belegabruf übernehmen. Verantwortlich bleibt ihr; bei Unsicherheit Steuerberater fragen.</p>
+  ${quellenHtml()}`;
 }
 
 function steuerZeileOeffnen(ai, zi) {
