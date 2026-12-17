@@ -42,7 +42,7 @@ async function steuerLaden() {
 const GII = "https://www.gesetze-im-internet.de/";
 const STEUER_QUELLEN = [
   ["Gesetze", [
-    ["EStG – Einkommensteuergesetz", GII + "estg/"],
+    ["EStG – Einkommensteuergesetz", GII + "estg/index.html"],
     ["§ 21 EStG – Vermietung und Verpachtung", GII + "estg/__21.html"],
     ["§ 9 EStG – Werbungskosten", GII + "estg/__9.html"],
     ["§ 7 EStG – Abschreibung (AfA)", GII + "estg/__7.html"],
