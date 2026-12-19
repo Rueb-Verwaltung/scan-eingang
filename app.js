@@ -1,5 +1,5 @@
 /* Scan-Eingang – Oberfläche.
-   Drei Bereiche: Eingang · To-Dos · Mehr. Alles Bedienbare unten (wie Real Cash).
+   Bereiche: Eingang · Post · Steuer · Mehr. Aufgaben stehen gebündelt im Kalender. Alles Bedienbare unten (wie Real Cash).
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
@@ -26,7 +26,7 @@ const ICON = {
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
-const BEREICHE = [["eingang", "Eingang"], ["post", "Post"], ["todos", "To-Dos"], ["steuer", "Steuer"], ["mehr", "Mehr"]];
+const BEREICHE = [["eingang", "Eingang"], ["post", "Post"], ["steuer", "Steuer"], ["mehr", "Mehr"]];
 const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "eingang"; };
 
 /* ---------- Hilfen ---------- */
@@ -54,7 +54,7 @@ function render() {
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
-  main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "todos" ? viewTodos : b === "steuer" ? viewSteuer : viewMehr)();
+  main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "steuer" ? viewSteuer : viewMehr)();
   if (b === "post" && !S.post && !postLaedt) postLaden();
   binde(main);
   standAktuell();
@@ -73,10 +73,20 @@ const HOCHLADEN = `<div class="ablage" id="ablage">
     <button type="button" class="knopf-klein primaer" id="ablage-waehlen">Auswählen</button>
   </div>
   <div class="knopf-reihe"><button type="button" class="knopf primaer" id="kamera-scan">Mit Kamera scannen</button><button type="button" class="knopf" id="outlook-holen">Aus Outlook holen</button></div>`;
+// Alte To-Dos (vor der Bündelung im Kalender): Aufgabe steht im Kalender, Datei wartet hier aufs Ablegen
+function abzulegenHtml() {
+  if (!S.offen.length) return "";
+  return `<div class="karte"><div class="karte-kopf"><h2>Noch abzulegen</h2><span class="neben">${S.offen.length}</span></div><ul class="liste">${S.offen.map((d) => { const t = todoDaten(d); return `<li><button class="zeile" data-todo="${esc(d.id)}">
+      <span class="z-icon">${ic("dokument")}</span>
+      <span class="zeile-haupt"><span class="zeile-titel">${esc(t.dateiname || d.name)}</span>
+      <span class="zeile-sub"><span>Aufgabe im Kalender</span>${t.zielordner ? `<span>→ ${esc(ordnerKurz(t.zielordner))}</span>` : ""}</span></span>
+      ${ic("pfeil", "pfeil")}</button></li>`; }).join("")}</ul>
+    <p class="hinweis">Die Aufgabe dazu steht im Kalender. Hier nur noch ablegen, wenn sie erledigt ist.</p></div>`;
+}
 function viewEingang() {
   const liste = S.eingang;
   if (!liste.length) {
-    return testBanner() + HOCHLADEN + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(op(CFG.eingang))}“.</p>
+    return testBanner() + HOCHLADEN + abzulegenHtml() + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(op(CFG.eingang))}“.</p>
       <p class="hinweis">Neue Scans erscheinen hier, sobald der ScanSnap sie dort abgelegt hat.</p></div>`;
   }
   const mit = liste.filter((d) => vorschlagFuer(d)), ohne = liste.filter((d) => !vorschlagFuer(d));
@@ -107,7 +117,7 @@ function viewEingang() {
     }
     html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude: Mo–Fr stündlich 7–22 Uhr, Sa/So um 10 und 18 Uhr. ${esc(claudeStand())}</p></div>`;
   }
-  return html;
+  return html + abzulegenHtml();
 }
 
 function todoDaten(d) {
@@ -118,21 +128,6 @@ function todoDaten(d) {
   return { text: v?.todo?.text || "", frist: v?.todo?.frist || "", dateiname: v?.dateiname || d.name, zielordner: v?.zielordner || "", zweitordner: v?.zweitordner || "", zusammenfassung: v?.zusammenfassung || "" };
 }
 
-function viewTodos() {
-  let html = testBanner();
-  if (!S.offen.length) return html + `<div class="karte"><p class="leer">Keine offenen To-Dos.</p><p class="hinweis" style="margin-top:6px">To-Dos entstehen, wenn du beim Ablegen eines Scans „To-Do“ bestätigst, etwa bei einer Frist. Sie bleiben hier, bis du sie erledigt ablegst.</p></div>`;
-  const l = S.offen.map((d) => ({ d, t: todoDaten(d) })).sort((a, b) => (a.t.frist || "9999").localeCompare(b.t.frist || "9999"));
-  html += `<div class="karte"><div class="karte-kopf"><h2>Offen</h2><span class="neben">${l.length}</span></div><ul class="liste">`;
-  for (const { d, t } of l) {
-    const fk = fristKlasse(t.frist);
-    html += `<li><button class="zeile" data-todo="${esc(d.id)}">
-      <span class="datum ${fk}">${t.frist ? `<b>${t.frist.slice(8, 10)}</b>${t.frist.slice(5, 7)}.${t.frist.slice(2, 4)}` : "–"}</span>
-      <span class="zeile-haupt"><span class="zeile-titel">${esc(t.text || "To-Do")}</span>
-      <span class="zeile-sub"><span>${esc(t.dateiname || d.name)}</span>${fk === "neg" ? `<span class="neg">überfällig</span>` : ""}</span></span>
-      ${ic("pfeil", "pfeil")}</button></li>`;
-  }
-  return html + `</ul></div>`;
-}
 
 // Wann hat Claude zuletzt nachgesehen? (scan-laeufe.json, nur Zeit und Anzahl, keine Inhalte)
 function claudeStand(jetzt = new Date()) {
@@ -161,11 +156,11 @@ function viewMehr() {
   </div>
   <div class="gruppe"><h2>Ordner im OneDrive</h2>
     <div class="eintrag"><span class="e-text">Eingang (Zielordner ScanSnap)<span class="e-sub">${esc(op(CFG.eingang))}</span></span></div>
-    <div class="eintrag"><span class="e-text">Offene To-Dos<span class="e-sub">im Scan-Ordner, ohne Unterordner</span></span></div>
+    <div class="eintrag"><span class="e-text">Aufgaben<span class="e-sub">stehen im Kalender, mit Verweis auf die abgelegte Datei</span></span></div>
     <div class="eintrag"><span class="e-text">Vorschläge und Protokoll<span class="e-sub">${esc(op(CFG.daten))}</span></span></div>
   </div>
   <div class="gruppe"><h2>Protokoll</h2>
-    ${prot.length ? prot.map((p) => `<div class="eintrag"><span class="e-text">${esc(p.nach || p.von)}<span class="e-sub">${esc(zeitDe(p.zeit))} · ${p.erledigt ? "erledigt, " : ""}${p.todo ? "zu den To-Dos" : "nach " + esc(ordnerKurz(p.ordner))}${p.zweitordner ? " + Kopie in " + esc(ordnerKurz(p.zweitordner)) : ""}${p.test ? " · Test, nicht ausgeführt" : ""}${p.wer ? " · " + esc(p.wer) : ""}</span></span></div>`).join("") : `<div class="eintrag"><span class="e-text leise">Noch nichts abgelegt.</span></div>`}
+    ${prot.length ? prot.map((p) => `<div class="eintrag"><span class="e-text">${esc(p.nach || p.von)}<span class="e-sub">${esc(zeitDe(p.zeit))} · ${p.erledigt ? "erledigt, " : ""}${p.todo && !p.kalender ? "zu den To-Dos" : "nach " + esc(ordnerKurz(p.ordner))}${p.kalender ? " + Aufgabe im Kalender" : ""}${p.zweitordner ? " + Kopie in " + esc(ordnerKurz(p.zweitordner)) : ""}${p.test ? " · Test, nicht ausgeführt" : ""}${p.wer ? " · " + esc(p.wer) : ""}</span></span></div>`).join("") : `<div class="eintrag"><span class="e-text leise">Noch nichts abgelegt.</span></div>`}
   </div>
   <div class="gruppe"><h2>Darstellung</h2>
     <div class="seg-feld"><div class="segment" id="m-design">${[["dunkel", "Dunkel"], ["hell", "Hell"], ["automatisch", "Wie System"]].map(([w, t]) => `<button type="button" data-w="${w}" aria-pressed="${LS.get("design", "dunkel") === w}">${t}</button>`).join("")}</div></div>
@@ -255,7 +250,7 @@ function empfehlungText(v) {
   if (!v) return "";
   if (v.empfehlung) return String(v.empfehlung);
   const ziel = ordnerKurz(v.zielordner || "");
-  if (v.todo) return `${v.todo.text || "Erledigen"}${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}${ziel ? ` – danach ablegen in „${ziel}“` : ""}.`;
+  if (v.todo) return `${v.todo.text || "Erledigen"}${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}${ziel ? ` – Aufgabe in den Kalender, Datei nach „${ziel}“` : ""}.`;
   return ziel ? `Ablegen in „${ziel}“${v.zweitordner ? " (plus Kopie)" : ""}.` : "Ordner wählen.";
 }
 const feldText = (id, label, wert, extra = "") =>
@@ -324,7 +319,7 @@ function pruefen(d) {
     <p class="vorschau">Original: ${esc(d.name)}</p>
     <div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}
     ${aktionenHtml(v, d)}
-    <div class="gruppen-titel">To-Do</div>
+    <div class="gruppen-titel">Aufgabe im Kalender</div>
     <div class="feldgruppe">
       <div class="feld"><label for="p-hat">Es gibt etwas zu tun</label><input type="checkbox" id="p-hat" ${hatTodo ? "checked" : ""}></div>
       <div id="p-todo" ${hatTodo ? "" : "hidden"}>
@@ -332,7 +327,7 @@ function pruefen(d) {
         <div class="feld"><label for="p-frist">Frist</label><input type="date" id="p-frist" value="${esc(v.todo?.frist || "")}"></div>
       </div>
     </div>
-    <div class="gruppen-titel" id="p-ablage-titel">${hatTodo ? "Ablage nach Erledigung" : "Ablage"}</div>
+    <div class="gruppen-titel" id="p-ablage-titel">Ablage</div>
     <div class="feldgruppe">
       ${feldText("p-name", "Dateiname", v.dateiname || d.name)}
       ${feldText("p-ordner", "Ordner", v.zielordner || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
@@ -345,13 +340,11 @@ function pruefen(d) {
   const aktual = () => {
     const todo = $("#p-hat").checked;
     $("#p-todo").hidden = !todo;
-    $("#p-ablage-titel").textContent = todo ? "Ablage nach Erledigung" : "Ablage";
-    $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Zu den To-Dos" : "Ablegen");
+    $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Ablegen + Aufgabe" : "Ablegen");
     const name = sichererName($("#p-name").value, d.name);
-    const n = aktionenGewaehlt(dlg).length, akt = n ? (todo ? ` ${n === 1 ? "Die Aktion läuft" : "Die Aktionen laufen"} beim Erledigen.` : ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.`) : "";
-    $("#p-vorschau").textContent = todo
-      ? `Wird umbenannt in „${name}“ und bleibt als To-Do im Scan-Ordner. Nach Erledigung schlägt die App „${$("#p-ordner").value || "–"}“ vor.${kopieText()}${akt}`
-      : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}${akt}`;
+    const n = aktionenGewaehlt(dlg).length, akt = n ? ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.` : "";
+    $("#p-vorschau").textContent = `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}${akt}`
+      + (todo ? ` Die Aufgabe kommt in den Kalender, mit Verweis auf die Datei.` : "");
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
   $("#p-hat").addEventListener("change", aktual);
@@ -363,12 +356,12 @@ function pruefen(d) {
       dateiname: sichererName($("#p-name").value, d.name), zielordner: pfadSauber($("#p-ordner").value), zweitordner: pfadSauber($("#p-zweit").value),
       todo: todo ? { text: $("#p-text").value.trim(), frist: $("#p-frist").value } : null,
     };
-    if (!todo && !ein.zielordner) { status("Bitte einen Ordner angeben.", true); return; }
+    if (!ein.zielordner) { status("Bitte einen Ordner angeben.", true); return; }
     if (ein.zweitordner && ein.zweitordner === ein.zielordner) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
     if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
-      await uebernehmen(d, v, ein, todo ? [] : aktionenGewaehlt(dlg));
+      await uebernehmen(d, v, ein, aktionenGewaehlt(dlg));
       dlg.close();
     } catch (err) { fehler(err); knopf.disabled = false; }
   });
@@ -387,55 +380,49 @@ function abweichungen(v, ein) {
 
 async function uebernehmen(d, v, ein, nrs = []) {
   const test = testmodus();
-  // To-Dos bleiben im Scan-Ordner (keine Unterordner), werden nur umbenannt und im Status gemerkt
-  const zielPfad = ein.todo ? CFG.eingang : ein.zielordner;
+  // Seit der Bündelung: immer ablegen; ein To-Do wird Aufgabe im Kalender mit Verweis auf die Datei
+  const zielPfad = ein.zielordner;
   // Erst alle Ordner prüfen, dann handeln – auch im Test
   const zielId = await OD.ordnerId(zielPfad);
   const zweitId = ein.zweitordner ? await OD.ordnerId(ein.zweitordner) : null;
   let kopieFehler = null;
   if (!test) {
     await OD.verschieben(d.id, zielId, ein.dateiname);
-    // Bei einem To-Do wird die Kopie erst bei der Ablage nach Erledigung angelegt
-    if (zweitId && !ein.todo) { try { await OD.kopieren(d.id, zweitId, ein.dateiname, ein.zweitordner); } catch (e) { kopieFehler = e; } }
+    if (zweitId) { try { await OD.kopieren(d.id, zweitId, ein.dateiname, ein.zweitordner); } catch (e) { kopieFehler = e; } }
   }
   const erg = await aktionenAusfuehren(v, nrs, test);
+  let aufgabeFehler = null;
+  if (ein.todo && !test) { try { await kalenderAufgabe(ein.todo.text, ein.todo.frist, ein.zielordner, { art: "datei", id: d.id, name: ein.dateiname, ordner: ein.zielordner }, v.zusammenfassung); } catch (e) { aufgabeFehler = e; } }
   await statusAendern((s) => {
-    if (ein.todo && !test) s.todos[d.id] = { text: ein.todo.text, frist: ein.todo.frist, dateiname: ein.dateiname, zielordner: ein.zielordner, zweitordner: ein.zweitordner, zusammenfassung: v.zusammenfassung || "", seit: new Date().toISOString() };
-    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, absender: v?.absender || undefined, ordner: zielPfad, zweitordner: !ein.todo && ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
+    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, absender: v?.absender || undefined, ordner: zielPfad, zweitordner: ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, kalender: ein.todo && !aufgabeFehler && !test ? true : undefined, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
     if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
   });
   const aFehler = aktionenMeldung(erg);
-  if (kopieFehler) fehler(kopieFehler);
+  if (aufgabeFehler) status("Abgelegt, aber die Aufgabe kam nicht in den Kalender: " + (aufgabeFehler.message || aufgabeFehler), true);
+  else if (kopieFehler) fehler(kopieFehler);
   else if (aFehler) status("Abgelegt. " + aFehler, true);
-  else status(test ? "Test: nichts verschoben" : ein.todo ? "Zu den To-Dos genommen" : erg.length ? "Abgelegt und erledigt" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
+  else status(test ? "Test: nichts verschoben" : ein.todo ? "Abgelegt, Aufgabe im Kalender" : erg.length ? "Abgelegt und erledigt" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
   await neuLaden();
 }
 
-// To-Do: ansehen, ändern, erledigt melden und ablegen
+// Alte To-Dos: Aufgabe steht im Kalender, hier nur noch die Datei ablegen
 function todoBlatt(d) {
   const t = todoDaten(d), v = vorschlagFuer(d);
-  const html = blattHtml("To-Do", `
+  const html = blattHtml("Ablegen", `
     <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
     ${t.zusammenfassung ? `<p class="vorschau">${esc(t.zusammenfassung)}</p>` : ""}
-    <div class="gruppen-titel">Aufgabe</div>
-    <div class="feldgruppe">
-      ${feldText("t-text", "Was ist zu tun?", t.text)}
-      <div class="feld"><label for="t-frist">Frist</label><input type="date" id="t-frist" value="${esc(t.frist || "")}"></div>
-    </div>
+    ${t.text ? `<p class="vorschau">Aufgabe im Kalender: ${esc(t.text)}</p>` : ""}
+    <input type="hidden" id="t-text" value="${esc(t.text || "")}"><input type="hidden" id="t-frist" value="${esc(t.frist || "")}">
     ${aktionenHtml(v, d)}
-    <div class="gruppen-titel">Ablagevorschlag nach Erledigung</div>
+    <div class="gruppen-titel">Ablage</div>
     <div class="feldgruppe">
       ${feldText("t-name", "Dateiname", t.dateiname || d.name)}
       ${feldText("t-ordner", "Ordner", t.zielordner || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
       ${feldText("t-zweit", "Zusätzlich als Kopie in (optional)", t.zweitordner || "", 'list="ordnerliste" placeholder="leer lassen = nur ein Ort"')}
     </div>${ordnerDatalist()}`,
-    `<button type="button" class="knopf" id="t-sichern">Sichern</button><button type="submit" class="knopf primaer">${testmodus() ? "Test: " : ""}Erledigt · ablegen</button>`, "tform");
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer">${testmodus() ? "Test: " : ""}Ablegen</button>`, "tform");
   const dlg = blattOeffnen(html);
   const werte = () => ({ text: $("#t-text").value.trim(), frist: $("#t-frist").value, dateiname: sichererName($("#t-name").value, d.name), zielordner: pfadSauber($("#t-ordner").value), zweitordner: pfadSauber($("#t-zweit").value) });
-  $("#t-sichern").addEventListener("click", async () => {
-    try { const w = werte(); await statusAendern((s) => { s.todos[d.id] = { ...t, ...w }; }); status("Gespeichert"); dlg.close(); render(); }
-    catch (err) { fehler(err); }
-  });
   $("#tform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const w = werte();
@@ -444,7 +431,7 @@ function todoBlatt(d) {
     const test = testmodus();
     const nrs = aktionenGewaehlt(dlg);
     const aText = nrs.length ? ` Außerdem: ${nrs.map((nr) => AKTIONEN[aktionen(v)[nr].art].titel(aktionen(v)[nr])).join(", ")}.` : "";
-    if (!(await frage("Erledigt und ablegen?", `„${w.dateiname}“ wird nach „${w.zielordner}“ verschoben${w.zweitordner ? `, eine Kopie kommt nach „${w.zweitordner}“` : ""}.${aText}${test ? " Testmodus: Es wird nichts verändert." : ""}`, { ja: test ? "Test ausführen" : "Ablegen" }))) return;
+    if (!(await frage("Ablegen?", `„${w.dateiname}“ wird nach „${w.zielordner}“ verschoben${w.zweitordner ? `, eine Kopie kommt nach „${w.zweitordner}“` : ""}.${aText}${test ? " Testmodus: Es wird nichts verändert." : ""}`, { ja: test ? "Test ausführen" : "Ablegen" }))) return;
     try {
       const zielId = await OD.ordnerId(w.zielordner);
       const zweitId = w.zweitordner ? await OD.ordnerId(w.zweitordner) : null;
@@ -460,7 +447,7 @@ function todoBlatt(d) {
       });
       dlg.close();
       const aFehler = aktionenMeldung(erg);
-      if (kopieFehler) fehler(kopieFehler); else if (aFehler) status("Abgelegt. " + aFehler, true); else status(test ? "Test: nichts verändert" : "Erledigt und abgelegt");
+      if (kopieFehler) fehler(kopieFehler); else if (aFehler) status("Abgelegt. " + aFehler, true); else status(test ? "Test: nichts verändert" : "Abgelegt");
       await neuLaden();
     } catch (err) { fehler(err); }
   });
@@ -650,12 +637,22 @@ function viewGesendet() {
     <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>${S.post.gekuerzt ? `<p class="hinweis">Es werden die neuesten ${S.post.length} E-Mails gezeigt, ältere nur in Outlook.</p>` : ""}
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
 }
-// Nachhaken: Kennzeichnung in Outlook + Aufgabe im Kalender (sofort übernommen)
-async function nachhakAufgabe(m, datum, an) {
-  const vs = { format: "rueb-vorschlag", version: 1, sammlung: "eintraege", von: "Post", titel: "Nachhaken", sofort: true,
-    eintraege: [{ titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum, notiz: `Gesendet ${mailDatum(m.sentDateTime || m.receivedDateTime)}${m.webLink ? "\n" + m.webLink : ""}`, mitHaken: true }] };
+// Alle Aufgaben laufen im Kalender zusammen: Vorschlag „sofort“ – der Kalender übernimmt ihn beim nächsten Öffnen ohne Rückfrage
+async function kalenderSchreiben(von, eintrag) {
+  const vs = { format: "rueb-vorschlag", version: 1, sammlung: "eintraege", von, titel: eintrag.titel, sofort: true, eintraege: [{ mitHaken: true, ...eintrag }] };
   await OD.ordnerSicher?.(CFG.kalenderEingang);
   await graph(`${pfadUrl(`${CFG.kalenderEingang}/${new Date().toISOString().replace(/[:.]/g, "-")}.json`)}:/content`, { method: "PUT", body: JSON.stringify(vs), headers: { "Content-Type": "application/json" } });
+}
+// Bereich im Kalender aus dem obersten Ablageordner
+const BEREICH_ORDNER = [[/vermiet|mieter|nebenkosten/i, "Vermietung"], [/bau|handwerk/i, "Bau"], [/steuer|finanzamt/i, "Steuer"], [/versicher/i, "Versicherung"], [/eltern/i, "Eltern"]];
+const bereichAusOrdner = (o) => { const p = String(o || ""); const t = BEREICH_ORDNER.find(([r]) => r.test(p)); return t ? t[1] : p ? "Privat" : ""; };
+function kalenderAufgabe(text, frist, ordner, bezug, notiz) {
+  return kalenderSchreiben("Büro", { titel: String(text).slice(0, 140), datum: frist || "", bereich: bereichAusOrdner(ordner), notiz: notiz || "", bezug });
+}
+const mailBezug = (m) => ({ art: "mail", id: m.id, url: m.webLink || "", titel: m.subject || "E-Mail" });
+// Nachhaken: Kennzeichnung in Outlook + Aufgabe im Kalender (sofort übernommen)
+async function nachhakAufgabe(m, datum, an) {
+  await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum, notiz: `Gesendet ${mailDatum(m.sentDateTime || m.receivedDateTime)}`, bezug: mailBezug(m) });
 }
 function gesendetOeffnen(id) {
   const m = S.post.find((x) => x.id === id); if (!m) return;
@@ -734,11 +731,8 @@ async function mailOeffnen(id) {
   const fertig = (text) => { dlg.close(); status(text); render(); };
   $("#p-aufgabe", dlg).addEventListener("click", async () => {
     try {
-      const vs = { format: "rueb-vorschlag", version: 1, sammlung: "eintraege", von: "Post", titel: `Aus E-Mail von ${absender.name || absender.address || ""}`,
-        eintraege: [{ titel: `${m.subject || "E-Mail"} (${absender.name || absender.address || ""})`.slice(0, 140), datum: "", notiz: `E-Mail vom ${mailDatum(m.receivedDateTime)}${m.webLink ? "\n" + m.webLink : ""}`, mitHaken: true }] };
-      await OD.ordnerSicher?.(CFG.kalenderEingang);
-      await graph(`${pfadUrl(`${CFG.kalenderEingang}/${new Date().toISOString().replace(/[:.]/g, "-")}.json`)}:/content`, { method: "PUT", body: JSON.stringify(vs), headers: { "Content-Type": "application/json" } });
-      fertig("Als Vorschlag im Kalender – dort übernehmen");
+      await kalenderSchreiben("Post", { titel: `${m.subject || "E-Mail"} (${absender.name || absender.address || ""})`.slice(0, 140), datum: "", notiz: `E-Mail vom ${mailDatum(m.receivedDateTime)}`, bezug: mailBezug(m) });
+      fertig("Aufgabe im Kalender angelegt");
     } catch (e) { fehler(e); }
   });
   $("#p-archiv", dlg).addEventListener("click", async () => {
@@ -1031,6 +1025,8 @@ function standAktuell() {
 }
 
 /* ---------- Darstellung ---------- */
+// Touch-Geräte zusätzlich per Skript erkennen (manche melden keinen groben Zeiger)
+document.documentElement.classList.toggle("touch", matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && !matchMedia("(hover: hover)").matches));
 function design() {
   const d = LS.get("design", "dunkel"), root = document.documentElement;
   if (d === "dunkel") root.setAttribute("data-theme", "dark");

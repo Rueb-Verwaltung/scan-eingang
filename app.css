@@ -569,3 +569,5 @@ details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
 .ks-ecke.aktiv { transform: scale(1.25); }
 .ks-check { display: flex; align-items: center; gap: 10px; margin: 12px 2px 0; font-size: 14px; }
 .ks-check input { width: 20px; height: 20px; accent-color: var(--akzent); }
+html.touch .nur-maus { display: none; }
+html.touch .nur-touch { display: inline; }
