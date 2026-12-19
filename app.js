@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.5";
+const VERSION = "2.6";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -161,7 +161,7 @@ function viewMehr() {
   </div>
   <div class="gruppe"><h2>Ordner im OneDrive</h2>
     <div class="eintrag"><span class="e-text">Eingang (Zielordner ScanSnap)<span class="e-sub">${esc(op(CFG.eingang))}</span></span></div>
-    <div class="eintrag"><span class="e-text">Offene To-Dos<span class="e-sub">${esc(op(CFG.offen))}</span></span></div>
+    <div class="eintrag"><span class="e-text">Offene To-Dos<span class="e-sub">im Scan-Ordner, ohne Unterordner</span></span></div>
     <div class="eintrag"><span class="e-text">Vorschläge und Protokoll<span class="e-sub">${esc(op(CFG.daten))}</span></span></div>
   </div>
   <div class="gruppe"><h2>Protokoll</h2>
@@ -305,7 +305,7 @@ function pruefen(d) {
     const name = sichererName($("#p-name").value, d.name);
     const n = aktionenGewaehlt(dlg).length, akt = n ? (todo ? ` ${n === 1 ? "Die Aktion läuft" : "Die Aktionen laufen"} beim Erledigen.` : ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.`) : "";
     $("#p-vorschau").textContent = todo
-      ? `Wird umbenannt in „${name}“ und kommt nach „${CFG.offen}“. Nach Erledigung schlägt die App „${$("#p-ordner").value || "–"}“ vor.${kopieText()}${akt}`
+      ? `Wird umbenannt in „${name}“ und bleibt als To-Do im Scan-Ordner. Nach Erledigung schlägt die App „${$("#p-ordner").value || "–"}“ vor.${kopieText()}${akt}`
       : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}${akt}`;
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
@@ -342,9 +342,10 @@ function abweichungen(v, ein) {
 
 async function uebernehmen(d, v, ein, nrs = []) {
   const test = testmodus();
-  const zielPfad = ein.todo ? CFG.offen : ein.zielordner;
+  // To-Dos bleiben im Scan-Ordner (keine Unterordner), werden nur umbenannt und im Status gemerkt
+  const zielPfad = ein.todo ? CFG.eingang : ein.zielordner;
   // Erst alle Ordner prüfen, dann handeln – auch im Test
-  const zielId = ein.todo ? (test ? null : await OD.ordnerSicher(CFG.offen)) : await OD.ordnerId(ein.zielordner);
+  const zielId = await OD.ordnerId(zielPfad);
   const zweitId = ein.zweitordner ? await OD.ordnerId(ein.zweitordner) : null;
   let kopieFehler = null;
   if (!test) {

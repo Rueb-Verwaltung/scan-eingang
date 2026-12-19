@@ -6,7 +6,7 @@ window.SCAN_CONFIG = {
   tenantId: "6340eda6-50c9-41ee-97fc-6651dae5e2a6",
   // Ordner im OneDrive (relativ zu „Dokumente“)
   eingang: "Scans",                                      // hier legt der ScanSnap ab
-  offen: "Scans/_Offen",                                 // Dokumente mit offenem To-Do
+  offen: "Scans/_Offen",                                 // nur noch gelesen (alt); To-Dos bleiben im Scan-Ordner
   kalenderEingang: "Kalender App/Eingang",               // Post → Aufgabe: Vorschlag für den Kalender (Übernahme dort per Knopf)
   daten: "Scans/_Scan-Eingang",
   steuer: "Steuer App",                                  // Steuerakte je Jahr: <Jahr>/steuerakte.json (Claude), antworten.json (App)                          // Vorschläge von Claude und Status der App

@@ -397,8 +397,10 @@ async function allesLaden() {
     OD.jsonLesen(`${CFG.daten}/scan-laeufe.json`).catch(() => null),   // nur lesen: wann Claude zuletzt nachgesehen hat
   ]);
   S.laeufe = Array.isArray(lauf?.daten?.laeufe) ? lauf.daten.laeufe : [];
-  S.eingang = eingang;
-  S.offen = offen;
+  // To-Dos liegen im Scan-Ordner selbst und sind im Status gemerkt; „_Offen“ wird nur noch gelesen (ältere Ablage)
+  const todos = { ...(st?.daten?.todos || {}) };
+  S.eingang = eingang.filter((d) => !todos[d.id]);
+  S.offen = [...eingang.filter((d) => todos[d.id]), ...offen.filter((d) => !eingang.some((e) => e.id === d.id))];
   S.vorschlaege = vor?.daten || { version: 1, stand: null, ordner: [], vorschlaege: [] };
   S.status = { ...statusLeer(), ...(st?.daten || {}) };
   S.statusEtag = st?.etag || null;
