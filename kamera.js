@@ -1,11 +1,11 @@
 /* Büro – Kamera-Scan (Prototyp, C98)
    Foto aufnehmen → Blattkanten automatisch finden (von Hand verschiebbar) → gerade ziehen → Kontrast „Dokument“
    → Texterkennung auf dem Gerät (Tesseract, Deutsch, nichts geht an fremde Server) → PDF mit unsichtbarer Textebene
-   → Upload in den Scan-Ordner. Danach greifen dieselben Regeln wie beim ScanSnap.
+   → Originalfoto unverändert als letzte Seite → Upload in den Scan-Ordner. Danach greifen dieselben Regeln wie beim ScanSnap.
    Alles läuft im Browser; Bilder werden nirgends zwischengespeichert. */
 (function () {
-  const MAX_ARBEIT = 2400;    // längste Seite, mit der gerechnet wird
-  const AUS_BREITE = 1650;    // Breite der fertigen Seite (≈ 200 dpi bei A4)
+  const MAX_ARBEIT = 4096;    // längste Seite, mit der gerechnet wird (volle Handy-Auflösung)
+  const AUS_BREITE = 2480;    // Breite der fertigen Seite (300 dpi bei A4, wie ein Scanner)
   const SUCH = 480;           // Bildgröße für die Kantensuche
 
   /* ---------- Bild laden ---------- */
@@ -93,24 +93,106 @@
     return c;
   }
 
-  /* ---------- Kontrast: Schatten und Papiergrau entfernen („Dokument“) oder sanft („Farbe“) ---------- */
+  /* ---------- Aufbereitung wie ein Scanner ----------
+     1. Papierhelligkeit je Bildbereich schätzen (Text herausgefiltert) und herausrechnen → Schatten, Falten, Lichtverlauf weg
+     2. leicht schärfen  3. Tonkurve: Papier reinweiß, Schrift satt schwarz, Kantenglättung bleibt
+     4. Staubpunkte entfernen  5. Schräglage gerade drehen  6. schmaler weißer Rand gegen Kantenreste */
+  const lum = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  function hintergrund(L, W, H) {
+    const F = 8, w = Math.ceil(W / F), h = Math.ceil(H / F);
+    let k = new Float32Array(w * h);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = ((y / F) | 0) * w + ((x / F) | 0); if (L[y * W + x] > k[i]) k[i] = L[y * W + x]; }
+    // Maximum über 7×7 Kacheln (≈ 56 px): Schrift verschwindet, Papier bleibt
+    const max = (q, r) => { const o = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let dy = -r; dy <= r; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx >= 0 && xx < w && q[yy * w + xx] > m) m = q[yy * w + xx]; } } o[y * w + x] = m; } return o; };
+    const glatt = (q) => { const o = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < h && xx >= 0 && xx < w) { s += q[yy * w + xx]; n++; } } o[y * w + x] = s / n; } return o; };
+    k = glatt(glatt(max(k, 3)));
+    return (x, y) => { const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.5)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.5)), x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0, x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      return Math.max(30, (k[y0 * w + x0] * (1 - ax) + k[y0 * w + x1] * ax) * (1 - ay) + (k[y1 * w + x0] * (1 - ax) + k[y1 * w + x1] * ax) * ay); };
+  }
   function verbessern(canvas, modus) {
     const W = canvas.width, H = canvas.height, g = canvas.getContext("2d", { willReadFrequently: true });
-    const bild = g.getImageData(0, 0, W, H), d = bild.data;
-    // Hintergrund (Papierhelligkeit) grob schätzen: Maximum je 24er-Kachel, dann weichgezeichnet
-    const K = 24, kw = Math.ceil(W / K), kh = Math.ceil(H / K), hg = new Float32Array(kw * kh);
-    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const i = (y * W + x) * 4, l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], k = ((y / K) | 0) * kw + ((x / K) | 0); if (l > hg[k]) hg[k] = l; }
-    for (let r = 0; r < 2; r++) { const t = hg.slice(); for (let y = 0; y < kh; y++) for (let x = 0; x < kw; x++) { let s = 0, m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < kh && xx >= 0 && xx < kw) { s += t[yy * kw + xx]; m++; } } hg[y * kw + x] = s / m; } }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const fx = Math.min(kw - 1.001, Math.max(0, x / K - 0.5)), fy = Math.min(kh - 1.001, Math.max(0, y / K - 0.5));
-      const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0, x1 = Math.min(kw - 1, x0 + 1), y1 = Math.min(kh - 1, y0 + 1);
-      const b = Math.max(40, (hg[y0 * kw + x0] * (1 - ax) + hg[y0 * kw + x1] * ax) * (1 - ay) + (hg[y1 * kw + x0] * (1 - ax) + hg[y1 * kw + x1] * ax) * ay);
-      const i = (y * W + x) * 4, gain = 245 / b;
-      if (modus === "farbe") { for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, d[i + k] * gain); }
-      else { let l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) * gain / 255; l = l > 0.92 ? 1 : Math.pow(Math.max(0, l), 1.6); d[i] = d[i + 1] = d[i + 2] = Math.round(l * 255); }
+    const bild = g.getImageData(0, 0, W, H), d = bild.data, n = W * H;
+    const L = new Float32Array(n); for (let p = 0; p < n; p++) L[p] = lum(d, p * 4);
+    const bg = hintergrund(L, W, H);
+    const N = new Float32Array(n);   // 0 = schwarz, 1 = Papier
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) N[y * W + x] = Math.min(1.2, L[y * W + x] / bg(x, y));
+    if (modus === "farbe") {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4, f = 255 / bg(x, y) * 1.02;
+        for (let c = 0; c < 3; c++) { let v = d[i + c] * f / 255; v = v > 0.93 ? 1 : Math.pow(Math.max(0, v / 0.93), 1.25); d[i + c] = Math.round(v * 255); } }
+    } else {
+      const S = new Float32Array(n);   // Schärfen (Unscharf-Maske 3×3)
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x;
+        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { S[p] = N[p]; continue; }
+        const m = (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + N[p]) / 9;
+        S[p] = N[p] + 0.6 * (N[p] - m); }
+      const WEISS = 0.86, SCHWARZ = 0.32;
+      for (let p = 0; p < n; p++) { let v = (S[p] - SCHWARZ) / (WEISS - SCHWARZ); v = v >= 1 ? 1 : v <= 0 ? 0 : Math.pow(v, 1.35); L[p] = v * 255; }
+      // Staubpunkte: einzelne dunkle Pixel ohne dunkle Nachbarn → weiß
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (L[p] > 160) continue;
+        let nb = 0; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (L[q] < 200) nb++;
+        if (nb <= 1) L[p] = 255; }
+      for (let p = 0; p < n; p++) { const i = p * 4; d[i] = d[i + 1] = d[i + 2] = L[p]; }
     }
+    // schmaler weißer Rand (1 %) gegen Reste der Tischkante
+    const r = Math.round(W * 0.01);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < r || y < r || x >= W - r || y >= H - r) { const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; }
     g.putImageData(bild, 0, 0);
-    return canvas;
+    return begradigen(canvas);
+  }
+  // Schräglage aus den Textzeilen bestimmen (Projektionsprofil, ±4°) und gerade drehen
+  function schraeglage(canvas) {
+    const f = Math.min(1, 900 / canvas.width), w = Math.round(canvas.width * f), h = Math.round(canvas.height * f);
+    const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(canvas, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, px = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4] < 140) px.push(x - w / 2, y - h / 2);
+    if (px.length < 200) return 0;
+    let best = 0, bestWert = -1;
+    for (let a = -4; a <= 4.001; a += 0.1) {
+      const s = Math.sin(a * Math.PI / 180), co = Math.cos(a * Math.PI / 180), bins = new Float32Array(h * 2);
+      for (let i = 0; i < px.length; i += 2) { const b = Math.round(px[i + 1] * co - px[i] * s + h); if (b >= 0 && b < bins.length) bins[b]++; }
+      let wert = 0; for (let i = 1; i < bins.length; i++) wert += (bins[i] - bins[i - 1]) ** 2;
+      if (wert > bestWert) { bestWert = wert; best = a; }
+    }
+    return Math.round(best * 10) / 10;
+  }
+  function begradigen(canvas) {
+    const a = schraeglage(canvas);
+    if (Math.abs(a) < 0.15) return canvas;
+    const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2); g.rotate(-a * Math.PI / 180); g.imageSmoothingQuality = "high"; g.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    c.schraeg = a;
+    return c;
+  }
+
+  /* ---------- Originalfoto unverändert als letzte Seite ----------
+     JPEG: die Originalbytes werden 1:1 eingebettet (nichts neu komprimiert); Drehung aus den EXIF-Daten → /Rotate.
+     Andere Formate (HEIC/PNG): volle Auflösung, JPEG Qualität 95. */
+  function jpegInfo(b) {
+    if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
+    let i = 2, w = 0, h = 0, komp = 3, dreh = 0;
+    while (i < b.length - 9) {
+      if (b[i] !== 0xFF) { i++; continue; }
+      const m = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+      if (m === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {   // „Exif“
+        const t = i + 10, le = b[t] === 0x49, u16 = (o) => le ? b[o] | (b[o + 1] << 8) : (b[o] << 8) | b[o + 1], u32 = (o) => le ? (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0 : ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+        const ifd = t + u32(t + 4), anz = u16(ifd);
+        for (let e = 0; e < anz; e++) { const o = ifd + 2 + e * 12; if (u16(o) === 0x0112) { const or = u16(o + 8); dreh = { 3: 180, 6: 90, 8: 270 }[or] || 0; } }
+      }
+      if (m >= 0xC0 && m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(m)) { h = (b[i + 5] << 8) | b[i + 6]; w = (b[i + 7] << 8) | b[i + 8]; komp = b[i + 9]; break; }
+      if (m === 0xD9 || m === 0xDA) break;
+      i += 2 + len;
+    }
+    return w && h ? { w, h, komp, dreh } : null;
+  }
+  async function originalSeite(datei) {
+    const bytes = new Uint8Array(await datei.arrayBuffer()), info = jpegInfo(bytes);
+    if (info && (info.komp === 3 || info.komp === 1)) return { jpeg: bytes, w: info.w, h: info.h, grau: info.komp === 1, drehen: info.dreh, woerter: [], original: true };
+    const bmp = await createImageBitmap(datei, { imageOrientation: "from-image" });
+    const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height; c.getContext("2d").drawImage(bmp, 0, 0); bmp.close?.();
+    return { jpeg: await jpegVon(c, 0.95), w: c.width, h: c.height, drehen: 0, woerter: [], original: true };
   }
 
   /* ---------- Texterkennung auf dem Gerät ---------- */
@@ -133,7 +215,7 @@
   /* ---------- PDF bauen: Bild je Seite + unsichtbare Textebene (durchsuchbar, für Regeln und Claude lesbar) ---------- */
   const latin1 = (s) => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a[i] = c < 256 ? c : 63; } return a; };
   const pdfStr = (s) => "(" + s.replace(/[\\()]/g, (z) => "\\" + z).replace(/[\r\n]/g, " ").replace(/[€]/g, "\x80").replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, "-") + ")";
-  async function pdfBauen(seiten) {   // seiten: [{ jpeg: Uint8Array, w, h, woerter }]
+  async function pdfBauen(seiten) {   // seiten: [{ jpeg: Uint8Array, w, h, woerter, drehen?, grau? }]
     const teile = [], offs = [];
     let laenge = 0;
     const raus = (x) => { const b = typeof x === "string" ? latin1(x) : x; teile.push(b); laenge += b.length; };
@@ -152,8 +234,8 @@
       }
       inhalt += "ET";
       const strom = latin1(inhalt);
-      obj(nr, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${nr + 1} 0 R >> /Font << /F0 3 0 R >> >> /Contents ${nr + 2} 0 R >>`);
-      obj(nr + 1, `<< /Type /XObject /Subtype /Image /Width ${s.w} /Height ${s.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${s.jpeg.length} >>`, s.jpeg);
+      obj(nr, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}]${s.drehen ? ` /Rotate ${s.drehen}` : ""} /Resources << /XObject << /Im0 ${nr + 1} 0 R >> /Font << /F0 3 0 R >> >> /Contents ${nr + 2} 0 R >>`);
+      obj(nr + 1, `<< /Type /XObject /Subtype /Image /Width ${s.w} /Height ${s.h} /ColorSpace /${s.grau ? "DeviceGray" : "DeviceRGB"} /BitsPerComponent 8 /Filter /DCTDecode /Length ${s.jpeg.length} >>`, s.jpeg);
       obj(nr + 2, `<< /Length ${strom.length} >>`, strom);
     });
     const anzahl = 4 + n * 3, xref = laenge;
@@ -186,5 +268,5 @@
     zeichnen();
   }
 
-  window.KAMERA = { bildLaden, eckenFinden, homographie, entzerren, verbessern, ocr, pdfBauen, jpegVon, eckenEditor };
+  window.KAMERA = { bildLaden, eckenFinden, homographie, entzerren, verbessern, schraeglage, ocr, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
 })();

@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "3.0";
+const VERSION = "3.1";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -892,7 +892,7 @@ async function kameraScan(seiten = [], datei = null) {
   try {
     const canvas = await K.bildLaden(datei);
     const { ecken, sicher } = K.eckenFinden(canvas);
-    seiten.push({ canvas, ecken, sicher });
+    seiten.push({ canvas, ecken, sicher, datei });
     kameraBlatt(seiten);
   } catch (e) { fehler(e); if (seiten.length) kameraBlatt(seiten); }
 }
@@ -907,9 +907,10 @@ function kameraBlatt(seiten) {
       <button type="button" data-m="dokument" aria-pressed="${modus === "dokument"}">Dokument (S/W)</button>
       <button type="button" data-m="farbe" aria-pressed="${modus === "farbe"}">Farbe</button></div>
     <label class="ks-check"><input type="checkbox" id="ks-text" ${ocrAn ? "checked" : ""}> Text erkennen (auf dem Handy, für Regeln und Suche)</label>
+    <p class="hinweis" style="margin:8px 2px 0">Vorne die aufbereitete Seite wie vom Scanner (300 dpi, Schatten und Falten entfernt, gerade gerückt), hinten das Originalfoto unverändert.</p>
     <div class="knopf-reihe"><button type="button" class="knopf" id="ks-neu">Neu aufnehmen</button><button type="button" class="knopf" id="ks-weiter">+ Seite</button></div>
     <p class="hinweis" id="ks-stand"></p>`,
-    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="ks-ok">PDF hochladen (${seiten.length} S.)</button>`, "ks-form"));
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="ks-ok">PDF hochladen (${seiten.length} + ${seiten.length} Original)</button>`, "ks-form"));
   K.eckenEditor($("#ks-editor", dlg), s.canvas, s.ecken);
   $$("#ks-modus button", dlg).forEach((b) => b.addEventListener("click", () => { LS.set("kameraModus", b.dataset.m); $$("#ks-modus button", dlg).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
   $("#ks-text", dlg).addEventListener("change", (e) => LS.set("kameraText", e.target.checked ? "an" : "aus"));
@@ -932,6 +933,8 @@ function kameraBlatt(seiten) {
         }
         fertig.push({ jpeg: await K.jpegVon(c), w: c.width, h: c.height, woerter });
       }
+      // Originalfotos unverändert hinten anhängen (Beweis- und Kontrollseite)
+      for (const [i, p] of seiten.entries()) { stand.textContent = `Originalfoto ${i + 1} anhängen …`; try { fertig.push(await K.originalSeite(p.datei)); } catch (err) { console.warn("Original", err); } }
       stand.textContent = "PDF wird erstellt …";
       const blob = await K.pdfBauen(fertig), jetzt = new Date();
       const name = `${jetzt.toISOString().slice(0, 10)} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
