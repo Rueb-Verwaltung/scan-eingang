@@ -314,6 +314,9 @@ const OUTLOOK = {
     }
     return namen;
   },
+  // Einzelteile für die Ablage (C121): E-Mail als .eml bzw. ein Anhang als Datei
+  async emlDatei(mail, name) { const blob = await this.roh(`${MAIL}/messages/${encodeURIComponent(mail.id)}/$value`); return new File([blob], name, { type: "message/rfc822" }); },
+  async anhangDatei(mail, anh, name) { const blob = await this.roh(`${MAIL}/messages/${encodeURIComponent(mail.id)}/attachments/${encodeURIComponent(anh.id)}/$value`); return new File([blob], name, { type: anh.contentType || blob.type }); },
   async mails() {
     const id = await this.ordner(CFG.outlookOrdner);
     const j = await graph(`${MAIL}/mailFolders/${encodeURIComponent(id)}/messages?$select=id,subject,from,receivedDateTime,hasAttachments&$top=50&$orderby=receivedDateTime desc`);

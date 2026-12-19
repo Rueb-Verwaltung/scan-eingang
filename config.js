@@ -7,7 +7,9 @@ window.SCAN_CONFIG = {
   // Ordner im OneDrive (relativ zu „Dokumente“)
   eingang: "Scans",                                      // hier legt der ScanSnap ab
   offen: "Scans/_Offen",                                 // nur noch gelesen (alt); To-Dos bleiben im Scan-Ordner
-  kalenderEingang: "Kalender App/Eingang",               // Post → Aufgabe: Vorschlag für den Kalender (Übernahme dort per Knopf)
+  kalenderEingang: "Kalender App/Eingang",               // Aufgaben aus Büro und Post: Vorschlag „sofort“, der Kalender übernimmt ihn
+  kalenderAnhaenge: "Kalender App/Anhänge",              // E-Mails (.eml), die an einer Aufgabe hängen und sonst nirgends abgelegt sind
+  kalenderDatei: "Kalender App/kalender-daten.json",     // nur gelesen: Bereiche und Farben
   daten: "Scans/_Scan-Eingang",
   steuer: "Steuer App",                                  // Steuerakte je Jahr: <Jahr>/steuerakte.json (Claude), antworten.json (App)                          // Vorschläge von Claude und Status der App
   outlookOrdner: "Scan-Eingang",
