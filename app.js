@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.7";
+const VERSION = "2.8";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -940,9 +940,18 @@ async function start() {
     geteilteHochladen().catch(fehler);
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
+    else if (e instanceof TypeError || navigator.onLine === false) ohneNetz();
     else zeigeLogin("Fehler: " + (e.message || e));
   }
 }
+// Ohne Netz: angemeldet bleiben, nicht zur Anmeldung schicken; sobald Netz da ist, neu starten
+function ohneNetz() {
+  $("#stand").textContent = "Offline";
+  $("#inhalt").innerHTML = `<div class="login"><h2>Kein Netz</h2>
+    <p>Das Büro arbeitet direkt mit OneDrive und dem Postfach (ablegen, verschieben, Post). Das geht nur mit Netz. Sie bleiben angemeldet. Sobald wieder Netz da ist, lädt das Büro von selbst.</p>
+    <p>Notizen und Aufgaben können Sie ohne Netz im Kalender oder in Familie eintragen. Sie werden später nachgetragen.</p></div>`;
+}
+addEventListener("online", () => { if (!S.status) start(); });
 
 addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
 // Beim Zurückkehren in die App frisch laden (nicht, solange ein Blatt offen ist)

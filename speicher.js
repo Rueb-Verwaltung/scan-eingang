@@ -73,7 +73,7 @@ const AUTH = {
     if (t.access && Date.now() < t.ablauf) return t.access;
     if (!t.refresh) return null;
     try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
-    catch { LS.del("token"); return null; }
+    catch (e) { if (e instanceof TypeError || navigator.onLine === false) throw e; LS.del("token"); return null; }  // ohne Netz angemeldet bleiben
   },
   // Merker verhindert, dass die geteilte Anmeldung (anmeldung-teilen.js) gleich wieder ein Token übernimmt
   abmelden() { LS.del("token"); LS.del("konto"); LS.set("abgemeldet", Date.now()); location.hash = "#eingang"; location.reload(); },
