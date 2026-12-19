@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.6";
+const VERSION = "2.7";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -189,8 +189,53 @@ function blattOeffnen(html, { dlg = $("#dlg"), klein = false } = {}) {
   dlg.className = "blatt" + (klein ? " klein" : "");
   dlg.innerHTML = html;
   $$("[data-zu]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+  ordnerWahlAnbinden(dlg);
   if (!dlg.open) dlg.showModal();
   return dlg;
+}
+
+/* ---------- Durchklick-Menü für Ordner: OneDrive-Struktur Ebene für Ebene, Tippen wählt ---------- */
+const ORDNER_CACHE = new Map();
+async function unterordnerVon(pfad) {
+  if (!ORDNER_CACHE.has(pfad)) ORDNER_CACHE.set(pfad, OD.unterordner(pfad).catch((e) => { ORDNER_CACHE.delete(pfad); throw e; }));
+  return ORDNER_CACHE.get(pfad);
+}
+function ordnerWahlAnbinden(dlg) {
+  $$('input[list="ordnerliste"]', dlg).forEach((inp) => {
+    const feld = inp.closest(".feld");
+    if (!feld || feld.nextElementSibling?.classList.contains("ordner-wahl")) return;
+    const box = document.createElement("div");
+    box.className = "ordner-wahl";
+    box.innerHTML = `<button type="button" class="knopf-klein ow-auf">Ordner durchklicken ›</button><div class="ow-panel" hidden></div>`;
+    feld.after(box);
+    const panel = $(".ow-panel", box), auf = $(".ow-auf", box);
+    let pfad = "";
+    const zeigen = async (p) => {
+      pfad = p;
+      const teile = p.split("/").filter(Boolean);
+      const krume = [`<button type="button" data-ow-pfad="">Dokumente</button>`].concat(teile.map((t, i) => `<button type="button" data-ow-pfad="${esc(teile.slice(0, i + 1).join("/"))}">${esc(t)}</button>`)).join("<span>›</span>");
+      panel.innerHTML = `<div class="ow-krume">${krume}</div><ul class="ow-liste"><li class="leise">Lädt …</li></ul>
+        <div class="ow-fuss"><button type="button" class="knopf-klein" data-ow-zu>Schließen</button><button type="button" class="knopf-klein primaer" data-ow-ok ${p ? "" : "disabled"}>${p ? `„${esc(teile[teile.length - 1])}“ wählen` : "Ordner wählen"}</button></div>`;
+      $$("[data-ow-pfad]", panel).forEach((b) => b.addEventListener("click", () => zeigen(b.dataset.owPfad)));
+      $("[data-ow-zu]", panel).addEventListener("click", () => { panel.hidden = true; });
+      $("[data-ow-ok]", panel).addEventListener("click", () => {
+        inp.value = pfad; inp.dispatchEvent(new Event("input", { bubbles: true })); panel.hidden = true;
+      });
+      let liste;
+      try { liste = await unterordnerVon(p); } catch (e) { liste = null; }
+      if (pfad !== p) return;   // inzwischen weitergeklickt
+      if (liste === null && p) return zeigen(teile.slice(0, -1).join("/"));   // Ordner gibt es nicht: eine Ebene höher
+      $(".ow-liste", panel).innerHTML = !liste || !liste.length
+        ? `<li class="leise">Keine Unterordner – diesen Ordner wählen oder zurück.</li>`
+        : liste.map((n) => `<li><button type="button" data-ow-in="${esc(n)}"><span>${esc(n)}</span><span class="ow-pfeil">›</span></button></li>`).join("");
+      $$("[data-ow-in]", panel).forEach((b) => b.addEventListener("click", () => zeigen((p ? p + "/" : "") + b.dataset.owIn)));
+    };
+    auf.addEventListener("click", () => {
+      if (!panel.hidden) { panel.hidden = true; return; }
+      panel.hidden = false;
+      zeigen(pfadSauber(inp.value || ""));
+    });
+  });
 }
 const blattOffen = () => $("#dlg").open || $("#dlg2").open;
 for (const id of ["dlg", "dlg2"]) { const d = document.getElementById(id); d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); }

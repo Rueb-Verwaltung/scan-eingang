@@ -117,6 +117,18 @@ const OD = {
     }
     return alle.sort((a, b) => String(b.createdDateTime).localeCompare(String(a.createdDateTime)));
   },
+  // Unterordner eines Ordners (für das Durchklick-Menü); "" = oberste Ebene von „Dokumente“
+  async unterordner(pfad) {
+    const p = op(pfad || "").split("/").filter(Boolean).join("/");
+    let url = (p ? `${pfadUrl(p)}:/children` : `${GRAPH}/root/children`) + "?$select=id,name,folder&$top=200", alle = [];
+    while (url) {
+      const j = await graph(url);
+      if (!j) return null;
+      alle = alle.concat(j.value.filter((i) => i.folder));
+      url = j["@odata.nextLink"] || null;
+    }
+    return alle.map((i) => i.name).filter((n) => !/^0 Sicherung/i.test(n)).sort((a, b) => a.localeCompare(b, "de"));
+  },
   async element(pfad) { return graph(`${pfadUrl(pfad)}?$select=id,name,folder,file,eTag`); },
   // Ordner anlegen, falls er fehlt (auch mehrere Ebenen); gibt die ID zurück
   async ordnerSicher(pfad) {

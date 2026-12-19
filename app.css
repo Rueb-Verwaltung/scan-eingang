@@ -531,3 +531,17 @@ details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
 
 .st-quellen summary { cursor: pointer; font-weight: 600; }
 .st-quellen h3 { margin: 14px 0 4px; font-size: 14px; opacity: .75; }
+
+/* Durchklick-Menü für Ordner */
+.ordner-wahl { padding: 0 14px 10px; }
+.ordner-wahl .ow-auf { min-height: 40px; }
+.ow-panel { margin-top: 8px; border: 1px solid var(--linie, rgba(127,127,127,.3)); border-radius: 12px; overflow: hidden; }
+.ow-krume { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 12px; font-size: 14px; color: var(--text-2); border-bottom: 1px solid var(--linie, rgba(127,127,127,.3)); }
+.ow-krume button { background: none; border: 0; color: var(--akzent); font: inherit; padding: 4px 2px; cursor: pointer; }
+.ow-krume button:last-of-type { color: var(--text); font-weight: 600; }
+.ow-liste { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.ow-liste li.leise { padding: 12px; color: var(--text-2); font-size: 14px; }
+.ow-liste button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 12px; background: none; border: 0; border-bottom: 1px solid var(--linie, rgba(127,127,127,.15)); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ow-liste button span:first-child { flex: 1; }
+.ow-pfeil { color: var(--text-2); }
+.ow-fuss { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; }
