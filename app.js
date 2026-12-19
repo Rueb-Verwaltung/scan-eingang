@@ -532,18 +532,54 @@ async function ausOutlookHolen(knopf) {
 
 /* ---------- Post: Posteingang lesen, antworten, weitergeben ---------- */
 let postLaedt = false;
-async function postLaden() {
+// Abgleich mit Outlook (C116): beim Öffnen, beim Zurückkehren in die App, bei Netz und jede Minute,
+// solange „Post“ sichtbar ist. Still = im Hintergrund, Liste nur neu zeichnen, wenn sich etwas geändert hat
+// (Suche, Filter und Scrollstand bleiben). Kein Abruf, wenn die App nicht sichtbar ist.
+const POST_TAKT = 60 * 1000;
+const postSpur = (l) => (l || []).map((m) => [m.id, m.isRead ? 1 : 0, (m.categories || []).join(","), m.flag?.flagStatus || "", m.antwort ? 1 : 0, m.subject || ""].join("|")).join("\n");
+async function postLaden(still = false) {
+  if (postLaedt) return;
   postLaedt = true;
+  const ordner = postOrdner();
+  let neu = null, fehlgeschlagen = false;
   try {
-    if (postOrdner() === "gesendet") {
-      S.post = await OUTLOOK.gesendet(30);
+    if (ordner === "gesendet") {
+      neu = await OUTLOOK.gesendet();
       // Bei markierten Mails nachsehen, ob schon eine Antwort kam
-      await Promise.all(S.post.filter((m) => m.flag?.flagStatus === "flagged").map(async (m) => { try { m.antwort = await OUTLOOK.antwortDa(m); } catch {} }));
-    } else S.post = await OUTLOOK.posteingang(40);
+      await Promise.all(neu.filter((m) => m.flag?.flagStatus === "flagged").map(async (m) => { try { m.antwort = await OUTLOOK.antwortDa(m); } catch {} }));
+    } else neu = await OUTLOOK.posteingang();
   }
-  catch (e) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr › „Neu anmelden“ tippen.")); else fehler(e); }
-  finally { postLaedt = false; if (aktuellerBereich() === "post") render(); auftragAusfuehren(); }
+  catch (e) {
+    fehlgeschlagen = true;
+    if (!still) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr › „Neu anmelden“ tippen.")); else fehler(e); }
+  }
+  finally {
+    postLaedt = false;
+    if (!fehlgeschlagen && ordner === postOrdner()) {
+      const geaendert = !S.post || postSpur(S.post) !== postSpur(neu);
+      S.post = neu; S.postStand = Date.now();
+      if (aktuellerBereich() === "post") { if (!still || geaendert) postNeuZeichnen(); else postStandZeigen(); }
+    } else if (!still && aktuellerBereich() === "post") render();
+    auftragAusfuehren();
+  }
 }
+// Neu zeichnen, ohne dass Suche, Filter oder Scrollstand verloren gehen
+function postNeuZeichnen() {
+  const q = $("#post-suche")?.value || "", f = $("[data-post-filter][aria-pressed=true]")?.dataset.postFilter, y = scrollY;
+  render();
+  const feld = $("#post-suche");
+  if (f) $(`[data-post-filter="${f}"]`)?.click();
+  if (feld && q) { feld.value = q; feld.dispatchEvent(new Event("input")); }
+  scrollTo(0, y);
+}
+function postStandZeigen() {
+  const el = $("#post-stand"); if (el && S.postStand) el.textContent = "Abgeglichen mit Outlook um " + new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+}
+function postAbgleich() {
+  if (document.hidden || !S.status || aktuellerBereich() !== "post" || blattOffen() || navigator.onLine === false) return;
+  postLaden(!!S.post);
+}
+setInterval(postAbgleich, POST_TAKT);
 // Sprachbefehl (C60): „Post von Stadtwerke erledigt“ → passende E-Mail archivieren, nur nach Rückfrage.
 // Mehrere Treffer: Liste gefiltert zeigen, der Mensch wählt.
 function auftragAusfuehren() {
@@ -611,6 +647,7 @@ function viewGesendet() {
     `<div class="karte"><div class="karte-kopf"><h2>Gesendet</h2><span class="neben">${S.post.length}</span></div>
     ${S.post.length ? postListe(S.post, "sentDateTime", zeile) : `<p class="leer">Keine gesendeten E-Mails.</p>`}
     <p class="hinweis">Auch in Outlook gesendete E-Mails erscheinen hier. Nachhaken setzt die Outlook-Kennzeichnung und legt eine Aufgabe im Kalender an – statt BCC an sich selbst.</p>
+    <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>${S.post.gekuerzt ? `<p class="hinweis">Es werden die neuesten ${S.post.length} E-Mails gezeigt, ältere nur in Outlook.</p>` : ""}
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
 }
 // Nachhaken: Kennzeichnung in Outlook + Aufgabe im Kalender (sofort übernommen)
@@ -659,6 +696,7 @@ function viewPost() {
   return postSegment() + postWerkzeug(neu, 1) + `<div class="karte post-karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen · ${S.post.length}` : `${S.post.length}`}</span></div>
     ${postListe(S.post, "receivedDateTime", zeile)}
     <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
+    <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>${S.post.gekuerzt ? `<p class="hinweis">Es werden die neuesten ${S.post.length} E-Mails gezeigt, ältere nur in Outlook.</p>` : ""}
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
 }
 async function mailOeffnen(id) {
@@ -1032,7 +1070,9 @@ addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
 // Beim Zurückkehren in die App frisch laden (nicht, solange ein Blatt offen ist)
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && S.status && !blattOffen() && Date.now() - S.geladenUm > 60 * 1000) neuLaden();
+  if (!document.hidden) postAbgleich();
 });
+addEventListener("online", postAbgleich);
 if (!location.hash) history.replaceState(null, "", "#eingang");
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 start();

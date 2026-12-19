@@ -230,6 +230,17 @@ const OD = {
    E-Mails, die dort liegen, holt die App ab: Anhänge als einzelne Dateien nach „Scans“,
    E-Mails ohne Anhang als .eml. Danach wandert die E-Mail in den Unterordner „Übernommen“. */
 const MAIL = "https://graph.microsoft.com/v1.0/me";
+const MAX_POST = 2000;
+// Alle Seiten einer Mail-Liste holen (bis Obergrenze); Ergebnis trägt .gekuerzt, wenn mehr da wäre
+async function seitenweise(url, max) {
+  const alle = []; let naechste = url;
+  while (naechste && alle.length < max) {
+    const j = await graph(naechste);
+    alle.push(...(j?.value || []));
+    naechste = j?.["@odata.nextLink"] || null;
+  }
+  const l = alle.slice(0, max); l.gekuerzt = !!naechste || alle.length > max; return l;
+}
 const OUTLOOK = {
   async ordner(name, elternId = null) {
     const basis = elternId ? `${MAIL}/mailFolders/${encodeURIComponent(elternId)}/childFolders` : `${MAIL}/mailFolders`;
@@ -238,14 +249,13 @@ const OUTLOOK = {
     return (await graph(basis, { method: "POST", body: { displayName: name } })).id;
   },
   // Posteingang direkt: die letzten E-Mails zur Auswahl, ohne sie vorher verschieben zu müssen
-  async posteingang(anzahl = 40) {
-    const j = await graph(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories,isRead,bodyPreview&$top=${anzahl}&$orderby=receivedDateTime desc`);
-    return j?.value || [];
+  // Ganzer Posteingang (seitenweise, Obergrenze MAX_POST), damit App und Outlook übereinstimmen
+  async posteingang(anzahl = MAX_POST) {
+    return seitenweise(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories,isRead,flag,bodyPreview&$top=100&$orderby=receivedDateTime desc`, anzahl);
   },
   // Gesendete E-Mails (auch aus Outlook selbst) mit Nachhak-Markierung (Outlook-Kennzeichnung)
-  async gesendet(anzahl = 30) {
-    const j = await graph(`${MAIL}/mailFolders/sentitems/messages?$select=id,subject,toRecipients,sentDateTime,conversationId,flag,bodyPreview,webLink&$top=${anzahl}&$orderby=sentDateTime desc`);
-    return j?.value || [];
+  async gesendet(anzahl = MAX_POST) {
+    return seitenweise(`${MAIL}/mailFolders/sentitems/messages?$select=id,subject,toRecipients,sentDateTime,conversationId,flag,bodyPreview,webLink&$top=100&$orderby=sentDateTime desc`, anzahl);
   },
   // Kam nach dem Senden schon eine Antwort im selben Verlauf?
   async antwortDa(m) {
