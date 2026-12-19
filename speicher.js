@@ -251,7 +251,7 @@ const OUTLOOK = {
   // Posteingang direkt: die letzten E-Mails zur Auswahl, ohne sie vorher verschieben zu müssen
   // Ganzer Posteingang (seitenweise, Obergrenze MAX_POST), damit App und Outlook übereinstimmen
   async posteingang(anzahl = MAX_POST) {
-    return seitenweise(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories,isRead,flag,bodyPreview&$top=100&$orderby=receivedDateTime desc`, anzahl);
+    return seitenweise(`${MAIL}/mailFolders/inbox/messages?$select=id,subject,from,receivedDateTime,hasAttachments,categories,isRead,flag,bodyPreview&$expand=attachments($select=name,contentType,isInline)&$top=100&$orderby=receivedDateTime desc`, anzahl);
   },
   // Gesendete E-Mails (auch aus Outlook selbst) mit Nachhak-Markierung (Outlook-Kennzeichnung)
   async gesendet(anzahl = MAX_POST) {

@@ -471,7 +471,17 @@ a.zeile { color: inherit; text-decoration: none; }
 .post-absender-text b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .post-absender-text span { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .post-absender .post-zeit { align-self: flex-start; margin-top: 3px; }
-.post-kacheln { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.post-kacheln { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+.post-kachel small { font-size: 11.5px; font-weight: 400; color: var(--text-2); }
+/* C117: Dateiformat des Anhangs vorne links in der Liste */
+.post-format { flex: none; width: 40px; height: 40px; border-radius: 9px; display: grid; place-items: center; padding: 0 2px; box-sizing: border-box;
+  font-size: 11.5px; font-weight: 700; letter-spacing: .02em; background: var(--marke); color: var(--grund); text-align: center; line-height: 1.05; }
+.post-format.lang { font-size: 10px; }
+.post-zeile.ungelesen .post-format { box-shadow: 0 0 0 2px var(--flaeche), 0 0 0 4px var(--marke); }
+.a-ordner-reihe { display: flex; align-items: flex-end; gap: 8px; }
+.a-ordner-reihe > :first-child { flex: 1; min-width: 0; }
+.a-mikro { flex: none; width: 48px; height: 48px; margin: 0 8px 4px 0; border-radius: 50%; border: 1px solid var(--linie); background: var(--flaeche-2); color: var(--text); display: grid; place-items: center; }
+.a-mikro svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .post-kachel {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 72px; padding: 8px 4px;
   border-radius: 12px; border: 1px solid var(--linie); background: var(--flaeche-2); color: var(--text);

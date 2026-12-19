@@ -688,7 +688,8 @@ function viewPost() {
   if (!S.post.length) return postSegment() + `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
   const neu = S.post.filter((m) => !m.isRead).length;
   const zeile = (m) => { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
-    return `<li data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${avatar(f.name, f.address)}<span class="zeile-haupt">
+    const fmt = anhangFormat(m);
+    return `<li data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${fmt ? `<span class="post-format${fmt.length > 5 ? " lang" : ""}" title="Anhang">${esc(fmt)}</span>` : avatar(f.name, f.address)}<span class="zeile-haupt">
       <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
       <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
       <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
@@ -714,15 +715,14 @@ async function mailOeffnen(id) {
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
     `<div class="post-absender">${avatar(absender.name, absender.address, true)}<div class="post-absender-text"><b>${esc(absender.name || absender.address || "")}</b><span>${esc(absender.address || "")}</span></div><span class="post-zeit">${esc(mailDatum(m.receivedDateTime))}</span></div>
      <div class="post-kacheln">
-       <button type="button" class="post-kachel" id="p-ablage">${ic("ordner")}<span>In OneDrive ablegen</span></button>
-       <button type="button" class="post-kachel" id="p-archiv">${ic("archiv")}<span>Archivieren</span></button>
-       <button type="button" class="post-kachel" id="p-aufgabe">${ic("todos")}<span>Als Aufgabe</span></button>
-       <button type="button" class="post-kachel" id="p-scan">${ic("eingang")}<span>Zu den Scans</span></button>
+       <button type="button" class="post-kachel" id="p-ablage">${ic("ordner")}<span>Ablegen + archivieren</span><small>OneDrive, dann erledigt</small></button>
+       <button type="button" class="post-kachel" id="p-aufgabe">${ic("todos")}<span>Als Aufgabe</span><small>in den Kalender</small></button>
      </div>
      <div class="post-text">${esc((m.body?.content || "").trim())}</div>
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><ul class="liste post-anhaenge" id="p-anh"><li class="hinweis">Anhänge werden gelesen …</li></ul>` : ""}
      <div class="post-nebenaktionen">
        ${m.webLink ? `<a class="knopf-text" href="${esc(m.webLink)}" target="_blank" rel="noopener">${ic("oeffnen")}In Outlook öffnen</a>` : "<span></span>"}
+       <button type="button" class="knopf-text" id="p-archiv">${ic("archiv")}Nur archivieren</button>
        <button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button>
      </div>
      <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
@@ -732,9 +732,6 @@ async function mailOeffnen(id) {
     `<button type="button" class="knopf" data-zu>Schließen</button><button type="button" class="knopf" id="p-entwurf">Entwurf</button><button type="submit" class="knopf primaer">Senden</button>`, "pform"));
   if (m.hasAttachments) anhaengeZeigen(m.id, dlg);
   const fertig = (text) => { dlg.close(); status(text); render(); };
-  $("#p-scan", dlg).addEventListener("click", async () => {
-    try { status("Wird übernommen …"); const n = await OUTLOOK.uebernehmen(m, null); m.categories = [...(m.categories || []), CFG.outlookKategorie]; if (kurz) kurz.categories = m.categories; dlg.close(); status(`${n.length} Datei${n.length === 1 ? "" : "en"} im Scan-Eingang`); await neuLaden(); } catch (e) { fehler(e); }
-  });
   $("#p-aufgabe", dlg).addEventListener("click", async () => {
     try {
       const vs = { format: "rueb-vorschlag", version: 1, sammlung: "eintraege", von: "Post", titel: `Aus E-Mail von ${absender.name || absender.address || ""}`,
@@ -785,18 +782,41 @@ function mailOrdnerVorschlag(adresse, name, betreff) {
   if (treffer) return { pfad: treffer.o, grund: `weil „${treffer.o.split("/").pop()}“ passt` };
   return { pfad: "", grund: "" };
 }
+const MIKRO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+// Gesprochenen Ordner einem bekannten Ordner zuordnen: die meisten gemeinsamen Wörter (auch Wortanfänge) gewinnen
+function ordnerAusSprache(text) {
+  const norm = (x) => String(x).toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+  const woerter = norm(text).split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  if (!woerter.length) return "";
+  let best = "", wert = 0;
+  for (const o of ordnerListe()) {
+    const teile = norm(o).split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+    let w = 0;
+    for (const g of woerter) if (teile.some((t) => t === g)) w += 2; else if (teile.some((t) => t.length > 3 && (t.startsWith(g.slice(0, 5)) || g.startsWith(t.slice(0, 5))))) w += 1;
+    if (w > wert || (w === wert && w && o.length > best.length)) { wert = w; best = o; }
+  }
+  return wert ? best : "";
+}
+// Dateiformat des ersten Anhangs (für die Liste vorne links)
+function anhangFormat(m) {
+  const a = (m.attachments || []).filter((x) => !x.isInline);
+  if (!a.length) return m.hasAttachments ? "📎" : "";
+  const ext = (n) => { const e = /\.([a-z0-9]{1,5})$/i.exec(n || ""); return e ? e[1].toUpperCase() : ""; };
+  const typ = (x) => ext(x.name) || (/pdf/i.test(x.contentType) ? "PDF" : /image/i.test(x.contentType) ? "BILD" : "DATEI");
+  return typ(a[0]) + (a.length > 1 ? ` +${a.length - 1}` : "");
+}
 function mailAblegen(m, absender, nachArchiv, nachAblage) {
   const v = mailOrdnerVorschlag(absender.address, absender.name, m.subject);
   const dlg = $("#dlg2");
-  blattOeffnen(blattHtml("In OneDrive ablegen", `
+  blattOeffnen(blattHtml("Ablegen + archivieren", `
     ${ordnerDatalist()}
     <div class="feldgruppe">
-      ${feldText("a-ordner", "Ordner im OneDrive", v.pfad, 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
+      <div class="a-ordner-reihe">${feldText("a-ordner", "Ordner im OneDrive", v.pfad, 'list="ordnerliste" data-kein-diktat placeholder="Ordner wählen, eingeben oder sagen"')}${window.RB_SPRACHE?.kannHoeren ? `<button type="button" class="a-mikro" id="a-mikro" aria-label="Ordner sagen">${MIKRO_SVG}</button>` : ""}</div>
       <p class="hinweis" id="a-pruef" style="margin:4px 12px 8px">${v.pfad ? esc("Vorschlag " + v.grund + " – bitte prüfen") : "Kein Vorschlag – bitte Ordner wählen"}</p>
     </div>
     <label class="post-alle"><input type="checkbox" id="a-eml" checked> E-Mail als Datei (.eml)</label>
     ${m.hasAttachments ? `<label class="post-alle"><input type="checkbox" id="a-anh" checked> Anhänge einzeln</label>` : ""}
-    <label class="post-alle"><input type="checkbox" id="a-archiv" checked> Danach in Outlook archivieren</label>`,
+    <p class="hinweis" style="margin:8px 12px 0">Danach wird die E-Mail in Outlook archiviert – sie ist damit erledigt.</p>`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="a-ok" disabled>Ordner bestätigen</button>`, "aform"), { dlg });
   const feld = $("#a-ordner", dlg), ok = $("#a-ok", dlg), pruef = $("#a-pruef", dlg);
   let stand = null, lauf = 0;
@@ -809,15 +829,23 @@ function mailAblegen(m, absender, nachArchiv, nachAblage) {
     if (nr !== lauf) return;
     stand = { pfad, da: !!(e && e.folder) };
     pruef.textContent = (v.pfad && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (stand.da ? `Ordner vorhanden: ${pfad}` : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
-    ok.textContent = `In „${ordnerKurz(pfad)}“ ablegen`; ok.disabled = false;
+    ok.textContent = `In „${ordnerKurz(pfad)}“ ablegen + archivieren`; ok.disabled = false;
   };
   feld.addEventListener("input", () => { clearTimeout(pruefen.t); pruefen.t = setTimeout(pruefen, 400); });
   feld.addEventListener("change", pruefen);
+  // C117: Ordner per Sprache – passender bekannter Ordner wird vorgeschlagen, bestätigt wird wie immer per Knopf
+  $("#a-mikro", dlg)?.addEventListener("click", async () => {
+    const gesagt = await window.RB_SPRACHE.diktat({ titel: "Ordner sagen", hinweis: "z. B. „Gebäudeversicherung Villingen“ oder „Steuer 2026“", sofort: true });
+    if (!gesagt) return;
+    const treffer = ordnerAusSprache(gesagt);
+    feld.value = treffer || gesagt; pruefen();
+    if (!treffer) status(`Kein bekannter Ordner zu „${gesagt}“ – bitte prüfen`, true);
+  });
   pruefen();
   $("#aform").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (!stand || stand.pfad !== pfadSauber(feld.value)) { await pruefen(); return; }
-    const eml = $("#a-eml", dlg).checked, anh = !!$("#a-anh", dlg)?.checked, archiv = $("#a-archiv", dlg).checked;
+    const eml = $("#a-eml", dlg).checked, anh = !!$("#a-anh", dlg)?.checked, archiv = true;   // C117: Ablegen heißt immer auch erledigt
     if (!eml && !anh) { status("Bitte E-Mail oder Anhänge wählen.", true); return; }
     const pfad = stand.pfad;
     // Rückfrage im selben Fenster (frage nutzt #dlg2), sonst schließen
