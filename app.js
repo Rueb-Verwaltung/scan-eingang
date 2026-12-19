@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.9";
+const VERSION = "3.0";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -72,7 +72,7 @@ const HOCHLADEN = `<div class="ablage" id="ablage">
     <span class="ablage-text"><b><span class="nur-maus">Dateien hierher ziehen</span><span class="nur-touch">Datei hinzufügen</span></b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span>
     <button type="button" class="knopf-klein primaer" id="ablage-waehlen">Auswählen</button>
   </div>
-  <button type="button" class="knopf" id="outlook-holen" style="margin:0 0 12px">Aus Outlook holen</button>`;
+  <div class="knopf-reihe"><button type="button" class="knopf primaer" id="kamera-scan">Mit Kamera scannen</button><button type="button" class="knopf" id="outlook-holen">Aus Outlook holen</button></div>`;
 function viewEingang() {
   const liste = S.eingang;
   if (!liste.length) {
@@ -858,6 +858,7 @@ function binde(main) {
   $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
   $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));
+  $("#kamera-scan", main)?.addEventListener("click", () => kameraScan());
   $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
   $("#ablage-datei", main)?.addEventListener("change", (e) => hochladen(e.target.files));
   $$("[data-pruefen]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.pruefen); if (d) pruefen(d); }));
@@ -871,6 +872,77 @@ function binde(main) {
   $("#m-ab", main)?.addEventListener("click", () => AUTH.abmelden());
   $("#m-neu", main)?.addEventListener("click", () => AUTH.neuBestaetigen());
   $$("#m-design button", main).forEach((b) => b.addEventListener("click", () => { LS.set("design", b.dataset.w); window.RB_THEMA?.setzen(b.dataset.w); design(); render(); }));
+}
+
+/* ---------- Kamera-Scan (C98): Foto → Ecken → gerade → Kontrast → Text erkennen → PDF in den Scan-Ordner ---------- */
+function fotoAufnehmen() {
+  return new Promise((ok) => {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment");
+    inp.addEventListener("change", () => ok(inp.files[0] || null), { once: true });
+    inp.addEventListener("cancel", () => ok(null), { once: true });
+    inp.click();
+  });
+}
+async function kameraScan(seiten = [], datei = null) {
+  const K = window.KAMERA;
+  datei = datei || await fotoAufnehmen();
+  if (!datei) { if (seiten.length) kameraBlatt(seiten); return; }
+  status("Foto wird vorbereitet …");
+  try {
+    const canvas = await K.bildLaden(datei);
+    const { ecken, sicher } = K.eckenFinden(canvas);
+    seiten.push({ canvas, ecken, sicher });
+    kameraBlatt(seiten);
+  } catch (e) { fehler(e); if (seiten.length) kameraBlatt(seiten); }
+}
+function kameraBlatt(seiten) {
+  const K = window.KAMERA, s = seiten[seiten.length - 1];
+  const modus = LS.get("kameraModus") || "dokument", ocrAn = LS.get("kameraText") !== "aus";
+  const dlg = blattOeffnen(blattHtml(`Kamera-Scan · Seite ${seiten.length}`, `
+    <p class="hinweis" style="margin:0 0 8px">${s.sicher ? "Blattkanten gefunden." : "Kanten unsicher –"} Ecken bei Bedarf mit dem Finger verschieben.</p>
+    <div id="ks-editor"></div>
+    ${seiten.length > 1 ? `<p class="hinweis">${seiten.length - 1} weitere Seite${seiten.length > 2 ? "n" : ""} schon aufgenommen.</p>` : ""}
+    <div class="segment" id="ks-modus" style="margin-top:12px">
+      <button type="button" data-m="dokument" aria-pressed="${modus === "dokument"}">Dokument (S/W)</button>
+      <button type="button" data-m="farbe" aria-pressed="${modus === "farbe"}">Farbe</button></div>
+    <label class="ks-check"><input type="checkbox" id="ks-text" ${ocrAn ? "checked" : ""}> Text erkennen (auf dem Handy, für Regeln und Suche)</label>
+    <div class="knopf-reihe"><button type="button" class="knopf" id="ks-neu">Neu aufnehmen</button><button type="button" class="knopf" id="ks-weiter">+ Seite</button></div>
+    <p class="hinweis" id="ks-stand"></p>`,
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="ks-ok">PDF hochladen (${seiten.length} S.)</button>`, "ks-form"));
+  K.eckenEditor($("#ks-editor", dlg), s.canvas, s.ecken);
+  $$("#ks-modus button", dlg).forEach((b) => b.addEventListener("click", () => { LS.set("kameraModus", b.dataset.m); $$("#ks-modus button", dlg).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
+  $("#ks-text", dlg).addEventListener("change", (e) => LS.set("kameraText", e.target.checked ? "an" : "aus"));
+  $("#ks-neu", dlg).addEventListener("click", () => { seiten.pop(); dlg.close(); kameraScan(seiten); });
+  $("#ks-weiter", dlg).addEventListener("click", () => { dlg.close(); kameraScan(seiten); });
+  $("#ks-form", dlg).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const knopf = $("#ks-ok", dlg), stand = $("#ks-stand", dlg); knopf.disabled = true;
+    const mod = LS.get("kameraModus") || "dokument", mitText = $("#ks-text", dlg).checked;
+    try {
+      const fertig = []; let gesamtText = "";
+      for (const [i, p] of seiten.entries()) {
+        stand.textContent = `Seite ${i + 1}: gerade ziehen …`; await new Promise((r) => setTimeout(r, 30));
+        const c = K.verbessern(K.entzerren(p.canvas, p.ecken), mod);
+        let woerter = [];
+        if (mitText) {
+          stand.textContent = `Seite ${i + 1}: Text erkennen …${i === 0 ? " (beim ersten Mal lädt das Handy die Texterkennung, ca. 5 MB)" : ""}`;
+          try { const o = await K.ocr(c, (f) => { stand.textContent = `Seite ${i + 1}: Text erkennen ${Math.round(f * 100)} %`; }); woerter = o.woerter; gesamtText += o.text + "\n"; }
+          catch (err) { console.warn("OCR", err); stand.textContent = "Texterkennung nicht möglich – PDF wird ohne Text gespeichert."; }
+        }
+        fertig.push({ jpeg: await K.jpegVon(c), w: c.width, h: c.height, woerter });
+      }
+      stand.textContent = "PDF wird erstellt …";
+      const blob = await K.pdfBauen(fertig), jetzt = new Date();
+      const name = `${jetzt.toISOString().slice(0, 10)} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
+      const erg = await OD.hochladen(CFG.eingang, new File([blob], name, { type: "application/pdf" }), (a) => { stand.textContent = `Hochladen ${Math.round(a * 100)} %`; });
+      // erkannten Text gleich für die Regeln merken (das PDF muss nicht noch einmal gelesen werden)
+      if (erg?.id && gesamtText.trim()) { try { const c = JSON.parse(localStorage.getItem("se.regeltext") || "{}"); c[erg.id] = { text: gesamtText.slice(0, 6000) }; localStorage.setItem("se.regeltext", JSON.stringify(c)); } catch {} }
+      dlg.close();
+      status(`„${name}“ hochgeladen – Vorschlag folgt`);
+      await neuLaden();
+    } catch (err) { knopf.disabled = false; stand.textContent = ""; fehler(err); }
+  });
 }
 
 /* ---------- Meldungen ---------- */
@@ -925,7 +997,7 @@ async function regelnAnwenden() {
   if (!offen.length) return;
   S.regelLaeuft = true;
   const neuZeichnen = () => { if (aktuellerBereich() === "eingang" && !blattOffen()) render(); };
-  try { await REGELN.anwenden(offen, S.status, S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }); }
+  try { await REGELN.anwenden(offen, S.status, S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }, ordnerListe()); }
   catch (e) { console.warn("Regeln", e); }
   finally { S.regelLaeuft = false; neuZeichnen(); }
 }

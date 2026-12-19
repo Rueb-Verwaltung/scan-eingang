@@ -2,7 +2,8 @@
    Lernt aus euren bisherigen Ablagen (status.json: protokoll, mailOrdner; vorschlaege.json) und schlägt für bekannte
    Absender sofort Ordner, Dateinamen und eine Handlungsempfehlung vor. Abgelegt wird erst nach Bestätigung.
    Text kommt aus der Datei selbst: E-Mail-Kopf (.eml) bzw. Textebene des durchsuchbaren PDFs (pdf.js, nur bei Bedarf geladen).
-   Fristen erkennen Regeln nicht – das macht Claude beim nächsten Lauf; ein Vorschlag von Claude ersetzt die Regel. */
+   Dazu ein Stichwortkatalog (KATALOG): Dokumentart, Ordner, To-Do, Frist und Betrag – ganz ohne Claude.
+   Claude bleibt Rückfall: ein Vorschlag von Claude ersetzt die Regel. */
 (function () {
   const CACHE = "se.regeltext";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
   const MAX_TEXT = 6000;
@@ -51,7 +52,7 @@
     let text = "";
     for (let i = 1; i <= Math.min(doc.numPages, 2) && text.length < MAX_TEXT; i++) {
       const seite = await (await doc.getPage(i)).getTextContent();
-      text += seite.items.map((x) => x.str).join(" ") + "\n";
+      text += seite.items.map((x) => x.str + (x.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+/g, " ") + "\n";
     }
     doc.destroy();
     return text.slice(0, MAX_TEXT);
@@ -87,7 +88,122 @@
     return String(d.createdDateTime || isoHeute()).slice(0, 10);
   }
 
-  function vorschlag(d, info, gelernt) {
+
+  /* ── Katalog: Dokumentart, Ordner, To-Do und Frist aus Stichwörtern – funktioniert auch ohne gelernte Absender ──
+     Reihenfolge = Vorrang (Mahnung vor Rechnung, Bescheid vor Vertrag …). „ordner“ sind Stichwörter, die im Pfad
+     eines vorhandenen Ordners vorkommen sollen; gefunden wird der Ordner mit den meisten Treffern. */
+  const KATALOG = [
+    { id: "mahnung", name: "Mahnung", art: "R", wort: /\b(mahnung|zahlungserinnerung|letzte erinnerung|inkasso|mahngebuhr)/, ordner: ["rechnung", "finanz"], todo: "Mahnung – sofort bezahlen oder klären", tage: 3, dringend: true },
+    { id: "lohn", name: "Lohnabrechnung", art: "G", wort: /\b(lohnabrechnung|gehaltsabrechnung|entgeltabrechnung|verdienstabrechnung|lohnsteuerbescheinigung)/, ordner: ["gehalt", "lohn", "einkommen"] },
+    { id: "kontoauszug", name: "Kontoauszug", art: "Z", wort: /\b(kontoauszug|rechnungsabschluss|depotauszug|kontostand)/, ordner: ["bank", "konto"] },
+    { id: "steuerbescheid", name: "Steuerbescheid", art: "S", wort: /\b(steuerbescheid|bescheid fur 20\d\d uber|einkommensteuer|festsetzung|finanzamt)/, ordner: ["steuer"], todo: "Bescheid prüfen (Einspruch bis)", einspruch: true },
+    { id: "grundsteuer", name: "Grundsteuer", art: "S", wort: /\b(grundsteuer|grundsteuerwert|grundsteuermessbetrag)/, ordner: ["grundsteuer", "steuer", "immobil"], todo: "Bescheid prüfen (Einspruch bis)", einspruch: true },
+    { id: "bescheid", name: "Bescheid", art: "Z", wort: /\b(bescheid|rechtsbehelfsbelehrung|widerspruch einlegen)/, ordner: ["behord", "bescheid"], todo: "Bescheid prüfen (Widerspruch/Einspruch bis)", einspruch: true },
+    { id: "nebenkosten", name: "Nebenkostenabrechnung", art: "R", wort: /\b(nebenkostenabrechnung|betriebskostenabrechnung|heizkostenabrechnung|nebenkosten|betriebskosten)/, ordner: ["nebenkosten", "betriebskosten", "immobil", "vermiet"], todo: "Abrechnung prüfen", tage: 14 },
+    { id: "spende", name: "Zuwendungsbestätigung", art: "S", wort: /\b(zuwendungsbestatigung|spendenbescheinigung|spendenquittung)/, ordner: ["spende", "steuer"] },
+    { id: "gutschrift", name: "Gutschrift", art: "G", wort: /\b(gutschrift|erstattung|ruckerstattung)/, ordner: ["rechnung", "finanz"] },
+    { id: "kuendigung", name: "Kündigung", art: "L", wort: /\b(kundigung|kundigungsbestatigung|vertragsende)/, ordner: ["vertrag"], todo: "Kündigung prüfen", tage: 7 },
+    { id: "preiserhoehung", name: "Preisänderung", art: "L", wort: /\b(preiserhohung|preisanpassung|beitragsanpassung|anderung der preise|neue preise|beitragserhohung)/, ordner: ["vertrag", "versicherung"], todo: "Preisänderung prüfen (Sonderkündigung?)", tage: 14 },
+    { id: "versicherung", name: "Versicherung", art: "L", wort: /\b(versicherungsschein|police|versicherungsnummer|beitragsrechnung|versicherung)/, ordner: ["versicherung"] },
+    { id: "arzt", name: "Arzt", art: "Z", wort: /\b(befund|arztbrief|rezept|praxis dr|krankenkasse|heilbehandlung|privatliquidation)/, ordner: ["gesundheit", "arzt", "krank"] },
+    { id: "schule", name: "Schule", art: "Z", wort: /\b(schule|kindergarten|kita|elternbrief|zeugnis|klassenfahrt)/, ordner: ["schule", "kinder", "kita"] },
+    { id: "angebot", name: "Angebot", art: "Z", wort: /\b(angebot|kostenvoranschlag|gultig bis|bindefrist)/, ordner: ["angebot", "bau", "handwerk"], todo: "Angebot prüfen", tage: 14 },
+    { id: "vertrag", name: "Vertrag", art: "L", wort: /\b(vertrag|vertragsbestatigung|auftragsbestatigung|allgemeine geschaftsbedingungen)/, ordner: ["vertrag"], todo: "Vertrag prüfen", tage: 14 },
+    { id: "lieferschein", name: "Lieferschein", art: "Z", wort: /\b(lieferschein|lieferung erfolgt)/, ordner: ["rechnung", "einkauf"] },
+    { id: "rechnung", name: "Rechnung", art: "R", wort: /\b(rechnung|rechnungsnummer|rechnungsbetrag|zahlbar|faellig|fallig|bitte uberweisen|iban)/, ordner: ["rechnung", "finanz"], todo: "Rechnung bezahlen", tage: 14 },
+  ];
+  const MONATE = { januar: 1, februar: 2, marz: 3, april: 4, mai: 5, juni: 6, juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12 };
+  const iso = (j, m, t) => `${j}-${("0" + m).slice(-2)}-${("0" + t).slice(-2)}`;
+  const plusTage = (isoD, n) => { const d = new Date(isoD + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const plusMonat = (isoD) => { const [j, m, t] = isoD.split("-").map(Number); const ende = new Date(j, m + 1, 0).getDate(); const d = new Date(j, m, Math.min(t, ende), 12); return d.toISOString().slice(0, 10); };
+  // Wochenende/Feiertag: Frist endet am nächsten Werktag (§ 108 Abs. 3 AO) – hier nur Sa/So berücksichtigt
+  const werktag = (isoD) => { let d = new Date(isoD + "T12:00:00"); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+  // alle Daten im (normalisierten) Text: 12.01.2027, 12.1.27, 12. Januar 2027
+  function datenIn(t) {
+    const erg = [];
+    for (const m of t.matchAll(/(?:^|[^0-9])(\d{1,2})\.(\d{1,2})\.(20\d{2}|\d{2})(?![0-9])/g)) {
+      const j = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+      if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) erg.push({ pos: m.index, iso: iso(j, +m[2], +m[1]) });
+    }
+    for (const m of t.matchAll(/(?:^|[^0-9])(\d{1,2})\.?\s+(januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+(20\d{2})/g))
+      erg.push({ pos: m.index, iso: iso(+m[3], MONATE[m[2]], +m[1]) });
+    return erg.sort((a, b) => a.pos - b.pos);
+  }
+  // Text für den Katalog: klein, ohne Akzente, Punkte bleiben (für Daten und Beträge)
+  const katNorm = (s) => String(s || "").toLowerCase().replace(/ä/g, "a").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ß/g, "ss")
+    .normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[ \t\r\n]+/g, " ");
+  // Betrag: „Rechnungsbetrag 1.234,56 €“, „zu zahlen: 89,90 EUR“, sonst der größte Euro-Betrag
+  function betragIn(t) {
+    const zahl = (s) => +s.replace(/\./g, "").replace(",", ".");
+    const m = /(rechnungsbetrag|gesamtbetrag|endbetrag|zu zahlen|zahlbetrag|offener betrag|gesamtsumme|summe brutto|brutto)[^0-9]{0,25}(\d{1,3}(?:\.\d{3})*,\d{2})/.exec(t);
+    if (m) return zahl(m[2]);
+    let max = 0;
+    for (const x of t.matchAll(/(\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:€|eur)/g)) max = Math.max(max, zahl(x[1]));
+    return max || null;
+  }
+  // Fälligkeit: „zahlbar bis 15.01.2027“, „fällig am …“, „innerhalb von 14 Tagen“, „gültig bis …“
+  function faelligIn(t, belegDatum) {
+    const daten = datenIn(t);
+    const nach = (re) => { const m = re.exec(t); if (!m) return null; const d = daten.find((x) => x.pos >= m.index && x.pos - m.index < 60); return d ? d.iso : null; };
+    const bis = nach(/(zahlbar bis|zahlbar am|fallig am|fallig zum|fallig bis|zahlungsziel|zahlungsfrist|spatestens (?:bis )?(?:zum|am)|bitte bis|gultig bis|bindefrist|abbuchung am|lastschrift am|wird am)/);
+    if (bis) return { frist: bis, grund: "laut Schreiben" };
+    const n = /(?:innerhalb (?:von )?|binnen )(\d{1,3}) tag/.exec(t) || /zahlbar (?:in|nach) (\d{1,3}) tag/.exec(t) || /(\d{1,3}) tage netto/.exec(t);
+    if (n && belegDatum) return { frist: plusTage(belegDatum, +n[1]), grund: `${n[1]} Tage ab Belegdatum` };
+    if (/sofort (?:fallig|zahlbar)|ohne abzug sofort/.test(t) && belegDatum) return { frist: plusTage(belegDatum, 7), grund: "sofort fällig" };
+    return null;
+  }
+  const lastschrift = (t) => /(lastschrift|abgebucht|bankeinzug|wird (?:von ihrem konto )?eingezogen|sepa-mandat|mandatsreferenz)/.test(t);
+
+  // Ordner aus vorhandenen Pfaden wählen (meiste Stichwort-Treffer, bei Gleichstand der kürzere Pfad)
+  function ordnerFuer(stichwoerter, ordner) {
+    let best = null, punkte = 0;
+    for (const o of ordner || []) {
+      const p = katNorm(o); if (/^scans\b/.test(p)) continue;
+      const n = stichwoerter.reduce((s, w, i) => s + (p.includes(w) ? (stichwoerter.length - i) : 0), 0);
+      if (n > punkte || (n === punkte && n && o.length < best.length)) { best = o; punkte = n; }
+    }
+    return best || "";
+  }
+
+  // Katalog anwenden: gibt Art, To-Do, Frist, Betrag zurück (oder null)
+  function erkennen(info, belegDatum) {
+    const t = " " + katNorm((info.betreff || "") + " " + (info.text || "")) + " ";
+    const regel = KATALOG.find((k) => k.wort.test(t));
+    if (!regel) return null;
+    const betrag = ["rechnung", "mahnung", "nebenkosten", "gutschrift"].includes(regel.id) ? betragIn(t) : null;
+    let frist = null, todo = null, hinweis = "";
+    if (regel.einspruch && belegDatum) {
+      // Bekanntgabe am 4. Tag nach Aufgabe zur Post (§ 122 Abs. 2 Nr. 1 AO, seit 2025), Einspruch 1 Monat (§ 355 Abs. 1 AO)
+      frist = werktag(plusMonat(werktag(plusTage(belegDatum, 4))));
+      todo = regel.todo;
+      hinweis = "Frist geschätzt: Bekanntgabe 4 Tage nach Bescheiddatum (§ 122 Abs. 2 AO) + 1 Monat (§ 355 AO). Maßgeblich ist die Rechtsbehelfsbelehrung.";
+    } else if (regel.todo) {
+      const f = faelligIn(t, belegDatum);
+      if (regel.id === "rechnung" && lastschrift(t) && !/(mahnung|ruckstand)/.test(t)) {
+        todo = "Abbuchung kontrollieren"; frist = f ? f.frist : (belegDatum ? plusTage(belegDatum, 14) : ""); hinweis = "Wird per Lastschrift eingezogen – nur Kontoauszug prüfen.";
+      } else {
+        frist = f ? f.frist : (belegDatum ? plusTage(regel.dringend ? isoHeute() : belegDatum, regel.tage || 14) : "");
+        todo = regel.todo; hinweis = f ? `Frist ${f.grund}.` : `Keine Frist im Text gefunden – Vorschlag: ${regel.tage || 14} Tage.`;
+      }
+      if (frist && frist < isoHeute() && !regel.dringend) { hinweis += " Frist liegt schon in der Vergangenheit."; }
+    }
+    if (todo && betrag) todo += ` (${betrag.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €)`;
+    return { regel, art: regel.art, betrag, todo: todo ? { text: todo, frist: frist || "" } : null, hinweis, dringend: !!regel.dringend };
+  }
+
+  // Absender ohne Lernregel: erste Zeile mit GmbH/AG/Amt … oder E-Mail-Name
+  function absenderRaten(info) {
+    if (info.von) return info.von.replace(/<.*>/, "").replace(/"/g, "").trim();
+    const firma = /(?:^|\n)\s*((?:[A-ZÄÖÜ][\wÄÖÜäöüß&.\-]*\s){0,4}?(?:[A-ZÄÖÜ][\wÄÖÜäöüß&.\-]*)\s(?:GmbH(?:\s&\sCo\.\sKG)?|AG|KG|OHG|GbR|SE|e\.\s?V\.|mbH))(?=[\s,.]|$)/.exec(String(info.text || "").replace(/[ \t]+/g, " "));
+    if (firma) return firma[1].replace(/\s+/g, " ").trim().slice(0, 50);
+    const amt = /\b((?:Finanzamt|Landratsamt|Stadtwerke|Stadt|Gemeinde|Sparkasse|Volksbank|Praxis Dr\.)\s[A-ZÄÖÜ][\wäöüß\-]+)/.exec(info.text || "");
+    if (amt) return amt[1];
+    const zeilen = String(info.text || "").split(/\n|\s{3,}/).map((z) => z.trim()).filter(Boolean).slice(0, 40);
+    const z = zeilen.find((x) => x.length < 70 && /\b(GmbH|AG|KG|e\.\s?V\.|SE|mbH|Stadtwerke|Finanzamt|Landratsamt|Stadt|Gemeinde|Versicherung|Bank|Sparkasse|Praxis|Dr\.)/.test(x));
+    return z ? z.replace(/\s*[,·|].*$/, "").slice(0, 50) : "";
+  }
+
+  function vorschlag(d, info, gelernt, ordnerListe) {
     if (!info || !gelernt) return null;
     const t = " " + norm(info.text) + " ", von = norm(info.von);
     let treffer = null;
@@ -105,31 +221,45 @@
       }
       if (best) treffer = { ...best, grund: "Absender" };
     }
-    if (!treffer) return null;
     const datum = datumAus(info, d);
-    const thema = (treffer.thema || "Schreiben").replace(/[\\/:*?"<>|#%]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-    const dateiname = `${datum} ${treffer.art ? treffer.art + " " : ""}${thema}${treffer.person ? " - " + treffer.person : ""}${endung(d.name)}`;
-    const kurz = treffer.ordner.split("/").slice(-2).join(" › ");
+    const kat = erkennen(info, datum);
+    if (!treffer && !kat) return null;
+    const absender = treffer ? treffer.absender : absenderRaten(info);
+    const art = (treffer && treffer.art) || (kat && kat.art) || "";
+    const ordnerKat = kat ? ordnerFuer(kat.regel.ordner, ordnerListe) : "";
+    const zielordner = (treffer && treffer.ordner) || ordnerKat;
+    const roh = (treffer && treffer.thema) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
+    const thema = roh.replace(/[\\/:*?"<>|#%]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+    const person = (treffer && treffer.person) || "";
+    const dateiname = `${datum} ${art ? art + " " : ""}${thema}${person ? " - " + person : ""}${endung(d.name)}`;
+    const kurz = zielordner ? zielordner.split("/").slice(-2).join(" › ") : "";
+    const todo = kat && kat.todo;
+    const teile = [];
+    if (kat) teile.push(`Erkannt: ${kat.regel.name}${kat.betrag ? `, ${kat.betrag.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : ""}.`);
+    if (todo) teile.push(`To-Do: ${todo.text}${todo.frist ? " bis " + todo.frist.split("-").reverse().join(".") : ""}.`);
+    if (kurz) teile.push(`Ablegen in „${kurz}“${treffer ? ` – wie zuletzt bei ${treffer.absender}` : " – Ordner nach Stichwort"}.`);
+    else teile.push("Keinen passenden Ordner gefunden – bitte wählen.");
+    if (kat && kat.hinweis) teile.push(kat.hinweis);
     return {
-      id: d.id, datei: d.name, quelle: "regel", datum, absender: treffer.absender, art: treffer.art, person: treffer.person,
-      dateiname, zielordner: treffer.ordner, zweitordner: treffer.zweitordner || "", todo: null, sicherheit: "mittel",
-      empfehlung: `Ablegen in „${kurz}“ – wie zuletzt bei ${treffer.absender}. Fristen sind noch nicht geprüft: im Zweifel öffnen oder auf Claude warten.`,
-      hinweis: `Vorschlag aus euren bisherigen Ablagen (${treffer.grund} „${treffer.absender}“), ohne Claude. Claudes nächster stündlicher Lauf ersetzt ihn, falls er etwas anderes oder eine Frist findet.`,
+      id: d.id, datei: d.name, quelle: "regel", datum, absender, art, person, betrag: kat ? kat.betrag : null, typ: kat ? kat.regel.id : "",
+      dateiname, zielordner, zweitordner: (treffer && treffer.zweitordner) || "", todo: todo || null,
+      sicherheit: treffer && kat ? "hoch" : "mittel", dringend: kat ? kat.dringend : false,
+      empfehlung: teile.join(" "),
+      hinweis: `Vorschlag aus ${[treffer && `euren Ablagen (${treffer.grund} „${treffer.absender}“)`, kat && `dem Stichwortkatalog (${kat.regel.name})`].filter(Boolean).join(" und ")}, ohne Claude. Claude kann bei Bedarf nachprüfen.`,
     };
   }
 
   // Für alle Scans ohne Claude-Vorschlag: Regelvorschläge erzeugen (nacheinander, damit das Handy nicht stockt)
-  async function anwenden(dateien, status, vorschlaege, istVorschlag, fertig) {
+  async function anwenden(dateien, status, vorschlaege, istVorschlag, fertig, ordnerListe) {
     const gelernt = lernen(status, vorschlaege);
-    if (!gelernt.regeln.size && !Object.keys(gelernt.adressen).length) return {};
     const erg = {};
     for (const d of dateien) {
       if (istVorschlag(d)) continue;
-      try { const info = await textVon(d); const v = vorschlag(d, info, gelernt); if (v) { erg[d.id] = v; fertig && fertig(erg); } }
+      try { const info = await textVon(d); const v = vorschlag(d, info, gelernt, ordnerListe); if (v) { erg[d.id] = v; fertig && fertig(erg); } }
       catch (e) { console.warn("Regel", d.name, e); }
     }
     return erg;
   }
 
-  window.REGELN = { lernen, vorschlag, anwenden, zerlegeName, emlText, datumAus };
+  window.REGELN = { lernen, vorschlag, anwenden, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
 })();
