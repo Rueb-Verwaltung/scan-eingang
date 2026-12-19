@@ -31,14 +31,14 @@ const AUTH = {
   basis() { return `https://login.microsoftonline.com/${CFG.tenantId || "organizations"}/oauth2/v2.0`; },
   redirect() { return location.origin + location.pathname; },
   b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
-  async anmelden() {
+  async anmelden(prompt = "select_account") {
     const verifier = this.b64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = this.b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     const state = uid() + uid();
     LS.set("pkce", { verifier, state, hash: location.hash });
     const q = new URLSearchParams({
       client_id: CFG.clientId, response_type: "code", redirect_uri: this.redirect(), response_mode: "query",
-      scope: this.scope, state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account",
+      scope: this.scope, state, code_challenge: challenge, code_challenge_method: "S256", prompt,
     });
     location.assign(`${this.basis()}/authorize?${q}`);
   },
@@ -64,6 +64,7 @@ const AUTH = {
     if (q.has("error")) throw new Error(q.get("error_description") || q.get("error"));
     if (!pk || pk.state !== q.get("state")) throw new Error("Anmeldung ungültig – bitte erneut versuchen.");
     await this.tokenAnfragen({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: this.redirect(), code_verifier: pk.verifier });
+    LS.del("abgemeldet");
     return true;
   },
   async token() {
@@ -74,7 +75,10 @@ const AUTH = {
     try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
     catch { LS.del("token"); return null; }
   },
-  abmelden() { LS.del("token"); LS.del("konto"); location.hash = "#eingang"; location.reload(); },
+  // Merker verhindert, dass die geteilte Anmeldung (anmeldung-teilen.js) gleich wieder ein Token übernimmt
+  abmelden() { LS.del("token"); LS.del("konto"); LS.set("abgemeldet", Date.now()); location.hash = "#eingang"; location.reload(); },
+  // Neu anmelden und Berechtigungen (z. B. „E-Mails senden“) erneut bestätigen lassen
+  neuBestaetigen() { LS.del("token"); this.anmelden("consent"); },
 };
 
 /* ---------- Microsoft Graph ---------- */
@@ -257,12 +261,12 @@ const OUTLOOK = {
   // Antwort nicht senden, sondern als Entwurf in Outlook ablegen
   async entwurf(id, text, alle = false) {
     const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text }, roh: true });
-    if (res.status === 403) throw new Error("Kein Schreibzugriff auf E-Mails. Bitte unter Mehr abmelden und neu anmelden.");
+    if (res.status === 403) throw new Error("Kein Schreibzugriff auf E-Mails. Bitte unter Mehr › „Neu anmelden“ tippen.");
     if (!res.ok) throw new Error(`Entwurf nicht gespeichert (${res.status})`);
   },
   async antworten(id, text, alle = false) {
     const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "replyAll" : "reply"}`, { method: "POST", body: { comment: text }, roh: true });
-    if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr abmelden und neu anmelden und „E-Mails senden“ bestätigen.");
+    if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr › „Neu anmelden“ tippen und „E-Mails senden“ bestätigen.");
     if (!res.ok) throw new Error(`Antwort nicht gesendet (${res.status})`);
   },
   async archivieren(id) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/move`, { method: "POST", body: { destinationId: "archive" } }); },

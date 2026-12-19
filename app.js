@@ -3,7 +3,7 @@
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
-const VERSION = "2.4";
+const VERSION = "2.5";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -172,6 +172,7 @@ function viewMehr() {
   </div>
   <div class="gruppe"><h2>Konto</h2>
     <div class="eintrag"><span class="e-text">${esc(k?.name || "Angemeldet")}<span class="e-sub">${esc(k?.mail || "")}</span></span></div>
+    <button class="eintrag" id="m-neu"><span class="e-text">Neu anmelden<span class="e-sub">Berechtigungen bestätigen, z. B. „E-Mails senden“</span></span></button>
     <button class="eintrag gefahr" id="m-ab"><span class="e-text">Abmelden</span></button>
   </div>
   <p class="fuss">Büro (Scan-Eingang) ${VERSION}</p>`;
@@ -478,7 +479,7 @@ async function ausOutlookHolen(knopf) {
       try { await mailsUebernehmen(wahl, null); } catch (err) { fehler(err); }
     });
   } catch (e) {
-    if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden (Zugriff auf E-Mails bestätigen)."));
+    if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr › „Neu anmelden“ den Zugriff auf E-Mails bestätigen."));
     else fehler(e);
   } finally { knopf.disabled = false; knopf.textContent = "Aus Outlook holen"; }
 }
@@ -494,7 +495,7 @@ async function postLaden() {
       await Promise.all(S.post.filter((m) => m.flag?.flagStatus === "flagged").map(async (m) => { try { m.antwort = await OUTLOOK.antwortDa(m); } catch {} }));
     } else S.post = await OUTLOOK.posteingang(40);
   }
-  catch (e) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr abmelden und neu anmelden.")); else fehler(e); }
+  catch (e) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr › „Neu anmelden“ tippen.")); else fehler(e); }
   finally { postLaedt = false; if (aktuellerBereich() === "post") render(); auftragAusfuehren(); }
 }
 // Sprachbefehl (C60): „Post von Stadtwerke erledigt“ → passende E-Mail archivieren, nur nach Rückfrage.
@@ -822,6 +823,7 @@ function binde(main) {
   });
   $("#m-laden", main)?.addEventListener("click", () => neuLaden());
   $("#m-ab", main)?.addEventListener("click", () => AUTH.abmelden());
+  $("#m-neu", main)?.addEventListener("click", () => AUTH.neuBestaetigen());
   $$("#m-design button", main).forEach((b) => b.addEventListener("click", () => { LS.set("design", b.dataset.w); design(); render(); }));
 }
 
