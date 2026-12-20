@@ -601,3 +601,9 @@ html.touch .nur-touch { display: inline; }
 .a-ordner-reihe { flex-wrap: wrap; }
 .a-ordner-reihe > .ordner-wahl { order: 3; flex-basis: 100%; }
 #a-haupt { margin-bottom: 6px; }
+/* C124: Mail – Bedienung unten */
+.blatt-leiste .knopf.post-fuss { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; padding: 0 8px; }
+.blatt-leiste .knopf.post-fuss svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.blatt-leiste .knopf.knopf-zu { flex: 0 0 48px; padding: 0; }
+.post-antwort-knoepfe { display: flex; gap: 8px; margin: 8px 0 0; }
+.post-antwort-knoepfe .knopf { flex: 1; margin: 0; }

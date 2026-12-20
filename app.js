@@ -697,6 +697,9 @@ function viewPost() {
     <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>${S.post.gekuerzt ? `<p class="hinweis">Es werden die neuesten ${S.post.length} E-Mails gezeigt, ältere nur in Outlook.</p>` : ""}
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
 }
+// Mail-Text ohne Werbezeilen der Mail-Apps („Von Outlook für Android gesendet“, „Get Outlook for iOS“ …)
+const MAIL_WERBUNG = /^\s*(von|gesendet von|get|sent from)\s+(meinem\s+)?(outlook|iphone|ipad|samsung|android|mail für windows)[^\n]*$/gim;
+const mailText = (t) => String(t || "").replace(MAIL_WERBUNG, "").replace(/(<https?:\/\/aka\.ms\/[^>]+>)/g, "").replace(/\n{3,}/g, "\n\n").trim();
 async function mailOeffnen(id) {
   const kurz = S.post.find((x) => x.id === id);
   status("E-Mail wird geladen …");
@@ -711,29 +714,24 @@ async function mailOeffnen(id) {
   const weitere = [...(m.toRecipients || []), ...(m.ccRecipients || [])].filter((r) => { const a = String(r.emailAddress?.address || "").toLowerCase(); return a && a !== ich && a !== String(absender.address || "").toLowerCase(); });
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
     `<div class="post-absender">${avatar(absender.name, absender.address, true)}<div class="post-absender-text"><b>${esc(absender.name || absender.address || "")}</b><span>${esc(absender.address || "")}</span></div><span class="post-zeit">${esc(mailDatum(m.receivedDateTime))}</span></div>
-     <div class="post-kacheln">
-       <button type="button" class="post-kachel" id="p-ablage">${ic("ordner")}<span>Ablegen + archivieren</span><small>du wählst, was wohin</small></button>
-       <button type="button" class="post-kachel" id="p-aufgabe">${ic("todos")}<span>Als Aufgabe</span><small>E-Mail hängt an</small></button>
-     </div>
+     <div class="post-text">${esc(mailText(m.body?.content))}</div>
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
-     <div class="post-text">${esc((m.body?.content || "").trim())}</div>
-     <div class="post-nebenaktionen">
-       ${m.webLink ? `<a class="knopf-text" href="${esc(m.webLink)}" target="_blank" rel="noopener">${ic("oeffnen")}In Outlook öffnen</a>` : "<span></span>"}
-       <button type="button" class="knopf-text" id="p-archiv">${ic("archiv")}Nur archivieren</button>
-       <button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button>
-     </div>
      <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
      <label class="post-alle"><input type="checkbox" id="p-nach"> In 1 Woche nachhaken (Aufgabe im Kalender)</label>
-     ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}`,
-    `<button type="button" class="knopf" data-zu>Schließen</button><button type="button" class="knopf" id="p-entwurf">Entwurf</button><button type="submit" class="knopf primaer">Senden</button>`, "pform"));
+     ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
+     <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden</button></div>
+     <div class="post-nebenaktionen"><span></span><button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button></div>`,
+    // C124: Hauptaktionen unten in Daumennähe – immer sichtbar
+    `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
+     <button type="button" class="knopf post-fuss" id="p-ablage">${ic("ordner")}Ablegen / Archivieren</button>
+     <button type="button" class="knopf post-fuss" id="p-aufgabe">${ic("todos")}Als Aufgabe</button>`, "pform"));
   if (m.hasAttachments) anhaengeZeigen(m, dlg);
   const fertig = (text) => { dlg.close(); status(text); render(); };
   // C121: Ablegen, Aufgabe und Archivieren laufen durch denselben Ablauf – jeweils anders vorbelegt
   const erledigt = (text) => { S.post = S.post.filter((x) => x.id !== m.id); fertig(text); };
   const nurAblage = (text) => fertig(text);
   $("#p-aufgabe", dlg).addEventListener("click", () => mailErledigen(m, absender, "aufgabe", erledigt, nurAblage));
-  $("#p-archiv", dlg).addEventListener("click", () => mailErledigen(m, absender, "archiv", erledigt, nurAblage));
   $("#p-loeschen", dlg).addEventListener("click", async () => {
     if (!(await frage("E-Mail löschen?", `„${m.subject || "(ohne Betreff)"}“ kommt in „Gelöschte Elemente“ und lässt sich dort in Outlook wiederherstellen.`, { ja: "Löschen" }))) return;
     try { await OUTLOOK.loeschen(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Gelöscht"); } catch (e) { fehler(e); }
@@ -832,7 +830,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const emlName = sichererName(`${datum} ${m.subject || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
   const teile = [{ art: "mail", name: emlName, groesse: 0 }, ...anh.map((x) => ({ art: "anhang", anh: x, name: sichererName(`${datum} ${x.name}`.slice(0, 150), x.name), groesse: x.size }))];
   const ablage = modus === "ablage";
-  const titel = modus === "aufgabe" ? "Als Aufgabe" : modus === "archiv" ? "Archivieren" : "Ablegen + archivieren";
+  const titel = modus === "aufgabe" ? "Als Aufgabe" : "Ablegen / Archivieren";
   const absText = absender.name || absender.address || "";
   blattOeffnen(blattHtml(titel, `
     ${ordnerDatalist()}
