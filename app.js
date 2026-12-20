@@ -737,6 +737,32 @@ const gesendetBezug = (erg, betreff) => erg.abgelegt ? { art: "mail", id: erg.ab
   : erg.gesendet?.webLink ? { art: "mail", url: erg.gesendet.webLink, titel: betreff || "E-Mail" } : null;
 const sendText = (wahl, erg, ordner) => ["Gesendet", wahl === "keine" ? "ohne Aufgabe" : `Aufgabe am ${datumKurz(wahl)}`,
   ordner ? (erg?.abgelegt ? `abgelegt in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
+/* C130: Die zwei Entscheidungen ploppen beim Tippen auf „Senden“ auf – ohne sie wird nicht gesendet.
+   Ergebnis: { wahl, ordner } oder null (abgebrochen). */
+function sendenFragen({ betreff, an, vorschlag }) {
+  return new Promise((fertig) => {
+    const dlg = $("#dlg2"); let ergebnis = null, neuBestaetigt = "";
+    blattOeffnen(blattHtml("Vor dem Senden",
+      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${aufgabeWahlHtml()}${ablageWahlHtml(vorschlag || {})}<p class="hinweis" id="sf-hinweis" hidden></p>`,
+      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="sf-senden">Senden</button>`, "sfform"), { dlg });
+    aufgabeWahlBinden(dlg); ablageWahlBinden(dlg);
+    $("#sfform", dlg).addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const wahl = aufgabeWahl(dlg);
+      if (!wahl) return aufgabeFehlt(dlg);
+      const ordner = ablageWahl(dlg);
+      if (ordner === null) return ablageFehlt(dlg);
+      if (ordner && neuBestaetigt !== ordner && !(await ordnerDa(ordner))) {
+        neuBestaetigt = ordner;
+        const h = $("#sf-hinweis", dlg); h.hidden = false; h.textContent = `Ordner „${ordner}“ gibt es noch nicht – er wird beim Senden angelegt. Zum Senden nochmal tippen.`;
+        $("#sf-senden", dlg).textContent = "Ordner anlegen + senden";
+        return;
+      }
+      ergebnis = { wahl, ordner }; dlg.close();
+    });
+    dlg.addEventListener("close", () => fertig(ergebnis), { once: true });
+  });
+}
 function viewEntwuerfe() {
   if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Entwürfe werden gelesen …</p></div>`;
   const zeile = (m) => { const an = m.toRecipients?.[0]?.emailAddress || {}; return `<li data-such="${esc(`${empfaenger(m)} ${m.subject || ""}`.toLowerCase())}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile" data-entwurf="${esc(m.id)}">${avatar(an.name, an.address)}<span class="zeile-haupt">
@@ -760,24 +786,19 @@ async function entwurfOeffnen(id) {
   const erster = m.toRecipients?.[0]?.emailAddress || {};
   const vorschlag = mailOrdnerVorschlag(erster.address, erster.name, m.subject);
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
-    `${ordnerDatalist()}<p class="post-kopf">An ${esc(an || "–")}${cc ? ` · Cc ${esc(cc)}` : ""}</p>
+    `<p class="post-kopf">An ${esc(an || "–")}${cc ? ` · Cc ${esc(cc)}` : ""}</p>
      <div class="post-text">${esc(mailText(m.body?.content))}</div>
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
      ${m.webLink ? `<p class="hinweis"><a href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook bearbeiten</a></p>` : ""}`,
-    // Daumenzone: Aufgaben-Wahl und Senden unten
-    `${aufgabeWahlHtml()}${ablageWahlHtml(vorschlag)}<div class="aw-knoepfe"><button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
-     <button type="submit" class="knopf primaer" id="e-senden" style="flex:1"${an ? "" : " disabled"}>Senden</button></div>`, "eform"));
+    // Daumenzone: Senden unten; die Entscheidungen ploppen beim Senden auf (C130)
+    `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
+     <button type="submit" class="knopf primaer" id="e-senden" style="flex:1"${an ? "" : " disabled"}>Senden …</button>`, "eform"));
   if (m.hasAttachments) anhaengeZeigen(m, dlg);
-  aufgabeWahlBinden(dlg); ablageWahlBinden(dlg);
   $("#eform").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const wahl = aufgabeWahl(dlg);
-    if (!wahl) return aufgabeFehlt(dlg);
-    const ordner = ablageWahl(dlg);
-    if (ordner === null) return ablageFehlt(dlg);
-    const neu = ordner && !(await ordnerDa(ordner));
-    const was = [wahl === "keine" ? "ohne Aufgabe" : `Aufgabe zum Nachhaken am ${datumKurz(wahl)}`, ordner ? `Ablage in „${ordner}“${neu ? " (Ordner wird neu angelegt)" : ""}` : "ohne Ablage"].join(", ");
-    if (!(await frage("E-Mail senden?", `„${m.subject || "(ohne Betreff)"}“ an ${an} – ${was}.`, { ja: "Senden" }))) return;
+    const w = await sendenFragen({ betreff: m.subject, an, vorschlag });
+    if (!w) { status("Nicht gesendet."); return; }
+    const { wahl, ordner } = w;
     try {
       // Kennzeichnung vor dem Senden: wandert mit in „Gesendet“ und erscheint dort als „nachhaken“
       if (wahl !== "keine") await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
@@ -853,16 +874,14 @@ async function mailOeffnen(id) {
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
      <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
-     ${aufgabeWahlHtml()}${ablageWahlHtml(mailOrdnerVorschlag(absender.address, absender.name, m.subject))}${ordnerDatalist()}
      ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
-     <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden</button></div>
+     <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden …</button></div>
      <div class="post-nebenaktionen"><span></span><button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button></div>`,
     // C124: Hauptaktionen unten in Daumennähe – immer sichtbar
     `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
      <button type="button" class="knopf post-fuss" id="p-ablage">${ic("ordner")}Ablegen / Archivieren</button>
      <button type="button" class="knopf post-fuss" id="p-aufgabe">${ic("todos")}Als Aufgabe</button>`, "pform"));
   if (m.hasAttachments) anhaengeZeigen(m, dlg);
-  aufgabeWahlBinden(dlg); ablageWahlBinden(dlg);
   const fertig = (text) => { dlg.close(); status(text); render(); };
   // C121: Ablegen, Aufgabe und Archivieren laufen durch denselben Ablauf – jeweils anders vorbelegt
   const erledigt = (text) => { S.post = S.post.filter((x) => x.id !== m.id); fertig(text); };
@@ -877,11 +896,9 @@ async function mailOeffnen(id) {
     e.preventDefault();
     const text = $("#p-text", dlg).value.trim();
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
-    const wahl = aufgabeWahl(dlg);
-    if (!wahl) return aufgabeFehlt(dlg);
-    const ordner = ablageWahl(dlg);
-    if (ordner === null) return ablageFehlt(dlg);
-    if (ordner && !(await ordnerDa(ordner)) && !(await frage("Ordner anlegen?", `„${ordner}“ gibt es im OneDrive noch nicht. Beim Senden neu anlegen?`, { ja: "Anlegen" }))) return;
+    const w = await sendenFragen({ betreff: `AW: ${m.subject || ""}`, an: absender.name || absender.address, vorschlag: mailOrdnerVorschlag(absender.address, absender.name, m.subject) });
+    if (!w) { status("Nicht gesendet."); return; }
+    const { wahl, ordner } = w;
     try {
       const alle = !!$("#p-alle", dlg)?.checked;
       let erg = null;
