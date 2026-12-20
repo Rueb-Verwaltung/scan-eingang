@@ -653,8 +653,8 @@ function kalenderAufgabe(text, frist, bereich, bezug, notiz) {
 // Nachhaken: nur Link zur gesendeten E-Mail in Outlook (sie bleibt dort in „Gesendet“)
 const mailBezug = (m) => ({ art: "mail", url: m.webLink || "", titel: m.subject || "E-Mail" });
 // Nachhaken: Kennzeichnung in Outlook + Aufgabe im Kalender (sofort übernommen)
-async function nachhakAufgabe(m, datum, an) {
-  await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum, notiz: `Gesendet ${mailDatum(m.sentDateTime || m.receivedDateTime)}`, bezug: mailBezug(m) });
+async function nachhakAufgabe(m, datum, an, bezug = mailBezug(m)) {
+  await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum, notiz: `Gesendet ${mailDatum(m.sentDateTime || m.receivedDateTime)}`, ...(bezug ? { bezug } : {}) });
 }
 /* ---------- C128 Grundsatz: Vor jedem Senden wird entschieden, ob eine Aufgabe abgelegt wird ----------
    Nichts ist vorgewählt; ohne Wahl wird nicht gesendet. Gilt für Antworten und Entwürfe. */
@@ -683,6 +683,60 @@ function aufgabeFehlt(dlg) {
   status("Bitte zuerst wählen: Aufgabe ablegen oder „Keine“.", true);
 }
 const datumKurz = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+/* C129: Beim Senden ebenso Pflichtwahl „In OneDrive ablegen?“ – Ordner vorgeschlagen (wie bei der Ablage), immer bestätigt */
+const ablageWahlHtml = (v) => `<div class="aw" id="ab"><span class="aw-frage">In OneDrive ablegen? <small>vor dem Senden wählen</small></span>
+  <div class="segment aw-seg" role="group" aria-label="In OneDrive ablegen">${[["ja", "Ablegen"], ["nein", "Nicht ablegen"]].map(([w, t]) => `<button type="button" data-ab="${w}" aria-pressed="false">${t}</button>`).join("")}</div>
+  <div id="ab-feld" hidden>${feldText("ab-ordner", "Ordner", v.pfad || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}${v.pfad ? `<p class="hinweis aw-hinweis">Vorschlag ${esc(v.grund)} – bitte prüfen</p>` : ""}</div></div>`;
+function ablageWahlBinden(dlg) {
+  $$("[data-ab]", dlg).forEach((b) => b.addEventListener("click", () => {
+    $$("[data-ab]", dlg).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    $("#ab-feld", dlg).hidden = b.dataset.ab !== "ja";
+    $("#ab", dlg).classList.remove("fehlt");
+  }));
+}
+// null = nicht gewählt (oder kein Ordner) · "" = nicht ablegen · sonst Ordnerpfad
+function ablageWahl(dlg) {
+  const w = $("[data-ab][aria-pressed=true]", dlg)?.dataset.ab;
+  if (!w) return null;
+  if (w === "nein") return "";
+  return pfadSauber($("#ab-ordner", dlg).value || "") || null;
+}
+function ablageFehlt(dlg) {
+  const el = $("#ab", dlg); el.classList.add("fehlt"); el.scrollIntoView({ block: "nearest" });
+  const ja = $("[data-ab=ja][aria-pressed=true]", dlg);
+  status(ja ? "Bitte den Ordner für die Ablage angeben." : "Bitte zuerst wählen: in OneDrive ablegen oder nicht.", true);
+  if (ja) $("#ab-ordner", dlg).focus();
+}
+async function ordnerDa(pfad) { let e = null; try { e = await OD.element(pfad); } catch { e = null; } return !!(e && e.folder); }
+const emlNameFuer = (betreff) => sichererName(`${plusTageIso(0)} ${betreff || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
+// Gesendete E-Mail als .eml ablegen und den Ordner für diese Adresse/Domain merken
+async function gesendetAblegen(ordner, datei, adresse) {
+  await OD.ordnerSicher(ordner);
+  const erg = await OD.hochladen(ordner, datei);
+  const adr = String(adresse || "").toLowerCase(), dom = adr.includes("@") ? "@" + adr.split("@")[1] : "";
+  await statusAendern((s) => {
+    s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: ordner } : {}), ...(dom ? { [dom]: ordner } : {}) };
+    s.protokoll.push({ zeit: new Date().toISOString(), id: "gesendet:" + (erg?.id || datei.name), von: datei.name, nach: erg?.name || datei.name, ordner, todo: false, test: false, wer: konto()?.name || "", mail: true });
+  }).catch(() => {});
+  return { id: erg?.id || "", name: erg?.name || datei.name, ordner };
+}
+// Senden eines Entwurfs mit Kopie: vorher eine Fassung sichern, danach die echte aus „Gesendet“ ablegen
+async function sendenUndAblegen(entwurf, ordner, adresse) {
+  const name = emlNameFuer(entwurf.subject);
+  const vorab = ordner ? await OUTLOOK.emlDatei(entwurf, name) : null;
+  await OUTLOOK.entwurfSenden(entwurf.id);
+  const gesendet = await OUTLOOK.gesendeteSuchen(entwurf.internetMessageId, ordner ? 6 : 2).catch(() => null);
+  if (!ordner) return { gesendet, abgelegt: null, fehler: "" };
+  try {
+    const datei = gesendet ? await OUTLOOK.emlDatei(gesendet, name).catch(() => vorab) : vorab;
+    return { gesendet, abgelegt: await gesendetAblegen(ordner, datei, adresse), fehler: "" };
+  } catch (e) { return { gesendet, abgelegt: null, fehler: e.message || String(e) }; }
+}
+// Bezug der Nachhak-Aufgabe: abgelegte .eml, sonst Link zur gesendeten Mail in Outlook
+const gesendetBezug = (erg, betreff) => erg.abgelegt ? { art: "mail", id: erg.abgelegt.id, name: erg.abgelegt.name, ordner: erg.abgelegt.ordner, titel: betreff || "E-Mail" }
+  : erg.gesendet?.webLink ? { art: "mail", url: erg.gesendet.webLink, titel: betreff || "E-Mail" } : null;
+const sendText = (wahl, erg, ordner) => ["Gesendet", wahl === "keine" ? "ohne Aufgabe" : `Aufgabe am ${datumKurz(wahl)}`,
+  ordner ? (erg?.abgelegt ? `abgelegt in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
 function viewEntwuerfe() {
   if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Entwürfe werden gelesen …</p></div>`;
   const zeile = (m) => { const an = m.toRecipients?.[0]?.emailAddress || {}; return `<li data-such="${esc(`${empfaenger(m)} ${m.subject || ""}`.toLowerCase())}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile" data-entwurf="${esc(m.id)}">${avatar(an.name, an.address)}<span class="zeile-haupt">
@@ -703,31 +757,35 @@ async function entwurfOeffnen(id) {
   $("#meldung").classList.remove("an");
   const liste = (r) => (r || []).map((x) => x.emailAddress?.address || x.emailAddress?.name).filter(Boolean).join(", ");
   const an = liste(m.toRecipients), cc = liste(m.ccRecipients);
+  const erster = m.toRecipients?.[0]?.emailAddress || {};
+  const vorschlag = mailOrdnerVorschlag(erster.address, erster.name, m.subject);
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
-    `<p class="post-kopf">An ${esc(an || "–")}${cc ? ` · Cc ${esc(cc)}` : ""}</p>
+    `${ordnerDatalist()}<p class="post-kopf">An ${esc(an || "–")}${cc ? ` · Cc ${esc(cc)}` : ""}</p>
      <div class="post-text">${esc(mailText(m.body?.content))}</div>
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
      ${m.webLink ? `<p class="hinweis"><a href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook bearbeiten</a></p>` : ""}`,
     // Daumenzone: Aufgaben-Wahl und Senden unten
-    `${aufgabeWahlHtml()}<div class="aw-knoepfe"><button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
+    `${aufgabeWahlHtml()}${ablageWahlHtml(vorschlag)}<div class="aw-knoepfe"><button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
      <button type="submit" class="knopf primaer" id="e-senden" style="flex:1"${an ? "" : " disabled"}>Senden</button></div>`, "eform"));
   if (m.hasAttachments) anhaengeZeigen(m, dlg);
-  aufgabeWahlBinden(dlg);
+  aufgabeWahlBinden(dlg); ablageWahlBinden(dlg);
   $("#eform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const wahl = aufgabeWahl(dlg);
     if (!wahl) return aufgabeFehlt(dlg);
-    if (!(await frage("E-Mail senden?", `„${m.subject || "(ohne Betreff)"}“ an ${an}${wahl === "keine" ? " – ohne Aufgabe." : ` – mit Aufgabe zum Nachhaken am ${datumKurz(wahl)}`}`, { ja: "Senden" }))) return;
+    const ordner = ablageWahl(dlg);
+    if (ordner === null) return ablageFehlt(dlg);
+    const neu = ordner && !(await ordnerDa(ordner));
+    const was = [wahl === "keine" ? "ohne Aufgabe" : `Aufgabe zum Nachhaken am ${datumKurz(wahl)}`, ordner ? `Ablage in „${ordner}“${neu ? " (Ordner wird neu angelegt)" : ""}` : "ohne Ablage"].join(", ");
+    if (!(await frage("E-Mail senden?", `„${m.subject || "(ohne Betreff)"}“ an ${an} – ${was}.`, { ja: "Senden" }))) return;
     try {
       // Kennzeichnung vor dem Senden: wandert mit in „Gesendet“ und erscheint dort als „nachhaken“
       if (wahl !== "keine") await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
-      await OUTLOOK.entwurfSenden(m.id);
+      status("Wird gesendet …");
+      const erg = await sendenUndAblegen(m, ordner, erster.address);
       S.post = (S.post || []).filter((x) => x.id !== m.id);
-      if (wahl !== "keine") {
-        // Kein Outlook-Link: die ID des Entwurfs gilt nach dem Senden nicht mehr
-        await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}` });
-        dlg.close(); status(`Gesendet – Aufgabe zum Nachhaken am ${datumKurz(wahl)}`); render();
-      } else { dlg.close(); status("Gesendet – ohne Aufgabe"); render(); }
+      if (wahl !== "keine") await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}${erg.abgelegt ? `\nAbgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : ""}`, ...(gesendetBezug(erg, m.subject) ? { bezug: gesendetBezug(erg, m.subject) } : {}) });
+      dlg.close(); status(sendText(wahl, erg, ordner), !!(ordner && !erg.abgelegt)); render();
     } catch (err) { fehler(err); }
   });
 }
@@ -795,7 +853,7 @@ async function mailOeffnen(id) {
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
      <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
-     ${aufgabeWahlHtml()}
+     ${aufgabeWahlHtml()}${ablageWahlHtml(mailOrdnerVorschlag(absender.address, absender.name, m.subject))}${ordnerDatalist()}
      ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
      <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden</button></div>
      <div class="post-nebenaktionen"><span></span><button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button></div>`,
@@ -804,7 +862,7 @@ async function mailOeffnen(id) {
      <button type="button" class="knopf post-fuss" id="p-ablage">${ic("ordner")}Ablegen / Archivieren</button>
      <button type="button" class="knopf post-fuss" id="p-aufgabe">${ic("todos")}Als Aufgabe</button>`, "pform"));
   if (m.hasAttachments) anhaengeZeigen(m, dlg);
-  aufgabeWahlBinden(dlg);
+  aufgabeWahlBinden(dlg); ablageWahlBinden(dlg);
   const fertig = (text) => { dlg.close(); status(text); render(); };
   // C121: Ablegen, Aufgabe und Archivieren laufen durch denselben Ablauf – jeweils anders vorbelegt
   const erledigt = (text) => { S.post = S.post.filter((x) => x.id !== m.id); fertig(text); };
@@ -821,13 +879,20 @@ async function mailOeffnen(id) {
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
     const wahl = aufgabeWahl(dlg);
     if (!wahl) return aufgabeFehlt(dlg);
+    const ordner = ablageWahl(dlg);
+    if (ordner === null) return ablageFehlt(dlg);
+    if (ordner && !(await ordnerDa(ordner)) && !(await frage("Ordner anlegen?", `„${ordner}“ gibt es im OneDrive noch nicht. Beim Senden neu anlegen?`, { ja: "Anlegen" }))) return;
     try {
-      await OUTLOOK.antworten(m.id, text, !!$("#p-alle", dlg)?.checked);
+      const alle = !!$("#p-alle", dlg)?.checked;
+      let erg = null;
+      // Mit Ablage: Antwort als Entwurf anlegen, senden, gesendete Fassung als .eml ablegen
+      if (ordner) erg = await sendenUndAblegen(await OUTLOOK.antwortEntwurf(m.id, text, alle), ordner, absender.address);
+      else await OUTLOOK.antworten(m.id, text, alle);
       if (wahl !== "keine") {
         await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
-        await nachhakAufgabe({ ...m, sentDateTime: new Date().toISOString() }, wahl, absender.name || absender.address || "");
-        fertig(`Antwort gesendet – Aufgabe zum Nachhaken am ${datumKurz(wahl)}`);
-      } else fertig("Antwort gesendet – ohne Aufgabe");
+        await nachhakAufgabe({ ...m, sentDateTime: new Date().toISOString() }, wahl, absender.name || absender.address || "", (erg && gesendetBezug(erg, m.subject)) || mailBezug(m));
+      }
+      fertig(sendText(wahl, erg, ordner).replace(/^Gesendet/, "Antwort gesendet"));
     } catch (err) { fehler(err); }
   });
   $("#p-entwurf", dlg).addEventListener("click", async () => {

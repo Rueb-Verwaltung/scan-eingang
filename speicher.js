@@ -262,7 +262,22 @@ const OUTLOOK = {
     return seitenweise(`${MAIL}/mailFolders/drafts/messages?$select=id,subject,toRecipients,ccRecipients,lastModifiedDateTime,hasAttachments,bodyPreview,webLink&$top=100&$orderby=lastModifiedDateTime desc`, anzahl);
   },
   async entwurfLesen(id) {
-    return graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,toRecipients,ccRecipients,bccRecipients,lastModifiedDateTime,hasAttachments,body,isDraft,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+    return graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,toRecipients,ccRecipients,bccRecipients,lastModifiedDateTime,hasAttachments,body,isDraft,webLink,internetMessageId`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+  },
+  // Antwort als Entwurf anlegen und zurückgeben (zum Senden mit Ablage-Kopie)
+  async antwortEntwurf(id, text, alle = false) {
+    return graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text } });
+  },
+  // Gesendete Fassung in „Gesendet“ wiederfinden (gleiche Internet-Message-ID); Outlook braucht dafür ein paar Sekunden
+  async gesendeteSuchen(internetMessageId, versuche = 6) {
+    if (!internetMessageId) return null;
+    const f = `internetMessageId eq '${String(internetMessageId).replace(/'/g, "''")}'`;
+    for (let i = 0; i < versuche; i++) {
+      const j = await graph(`${MAIL}/mailFolders/sentitems/messages?$filter=${encodeURIComponent(f)}&$select=id,webLink,sentDateTime`);
+      if (j?.value?.[0]) return j.value[0];
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    return null;
   },
   async entwurfSenden(id) {
     const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/send`, { method: "POST", roh: true });

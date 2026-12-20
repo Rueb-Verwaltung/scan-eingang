@@ -618,3 +618,5 @@ html.touch .nur-touch { display: inline; }
 .blatt-leiste:has(.aw) { flex-direction: column; align-items: stretch; }
 .blatt-leiste .aw { margin: 0 0 6px; }
 .aw-knoepfe { display: flex; gap: 8px; }
+.aw-hinweis { margin: 2px 4px 0; }
+#ab-feld .feld { margin: 0; }
