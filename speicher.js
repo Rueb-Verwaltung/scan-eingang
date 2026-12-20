@@ -268,6 +268,31 @@ const OUTLOOK = {
   async antwortEntwurf(id, text, alle = false) {
     return graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text } });
   },
+  /* C131: Anhänge der Original-Mail in die Antwort (Entwurf) übernehmen – Outlook lässt sie beim Antworten weg.
+     Bis 3 MB direkt, größere über eine Upload-Sitzung (Graph-Grenze je Anfrage). Gibt die Anzahl zurück. */
+  async anhaengeKopieren(quelleId, zielId, liste) {
+    const q = encodeURIComponent(quelleId), z = encodeURIComponent(zielId);
+    for (const a of liste || []) {
+      if ((a.size || 0) < 3000000) {
+        const voll = await graph(`${MAIL}/messages/${q}/attachments/${encodeURIComponent(a.id)}`);
+        if (!voll?.contentBytes) throw new Error(`Anhang „${a.name}“ konnte nicht gelesen werden.`);
+        const res = await graph(`${MAIL}/messages/${z}/attachments`, { method: "POST", roh: true, body: { "@odata.type": "#microsoft.graph.fileAttachment", name: voll.name || a.name, contentType: voll.contentType || a.contentType || "application/octet-stream", contentBytes: voll.contentBytes } });
+        if (!res.ok) throw new Error(`Anhang „${a.name}“ nicht übernommen (${res.status})`);
+        continue;
+      }
+      const blob = await this.roh(`${MAIL}/messages/${q}/attachments/${encodeURIComponent(a.id)}/$value`);
+      const sitzung = await graph(`${MAIL}/messages/${z}/attachments/createUploadSession`, { method: "POST", body: { AttachmentItem: { attachmentType: "file", name: a.name, size: blob.size, contentType: a.contentType || blob.type || "application/octet-stream" } } });
+      if (!sitzung?.uploadUrl) throw new Error(`Anhang „${a.name}“ nicht übernommen.`);
+      const STUECK = 10 * 327680;  // Vielfaches von 320 KiB, unter 4 MB je Anfrage
+      for (let start = 0; start < blob.size; start += STUECK) {
+        const ende = Math.min(start + STUECK, blob.size);
+        // Upload-URL ist vorab berechtigt: ohne Authorization-Kopf senden
+        const res = await fetch(sitzung.uploadUrl, { method: "PUT", headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes ${start}-${ende - 1}/${blob.size}` }, body: blob.slice(start, ende) });
+        if (!res.ok) throw new Error(`Anhang „${a.name}“ nicht übernommen (${res.status})`);
+      }
+    }
+    return (liste || []).length;
+  },
   // Gesendete Fassung in „Gesendet“ wiederfinden (gleiche Internet-Message-ID); Outlook braucht dafür ein paar Sekunden
   async gesendeteSuchen(internetMessageId, versuche = 6) {
     if (!internetMessageId) return null;
@@ -308,7 +333,13 @@ const OUTLOOK = {
   },
   anhang(mid, aid) { return this.roh(`${MAIL}/messages/${encodeURIComponent(mid)}/attachments/${encodeURIComponent(aid)}/$value`); },
   // Antwort nicht senden, sondern als Entwurf in Outlook ablegen
-  async entwurf(id, text, alle = false) {
+  async entwurf(id, text, alle = false, anhaenge = []) {
+    if (anhaenge.length) {  // C131: mit Original-Anhängen
+      const d = await this.antwortEntwurf(id, text, alle);
+      if (!d?.id) throw new Error("Entwurf nicht gespeichert.");
+      await this.anhaengeKopieren(id, d.id, anhaenge);
+      return;
+    }
     const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text }, roh: true });
     if (res.status === 403) throw new Error("Kein Schreibzugriff auf E-Mails. Bitte unter Mehr › „Neu anmelden“ tippen.");
     if (!res.ok) throw new Error(`Entwurf nicht gespeichert (${res.status})`);

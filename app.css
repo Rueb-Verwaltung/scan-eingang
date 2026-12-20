@@ -620,3 +620,9 @@ html.touch .nur-touch { display: inline; }
 .aw-knoepfe { display: flex; gap: 8px; }
 .aw-hinweis { margin: 2px 4px 0; }
 #ab-feld .feld { margin: 0; }
+/* C131: Auswahl der Original-Anhänge beim Antworten */
+.an-liste { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.an-zeile { display: flex; gap: 10px; align-items: center; min-height: 40px; font-size: 14px; }
+.an-zeile input { width: 20px; height: 20px; flex: none; }
+.an-zeile span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-zeile small { opacity: .7; flex: none; }

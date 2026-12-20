@@ -707,6 +707,30 @@ function ablageFehlt(dlg) {
   status(ja ? "Bitte den Ordner für die Ablage angeben." : "Bitte zuerst wählen: in OneDrive ablegen oder nicht.", true);
   if (ja) $("#ab-ordner", dlg).focus();
 }
+/* C131: Beim Antworten Pflichtwahl „Anhänge der Original-Mail mitschicken?“ – Outlook lässt sie beim Antworten weg.
+   Nichts vorgewählt; bei „Mitschicken“ sind alle angehakt und einzeln abwählbar. */
+const anhangWahlHtml = (liste) => `<div class="aw" id="an"><span class="aw-frage">Anhänge der Original-Mail mitschicken? <small>${liste.length} ${liste.length === 1 ? "Anhang" : "Anhänge"} · vor dem Senden wählen</small></span>
+  <div class="segment aw-seg" role="group" aria-label="Anhänge mitschicken">${[["ja", "Mitschicken"], ["nein", "Nicht mitschicken"]].map(([w, t]) => `<button type="button" data-an="${w}" aria-pressed="false">${t}</button>`).join("")}</div>
+  <div id="an-liste" class="an-liste" hidden>${liste.map((a, i) => `<label class="an-zeile"><input type="checkbox" data-an-i="${i}" checked> <span>${esc(a.name)}</span> <small>${groesseText(a.size)}</small></label>`).join("")}</div></div>`;
+function anhangWahlBinden(dlg) {
+  $$("[data-an]", dlg).forEach((b) => b.addEventListener("click", () => {
+    $$("[data-an]", dlg).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    $("#an-liste", dlg).hidden = b.dataset.an !== "ja";
+    $("#an", dlg).classList.remove("fehlt");
+  }));
+}
+// null = nicht gewählt (oder „Mitschicken“ ohne Haken) · [] = nicht mitschicken · sonst die gewählten Anhänge
+function anhangWahl(dlg, liste) {
+  const w = $("[data-an][aria-pressed=true]", dlg)?.dataset.an;
+  if (!w) return null;
+  if (w === "nein") return [];
+  const gew = $$("[data-an-i]", dlg).filter((x) => x.checked).map((x) => liste[+x.dataset.anI]);
+  return gew.length ? gew : null;
+}
+function anhangFehlt(dlg) {
+  const el = $("#an", dlg); el.classList.add("fehlt"); el.scrollIntoView({ block: "nearest" });
+  status($("[data-an=ja][aria-pressed=true]", dlg) ? "Bitte mindestens einen Anhang anhaken oder „Nicht mitschicken“ wählen." : "Bitte zuerst wählen: Anhänge mitschicken oder nicht.", true);
+}
 async function ordnerDa(pfad) { let e = null; try { e = await OD.element(pfad); } catch { e = null; } return !!(e && e.folder); }
 const emlNameFuer = (betreff) => sichererName(`${plusTageIso(0)} ${betreff || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
 // Gesendete E-Mail als .eml ablegen und den Ordner für diese Adresse/Domain merken
@@ -738,16 +762,22 @@ const gesendetBezug = (erg, betreff) => erg.abgelegt ? { art: "mail", id: erg.ab
 const sendText = (wahl, erg, ordner) => ["Gesendet", wahl === "keine" ? "ohne Aufgabe" : `Aufgabe am ${datumKurz(wahl)}`,
   ordner ? (erg?.abgelegt ? `abgelegt in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
 /* C130: Die zwei Entscheidungen ploppen beim Tippen auf „Senden“ auf – ohne sie wird nicht gesendet.
-   Ergebnis: { wahl, ordner } oder null (abgebrochen). */
-function sendenFragen({ betreff, an, vorschlag }) {
+   C131: Bei Antworten auf Mails mit Anhängen zuerst die Frage „Anhänge mitschicken?“; nurAnhaenge = nur diese Frage (Entwurf).
+   Ergebnis: { wahl, ordner, anhaenge } oder null (abgebrochen). */
+function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = false }) {
   return new Promise((fertig) => {
     const dlg = $("#dlg2"); let ergebnis = null, neuBestaetigt = "";
-    blattOeffnen(blattHtml("Vor dem Senden",
-      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${aufgabeWahlHtml()}${ablageWahlHtml(vorschlag || {})}<p class="hinweis" id="sf-hinweis" hidden></p>`,
-      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="sf-senden">Senden</button>`, "sfform"), { dlg });
-    aufgabeWahlBinden(dlg); ablageWahlBinden(dlg);
+    const mitAnh = anhaenge.length > 0;
+    blattOeffnen(blattHtml(nurAnhaenge ? "Als Entwurf speichern" : "Vor dem Senden",
+      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${mitAnh ? anhangWahlHtml(anhaenge) : ""}${nurAnhaenge ? "" : aufgabeWahlHtml() + ablageWahlHtml(vorschlag || {})}<p class="hinweis" id="sf-hinweis" hidden></p>`,
+      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="sf-senden">${nurAnhaenge ? "Entwurf speichern" : "Senden"}</button>`, "sfform"), { dlg });
+    if (mitAnh) anhangWahlBinden(dlg);
+    if (!nurAnhaenge) { aufgabeWahlBinden(dlg); ablageWahlBinden(dlg); }
     $("#sfform", dlg).addEventListener("submit", async (e) => {
       e.preventDefault();
+      const anh = mitAnh ? anhangWahl(dlg, anhaenge) : [];
+      if (!anh) return anhangFehlt(dlg);
+      if (nurAnhaenge) { ergebnis = { anhaenge: anh }; dlg.close(); return; }
       const wahl = aufgabeWahl(dlg);
       if (!wahl) return aufgabeFehlt(dlg);
       const ordner = ablageWahl(dlg);
@@ -758,7 +788,7 @@ function sendenFragen({ betreff, an, vorschlag }) {
         $("#sf-senden", dlg).textContent = "Ordner anlegen + senden";
         return;
       }
-      ergebnis = { wahl, ordner }; dlg.close();
+      ergebnis = { wahl, ordner, anhaenge: anh }; dlg.close();
     });
     dlg.addEventListener("close", () => fertig(ergebnis), { once: true });
   });
@@ -873,6 +903,7 @@ async function mailOeffnen(id) {
      <div class="post-text">${esc(mailText(m.body?.content))}</div>
      ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
      <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
+     ${m.hasAttachments ? `<p class="hinweis" style="margin:0 2px 6px">Beim Senden fragt die App, ob die Anhänge der Original-Mail mitgehen.</p>` : ""}
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
      ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
      <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden …</button></div>
@@ -896,25 +927,38 @@ async function mailOeffnen(id) {
     e.preventDefault();
     const text = $("#p-text", dlg).value.trim();
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
-    const w = await sendenFragen({ betreff: `AW: ${m.subject || ""}`, an: absender.name || absender.address, vorschlag: mailOrdnerVorschlag(absender.address, absender.name, m.subject) });
+    const w = await sendenFragen({ betreff: `AW: ${m.subject || ""}`, an: absender.name || absender.address, vorschlag: mailOrdnerVorschlag(absender.address, absender.name, m.subject), anhaenge: await originalAnhaenge(m) });
     if (!w) { status("Nicht gesendet."); return; }
-    const { wahl, ordner } = w;
+    const { wahl, ordner, anhaenge } = w;
     try {
       const alle = !!$("#p-alle", dlg)?.checked;
       let erg = null;
-      // Mit Ablage: Antwort als Entwurf anlegen, senden, gesendete Fassung als .eml ablegen
-      if (ordner) erg = await sendenUndAblegen(await OUTLOOK.antwortEntwurf(m.id, text, alle), ordner, absender.address);
-      else await OUTLOOK.antworten(m.id, text, alle);
+      // Mit Ablage oder Anhängen (C131): Antwort als Entwurf anlegen, Anhänge übernehmen, senden, ggf. .eml ablegen
+      if (ordner || anhaenge.length) {
+        const entwurf = await OUTLOOK.antwortEntwurf(m.id, text, alle);
+        if (!entwurf?.id) throw new Error("Antwort nicht angelegt.");
+        if (anhaenge.length) { status(`Anhänge werden übernommen (${anhaenge.length}) …`); await OUTLOOK.anhaengeKopieren(m.id, entwurf.id, anhaenge); }
+        if (ordner) erg = await sendenUndAblegen(entwurf, ordner, absender.address);
+        else await OUTLOOK.entwurfSenden(entwurf.id);
+      } else await OUTLOOK.antworten(m.id, text, alle);
       if (wahl !== "keine") {
         await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
         await nachhakAufgabe({ ...m, sentDateTime: new Date().toISOString() }, wahl, absender.name || absender.address || "", (erg && gesendetBezug(erg, m.subject)) || mailBezug(m));
       }
-      fertig(sendText(wahl, erg, ordner).replace(/^Gesendet/, "Antwort gesendet"));
+      fertig(sendText(wahl, erg, ordner).replace(/^Gesendet/, anhaenge.length ? `Antwort mit ${anhaenge.length === 1 ? "1 Anhang" : anhaenge.length + " Anhängen"} gesendet` : "Antwort gesendet"));
     } catch (err) { fehler(err); }
   });
   $("#p-entwurf", dlg).addEventListener("click", async () => {
     const text = $("#p-text", dlg).value.trim();
-    try { await OUTLOOK.entwurf(m.id, text, !!$("#p-alle", dlg)?.checked); fertig("Entwurf in Outlook gespeichert"); } catch (err) { fehler(err); }
+    // C131: auch beim Entwurf fragen, ob die Original-Anhänge mitgehen
+    const liste = await originalAnhaenge(m);
+    let anhaenge = [];
+    if (liste.length) {
+      const w = await sendenFragen({ betreff: `AW: ${m.subject || ""}`, an: absender.name || absender.address, anhaenge: liste, nurAnhaenge: true });
+      if (!w) { status("Nicht gespeichert."); return; }
+      anhaenge = w.anhaenge;
+    }
+    try { await OUTLOOK.entwurf(m.id, text, !!$("#p-alle", dlg)?.checked, anhaenge); fertig(anhaenge.length ? `Entwurf mit ${anhaenge.length === 1 ? "1 Anhang" : anhaenge.length + " Anhängen"} in Outlook gespeichert` : "Entwurf in Outlook gespeichert"); } catch (err) { fehler(err); }
   });
 }
 /* ---------- E-Mail im OneDrive ablegen: Ordner wird vorgeschlagen, aber immer bestätigt ---------- */
@@ -1091,6 +1135,12 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       if (archiv) { await OUTLOOK.archivieren(m.id); nachArchiv(text); } else nachOhneArchiv(text);
     } catch (e) { fehler(e); }
   });
+}
+// C131: Anhänge der Original-Mail (ohne eingebettete Bilder); schon gelesene wiederverwenden
+async function originalAnhaenge(m) {
+  if (!m.hasAttachments) return [];
+  if (!m._anh) { try { m._anh = await OUTLOOK.anhaenge(m.id); } catch { m._anh = null; return []; } }
+  return m._anh || [];
 }
 async function anhaengeZeigen(m, dlg) {
   const box = $("#p-anh", dlg);
