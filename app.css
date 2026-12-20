@@ -607,3 +607,14 @@ html.touch .nur-touch { display: inline; }
 .blatt-leiste .knopf.knopf-zu { flex: 0 0 48px; padding: 0; }
 .post-antwort-knoepfe { display: flex; gap: 8px; margin: 8px 0 0; }
 .post-antwort-knoepfe .knopf { flex: 1; margin: 0; }
+/* C128: Vor dem Senden – Aufgabe ablegen ja/nein (Pflichtwahl, nichts vorgewählt) */
+.aw { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; padding: 8px; border-radius: var(--r-klein); border: 1px solid transparent; }
+.aw-frage { font-weight: 600; font-size: 14px; }
+.aw-frage small { font-weight: 400; opacity: .7; margin-left: 4px; }
+.aw-seg button { flex: 1 1 0; min-height: 40px; font-size: 13px; }
+.aw-datum { min-height: 40px; }
+.aw.fehlt { border-color: var(--marke, #e5484d); }
+.aw.fehlt .aw-frage small { opacity: 1; color: var(--marke, #e5484d); }
+.blatt-leiste:has(.aw) { flex-direction: column; align-items: stretch; }
+.blatt-leiste .aw { margin: 0 0 6px; }
+.aw-knoepfe { display: flex; gap: 8px; }

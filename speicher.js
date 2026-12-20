@@ -257,6 +257,18 @@ const OUTLOOK = {
   async gesendet(anzahl = MAX_POST) {
     return seitenweise(`${MAIL}/mailFolders/sentitems/messages?$select=id,subject,toRecipients,sentDateTime,conversationId,flag,bodyPreview,webLink&$top=100&$orderby=sentDateTime desc`, anzahl);
   },
+  // Entwürfe (C128): auch in Outlook oder von Claude angelegte – prüfen und aus der App senden
+  async entwuerfe(anzahl = MAX_POST) {
+    return seitenweise(`${MAIL}/mailFolders/drafts/messages?$select=id,subject,toRecipients,ccRecipients,lastModifiedDateTime,hasAttachments,bodyPreview,webLink&$top=100&$orderby=lastModifiedDateTime desc`, anzahl);
+  },
+  async entwurfLesen(id) {
+    return graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,toRecipients,ccRecipients,bccRecipients,lastModifiedDateTime,hasAttachments,body,isDraft,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+  },
+  async entwurfSenden(id) {
+    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/send`, { method: "POST", roh: true });
+    if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr › „Neu anmelden“ tippen und „E-Mails senden“ bestätigen.");
+    if (!res.ok) throw new Error(`E-Mail nicht gesendet (${res.status})`);
+  },
   // Kam nach dem Senden schon eine Antwort im selben Verlauf?
   async antwortDa(m) {
     if (!m.conversationId) return false;
