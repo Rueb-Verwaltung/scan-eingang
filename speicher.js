@@ -135,6 +135,7 @@ const OD = {
   async element(pfad) { return graph(`${pfadUrl(pfad)}?$select=id,name,folder,file,eTag`); },
   // Ordner anlegen, falls er fehlt (auch mehrere Ebenen); gibt die ID zurück
   async ordnerSicher(pfad) {
+    pfad = op(pfad);   // neue Ordner im gemeinsamen Hauptordner anlegen (C139)
     const da = await this.element(pfad);
     if (da) { if (!da.folder) throw new Error(`„${pfad}“ ist kein Ordner.`); return da.id; }
     const teile = pfad.split("/").filter(Boolean), name = teile.pop();
