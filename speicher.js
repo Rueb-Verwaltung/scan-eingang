@@ -81,6 +81,9 @@ const AUTH = {
   neuBestaetigen() { LS.del("token"); this.anmelden("consent"); },
 };
 
+// Robuste Anmeldung für alle Module (anmeldung-teilen.js, C136); ohne den Baustein gilt der Code oben
+window.RB_ANMELDUNG?.haerten(AUTH, "se.", "#eingang");
+
 /* ---------- Microsoft Graph ---------- */
 const GRAPH = "https://graph.microsoft.com/v1.0/me/drive";
 const op = (p) => (window.ORDNER ? ORDNER.pfad(p) : p);  // Speicherort nach Ordner-Umzug (ordner.js)
