@@ -122,9 +122,23 @@
       rand.forEach((p, i) => { K.forEach((e, c) => { e[p] = werte[i][c]; }); bekannt[p] = 1; }); for (const p of rand) for (const q of nachbarn(p)) if (!bekannt[q]) { bekannt[q] = 2; neu.push(q); } neu.forEach((q) => { bekannt[q] = 0; }); rand = neu; }
     const glatt = (q) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, z = 0; for (let b = Math.max(0, y - 2); b <= Math.min(h - 1, y + 2); b++) for (let a = Math.max(0, x - 2); a <= Math.min(w - 1, x + 2); a++) { s += q[b * w + a]; z++; } o[y * w + x] = s / z; } return o; };
     K = K.map((q) => glatt(glatt(q)));
-    const o = [0, 0, 0];
+    const fein = schattenkarte(d, W, H, ton, hoch), o = [0, 0, 0];
     return (x, y) => { const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.5)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.5)), x0 = fx | 0, y0 = fy | 0, a = fx - x0, b = fy - y0, p = y0 * w + x0, r = x0 < w - 1 ? 1 : 0, u = y0 < h - 1 ? w : 0;
-      for (let c = 0; c < 3; c++) { const q = K[c]; o[c] = Math.max(24, (q[p] * (1 - a) + q[p + r] * a) * (1 - b) + (q[p + u] * (1 - a) + q[p + u + r] * a) * b); } return o; };
+      for (let c = 0; c < 3; c++) { const q = K[c]; o[c] = Math.max(24, (q[p] * (1 - a) + q[p + r] * a) * (1 - b) + (q[p + u] * (1 - a) + q[p + u + r] * a) * b); } fein(x, y, o); return o; };
+  }
+  // Scharfer Schatten (Handy, Hand, Arm bei Licht von oben): Papierhelligkeit in Kacheln zu 4 Bildpunkten, die der Schattenkante genau folgt.
+  // Schließen (erst aufhellen, dann gleich weit zurück) entfernt Schrift bis 32 Bildpunkte Strichstärke, lässt die Schattenkante aber an ihrem Platz.
+  // Gilt nur, wo der Farbton dem Papier entspricht und es heller als Druckfarbe ist; Logos und Flächen behalten die grobe Karte.
+  function schattenkarte(d, W, H, ton, hoch) {
+    const F = 4, R = 4, w = Math.ceil(W / F), h = Math.ceil(H / F), n = w * h, L = new Float32Array(n), k = [0, 1, 2].map(() => new Float32Array(n));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = ((y / F) | 0) * w + ((x / F) | 0), p = (y * W + x) * 4, l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; if (l > L[i]) { L[i] = l; k[0][i] = d[p]; k[1][i] = d[p + 1]; k[2][i] = d[p + 2]; } }
+    const zug = (q, vz) => { const lauf = (e, sx, sy) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = -1e9; for (let a = -R; a <= R; a++) { const X = x + a * sx, Y = y + a * sy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const v = e[Y * w + X] * vz; if (v > m) m = v; } o[y * w + x] = m * vz; } return o; }; return lauf(lauf(q, 1, 0), 0, 1); };
+    const weich = (q) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, z = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; s += q[Y * w + X]; z++; } o[y * w + x] = s / z; } return o; };
+    const K = k.map((q) => zug(zug(q, 1), -1)), G = new Float32Array(n);
+    for (let p = 0; p < n; p++) { const l = 0.299 * K[0][p] + 0.587 * K[1][p] + 0.114 * K[2][p], a = K.map((q, c) => q[p] / (l || 1) / ton[c]); G[p] = l > hoch * 0.3 && Math.max(...a) - Math.min(...a) < 0.12 ? 1 : 0; }
+    const A = K.map(weich), g = weich(zug(G, -1));   // Abstand zu Logos und Flächen
+    return (x, y, o) => { const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.375)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.375)), x0 = fx | 0, y0 = fy | 0, a = fx - x0, b = fy - y0, p = y0 * w + x0;
+      const m = (q) => (q[p] * (1 - a) + q[p + 1] * a) * (1 - b) + (q[p + w] * (1 - a) + q[p + w + 1] * a) * b, v = m(g); if (v <= 0) return; for (let c = 0; c < 3; c++) o[c] = Math.max(24, o[c] * (1 - v) + m(A[c]) * v); };
   }
   function verbessern(canvas, modus) {
     const W = canvas.width, H = canvas.height, g = canvas.getContext("2d", { willReadFrequently: true }), bild = g.getImageData(0, 0, W, H), d = bild.data, n = W * H, bg = papierkarte(d, W, H);
