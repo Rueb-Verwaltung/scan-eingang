@@ -282,7 +282,7 @@ const aktionenMeldung = (erg) => {
 
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 // Inhalt nur einmal laden: Vorschau und Vollbild teilen sich die Datei; nach einem Fehler neuer Versuch
-const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
+const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", id: d.neu ? "" : d.id, holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
 function pruefen(d) {
   const v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
   const hatTodo = !!v.todo;
@@ -1155,7 +1155,11 @@ async function anhaengeZeigen(m, dlg, entfernen = null) {
   $$("[data-anh]", box).forEach((b) => b.addEventListener("click", () => {
     const x = liste[+b.dataset.anh];
     if (!istDatei(x)) { status("Diesen Anhang (Link oder angehängte E-Mail) zeigt nur Outlook an.", true); return; }
-    ANZEIGE.vollbild({ name: x.name, typ: x.contentType, holen: () => (x._inhalt ||= OUTLOOK.anhang(m.id, x.id).catch((e) => { x._inhalt = null; throw e; })) });
+    const quelle = (y) => ({ name: y.name, typ: y.contentType, holen: () => (y._inhalt ||= OUTLOOK.anhang(m.id, y.id).catch((e) => { y._inhalt = null; throw e; })) });
+    // Fotos, Videos und Ton im Medien-Player (C118), alle aus dieser Mail zum Durchwischen; PDF und Text wie bisher
+    const medien = window.RB_MEDIEN ? liste.filter((y) => istDatei(y) && RB_MEDIEN.istMedium({ name: y.name || "", typ: y.contentType })) : [];
+    if (medien.includes(x)) return RB_MEDIEN.zeigen(medien.map(quelle), medien.indexOf(x));
+    ANZEIGE.vollbild(quelle(x));
   }));
 }
 
