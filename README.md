@@ -102,3 +102,12 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 - Unter dem Symbol steht die Kategorie: „Mail“ (Outlook-Posteingang) oder „Scan“ (alles aus dem Scan-Ordner). Scans tragen ein schwarzes Dokumentsymbol. Beides steht nicht im Dateinamen.
 - Scan öffnen › „Per E-Mail antworten“: Adresse aus dem Dokument als Vorschlag, Datei als Anhang, danach „Vor dem Senden“ (Aufgabe, Ablage).
 - Ein geöffneter Scan zeigt die erste Seite als Vorschau; Antippen öffnet das Dokument im Vollbild (`anzeige.js`, C148). Anhänge in Mails stehen als Symbole und öffnen sich ebenso im Vollbild.
+
+## Ordnerbaum und verschobene Ordner (C146, `ordnerbaum.js`)
+- Unter jedem Ordnerfeld steht die echte OneDrive-Struktur als Baum, sofort offen (beim zweiten Ordner auf Knopfdruck). Name antippen wählt und klappt auf, der Pfeil klappt nur.
+- Gemerkte Ordner werden über ihre OneDrive-Kennung verfolgt: `status.json` › `ordnerIds` (Pfad klein → Kennung, nur ergänzt). Gibt es den gemerkten Pfad noch, gilt er; fehlt er, sucht die App den Ordner über die Kennung. Abgleich höchstens alle 10 Minuten, nur lesend.
+- Wird ein Ordner verschoben, während ein Fenster offen ist, kommt der neue Ort ins Feld und muss noch einmal bestätigt werden.
+
+## Entwürfe bearbeiten (C153, `entwurf.js`)
+- Liste mit Suche, Filter „Mit Anhang“ und Dateinamen. Im Entwurf: An, Cc, Betreff, Text, Anhänge ansehen, anfügen (Gerät oder Scan) und entfernen, löschen, senden.
+- Schließen speichert Änderungen in den Outlook-Entwurf, wie in Outlook. Es werden nur geänderte Felder geschrieben. Der zitierte Verlauf bleibt im Original; formatierter Text ist bis zur Bestätigung gesperrt.

@@ -120,7 +120,7 @@ const OD = {
     }
     return alle.sort((a, b) => String(b.createdDateTime).localeCompare(String(a.createdDateTime)));
   },
-  // Unterordner eines Ordners (für das Durchklick-Menü); "" = oberste Ebene von „Dokumente“
+  // Unterordner eines Ordners (für den Ordnerbaum); "" = oberste Ebene, null = Ordner gibt es nicht
   async unterordner(pfad) {
     const p = op(pfad || "").split("/").filter(Boolean).join("/");
     let url = (p ? `${pfadUrl(p)}:/children` : `${GRAPH}/root/children`) + "?$select=id,name,folder&$top=200", alle = [];
@@ -130,7 +130,7 @@ const OD = {
       alle = alle.concat(j.value.filter((i) => i.folder));
       url = j["@odata.nextLink"] || null;
     }
-    return alle.map((i) => i.name).filter((n) => !/^0 Sicherung/i.test(n)).sort((a, b) => a.localeCompare(b, "de"));
+    return alle.filter((i) => !/^0 Sicherung/i.test(i.name)).map((i) => ({ name: i.name, leer: i.folder.childCount === 0 })).sort((a, b) => a.name.localeCompare(b.name, "de", { numeric: true }));
   },
   async element(pfad) { return graph(`${pfadUrl(pfad)}?$select=id,name,folder,file,eTag`); },
   // Ordner anlegen, falls er fehlt (auch mehrere Ebenen); gibt die ID zurück
@@ -271,11 +271,18 @@ const OUTLOOK = {
   },
   // Entwürfe (C128): auch in Outlook oder von Claude angelegte – prüfen und aus der App senden
   async entwuerfe(anzahl = MAX_POST) {
-    return seitenweise(`${MAIL}/mailFolders/drafts/messages?$select=id,subject,toRecipients,ccRecipients,lastModifiedDateTime,hasAttachments,bodyPreview,webLink&$top=100&$orderby=lastModifiedDateTime desc`, anzahl);
+    return seitenweise(`${MAIL}/mailFolders/drafts/messages?$select=id,subject,toRecipients,ccRecipients,lastModifiedDateTime,hasAttachments,bodyPreview,webLink&$expand=attachments($select=name,contentType,isInline)&$top=100&$orderby=lastModifiedDateTime desc`, anzahl);
   },
   async entwurfLesen(id) {
-    return graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,toRecipients,ccRecipients,bccRecipients,lastModifiedDateTime,hasAttachments,body,isDraft,webLink,internetMessageId`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+    return graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,toRecipients,ccRecipients,bccRecipients,lastModifiedDateTime,hasAttachments,body,isDraft,webLink,internetMessageId`);   // Text im Original (HTML), damit beim Speichern nichts verloren geht
   },
+  // C153: Entwurf ändern (nur die übergebenen Felder) und Anhang entfernen
+  async entwurfAendern(id, felder) {
+    const m = await graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: felder });
+    if (!m) throw new Error("Den Entwurf gibt es in Outlook nicht mehr.");
+    return m;
+  },
+  async anhangEntfernen(id, aid) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`, { method: "DELETE" }); },
   // Antwort als Entwurf anlegen und zurückgeben (zum Senden mit Ablage-Kopie)
   async antwortEntwurf(id, text, alle = false) {
     return graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text } });
@@ -354,9 +361,9 @@ const OUTLOOK = {
     return m;
   },
   // Anhänge (ohne eingebettete Bilder) zum Öffnen
-  async anhaenge(id) {
+  async anhaenge(id, alleArten = false) {
     const a = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/attachments?$select=id,name,contentType,size,isInline`);
-    return (a?.value || []).filter((x) => x["@odata.type"] === "#microsoft.graph.fileAttachment" && !x.isInline);
+    return (a?.value || []).filter((x) => (alleArten || x["@odata.type"] === "#microsoft.graph.fileAttachment") && !x.isInline);
   },
   anhang(mid, aid) { return this.roh(`${MAIL}/messages/${encodeURIComponent(mid)}/attachments/${encodeURIComponent(aid)}/$value`); },
   // Antwort nicht senden, sondern als Entwurf in Outlook ablegen
@@ -547,7 +554,8 @@ async function statusAendern(mutator) {
 function vorschlagFuer(datei) {
   const l = S.vorschlaege?.vorschlaege || [];
   // Claudes Vorschlag geht vor; sonst der Regelvorschlag aus bisherigen Ablagen (nur im Speicher, nie in OneDrive)
-  return l.find((v) => v.id === datei.id) || l.find((v) => v.datei === datei.name) || S.regel?.[datei.id] || null;
+  // Verschobene Ordner: der Vorschlag zeigt auf den heutigen Ort (C146)
+  return MERK.vorschlag(l.find((v) => v.id === datei.id) || l.find((v) => v.datei === datei.name) || S.regel?.[datei.id] || null);
 }
 
 // Dateinamen für OneDrive bereinigen; Endung der Originaldatei bleibt erhalten

@@ -42,8 +42,8 @@ const konto = () => LS.get("konto", null);
 function fristKlasse(f) { if (!f) return ""; const h = heuteIso(); if (f < h) return "neg"; const in7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10); return f <= in7 ? "bald" : ""; }
 function imTestGeprueft(id) { return (S.status?.protokoll || []).some((p) => p.id === id && p.test); }
 function ordnerListe() {
-  const set = new Set(S.vorschlaege?.ordner || []);
-  for (const p of S.status?.protokoll || []) { if (p.ordner && !p.todo) set.add(p.ordner); if (p.zweitordner) set.add(p.zweitordner); }
+  const set = new Set((S.vorschlaege?.ordner || []).map(MERK.neu));
+  for (const p of S.status?.protokoll || []) { if (p.ordner && !p.todo) set.add(MERK.neu(p.ordner)); if (p.zweitordner) set.add(MERK.neu(p.zweitordner)); }
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
 }
 
@@ -133,7 +133,7 @@ function todoDaten(d) {
   const t = S.status.todos?.[d.id];
   const v = vorschlagFuer(d);
   // Leere Felder eines To-Dos füllt ein neuerer Vorschlag von Claude (z. B. zweiter Ordner)
-  if (t) return { ...t, zielordner: t.zielordner || v?.zielordner || "", zweitordner: t.zweitordner || v?.zweitordner || "" };
+  if (t) return { ...t, zielordner: MERK.neu(t.zielordner) || v?.zielordner || "", zweitordner: MERK.neu(t.zweitordner) || v?.zweitordner || "" };
   return { text: v?.todo?.text || "", frist: v?.todo?.frist || "", dateiname: v?.dateiname || d.name, zielordner: v?.zielordner || "", zweitordner: v?.zweitordner || "", zusammenfassung: v?.zusammenfassung || "" };
 }
 
@@ -199,48 +199,9 @@ function blattOeffnen(html, { dlg = $("#dlg"), klein = false } = {}) {
   return dlg;
 }
 
-/* ---------- Durchklick-Menü für Ordner: OneDrive-Struktur Ebene für Ebene, Tippen wählt ---------- */
-const ORDNER_CACHE = new Map();
-async function unterordnerVon(pfad) {
-  if (!ORDNER_CACHE.has(pfad)) ORDNER_CACHE.set(pfad, OD.unterordner(pfad).catch((e) => { ORDNER_CACHE.delete(pfad); throw e; }));
-  return ORDNER_CACHE.get(pfad);
-}
+// Jedes Ordnerfeld bekommt den Ordnerbaum (ordnerbaum.js): beim Hauptordner sofort offen, beim zweiten Ordner auf Knopfdruck
 function ordnerWahlAnbinden(dlg) {
-  $$('input[list="ordnerliste"]', dlg).forEach((inp) => {
-    const feld = inp.closest(".feld");
-    if (!feld || feld.nextElementSibling?.classList.contains("ordner-wahl")) return;
-    const box = document.createElement("div");
-    box.className = "ordner-wahl";
-    box.innerHTML = `<button type="button" class="knopf-klein ow-auf">Ordner durchklicken ›</button><div class="ow-panel" hidden></div>`;
-    feld.after(box);
-    const panel = $(".ow-panel", box), auf = $(".ow-auf", box);
-    let pfad = "";
-    const zeigen = async (p) => {
-      pfad = p;
-      const teile = p.split("/").filter(Boolean);
-      const krume = [`<button type="button" data-ow-pfad="">Dokumente</button>`].concat(teile.map((t, i) => `<button type="button" data-ow-pfad="${esc(teile.slice(0, i + 1).join("/"))}">${esc(t)}</button>`)).join("<span>›</span>");
-      panel.innerHTML = `<div class="ow-krume">${krume}</div><ul class="ow-liste"><li class="leise">Lädt …</li></ul>
-        <div class="ow-fuss"><button type="button" class="knopf-klein" data-ow-zu>Schließen</button><button type="button" class="knopf-klein primaer" data-ow-ok ${p ? "" : "disabled"}>${p ? `„${esc(teile[teile.length - 1])}“ wählen` : "Ordner wählen"}</button></div>`;
-      $$("[data-ow-pfad]", panel).forEach((b) => b.addEventListener("click", () => zeigen(b.dataset.owPfad)));
-      $("[data-ow-zu]", panel).addEventListener("click", () => { panel.hidden = true; });
-      $("[data-ow-ok]", panel).addEventListener("click", () => {
-        inp.value = pfad; inp.dispatchEvent(new Event("input", { bubbles: true })); panel.hidden = true;
-      });
-      let liste;
-      try { liste = await unterordnerVon(p); } catch (e) { liste = null; }
-      if (pfad !== p) return;   // inzwischen weitergeklickt
-      if (liste === null && p) return zeigen(teile.slice(0, -1).join("/"));   // Ordner gibt es nicht: eine Ebene höher
-      $(".ow-liste", panel).innerHTML = !liste || !liste.length
-        ? `<li class="leise">Keine Unterordner – diesen Ordner wählen oder zurück.</li>`
-        : liste.map((n) => `<li><button type="button" data-ow-in="${esc(n)}"><span>${esc(n)}</span><span class="ow-pfeil">›</span></button></li>`).join("");
-      $$("[data-ow-in]", panel).forEach((b) => b.addEventListener("click", () => zeigen((p ? p + "/" : "") + b.dataset.owIn)));
-    };
-    auf.addEventListener("click", () => {
-      if (!panel.hidden) { panel.hidden = true; return; }
-      panel.hidden = false;
-      zeigen(pfadSauber(inp.value || ""));
-    });
-  });
+  $$('input[list="ordnerliste"]', dlg).forEach((inp) => { const feld = inp.closest(".feld"); if (feld && !inp._baum) BAUM.anhaengen(inp, feld, !/-zweit$/.test(inp.id)); });
 }
 const blattOffen = () => $("#dlg").open || $("#dlg2").open;
 for (const id of ["dlg", "dlg2"]) { const d = document.getElementById(id); d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); }
@@ -375,10 +336,11 @@ function pruefen(d) {
       todo: todo ? { text: $("#p-text").value.trim(), frist: $("#p-frist").value, bereich: $("#p-bereich")?.value || "" } : null,
     };
     if (!ein.zielordner) { status("Bitte einen Ordner angeben.", true); return; }
-    if (ein.zweitordner && ein.zweitordner === ein.zielordner) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
+    if (ein.zweitordner && gleicherOrdner(ein.zweitordner, ein.zielordner)) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
     if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
+      if (!(await MERK.feldStimmt($("#p-ordner"), $("#p-zweit")))) { knopf.disabled = false; return; }
       if (d.neu && testmodus()) { await OD.ordnerId(ein.zielordner); status("Testmodus: nichts abgelegt. Ausschalten unter Mehr, oder in den Eingang legen.", true); knopf.disabled = false; return; }
       await uebernehmen(d, v, ein, aktionenGewaehlt(dlg));
       dlg.close(); d.fertig?.();
@@ -390,8 +352,8 @@ function pruefen(d) {
 function abweichungen(v, ein) {
   const a = {};
   if ((v.dateiname || "") !== ein.dateiname) a.dateiname = [v.dateiname || "", ein.dateiname];
-  if ((v.zielordner || "") !== ein.zielordner) a.zielordner = [v.zielordner || "", ein.zielordner];
-  if ((v.zweitordner || "") !== (ein.zweitordner || "")) a.zweitordner = [v.zweitordner || "", ein.zweitordner || ""];
+  if (!gleicherOrdner(v.zielordner, ein.zielordner)) a.zielordner = [v.zielordner || "", ein.zielordner];
+  if (!gleicherOrdner(v.zweitordner, ein.zweitordner)) a.zweitordner = [v.zweitordner || "", ein.zweitordner || ""];
   if (!!v.todo !== !!ein.todo) a.todo = [!!v.todo, !!ein.todo];
   else if (v.todo && ein.todo && (v.todo.text !== ein.todo.text || (v.todo.frist || "") !== ein.todo.frist)) a.todoText = [v.todo, ein.todo];
   return Object.keys(a).length ? a : undefined;
@@ -455,7 +417,8 @@ function todoBlatt(d) {
     e.preventDefault();
     const w = werte();
     if (!w.zielordner) { status("Bitte einen Ordner für die Ablage angeben.", true); return; }
-    if (w.zweitordner && w.zweitordner === w.zielordner) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
+    if (w.zweitordner && gleicherOrdner(w.zweitordner, w.zielordner)) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
+    if (!(await MERK.feldStimmt($("#t-ordner"), $("#t-zweit")))) return;
     const test = testmodus();
     const nrs = aktionenGewaehlt(dlg);
     const aText = nrs.length ? ` Außerdem: ${nrs.map((nr) => AKTIONEN[aktionen(v)[nr].art].titel(aktionen(v)[nr])).join(", ")}.` : "";
@@ -771,7 +734,7 @@ async function gesendetAblegen(ordner, datei, adresse) {
   await statusAendern((s) => {
     s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: ordner } : {}), ...(dom ? { [dom]: ordner } : {}) };
     s.protokoll.push({ zeit: new Date().toISOString(), id: "gesendet:" + (erg?.id || datei.name), von: datei.name, nach: erg?.name || datei.name, ordner, todo: false, test: false, wer: konto()?.name || "", mail: true });
-  }).catch(() => {});
+  }).then(() => { MERK.abgleich(); }, () => {});
   return { id: erg?.id || "", name: erg?.name || datei.name, ordner };
 }
 // Senden eines Entwurfs mit Kopie: vorher eine Fassung sichern, danach die echte aus „Gesendet“ ablegen
@@ -812,6 +775,7 @@ function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = fal
       if (!wahl) return aufgabeFehlt(dlg);
       const ordner = ablageWahl(dlg);
       if (ordner === null) return ablageFehlt(dlg);
+      if (ordner && neuBestaetigt !== ordner && !(await MERK.feldStimmt($("#ab-ordner", dlg)))) return;
       if (ordner && neuBestaetigt !== ordner && !(await ordnerDa(ordner))) {
         neuBestaetigt = ordner;
         const h = $("#sf-hinweis", dlg); h.hidden = false; h.textContent = `Ordner „${ordner}“ gibt es noch nicht – er wird beim Senden angelegt. Zum Senden nochmal tippen.`;
@@ -821,53 +785,6 @@ function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = fal
       ergebnis = { wahl, ordner, anhaenge: anh }; dlg.close();
     });
     dlg.addEventListener("close", () => fertig(ergebnis), { once: true });
-  });
-}
-function viewEntwuerfe() {
-  if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Entwürfe werden gelesen …</p></div>`;
-  const zeile = (m) => { const an = m.toRecipients?.[0]?.emailAddress || {}; return `<li data-such="${esc(`${empfaenger(m)} ${m.subject || ""}`.toLowerCase())}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile" data-entwurf="${esc(m.id)}">${avatar(an.name, an.address)}<span class="zeile-haupt">
-      <span class="post-z1"><span class="zeile-titel">${esc(empfaenger(m) || "(ohne Empfänger)")}</span><span class="post-zeit">${esc(kurzDatum(m.lastModifiedDateTime))}</span></span>
-      <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
-      <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span></span></button></li>`; };
-  return postSegment() + `<div class="karte post-karte"><div class="karte-kopf"><h2>Entwürfe</h2><span class="neben">${S.post.length}</span></div>
-    ${S.post.length ? postListe(S.post, "lastModifiedDateTime", zeile) : `<p class="leer">Keine Entwürfe.</p>`}
-    <p class="hinweis">Auch in Outlook angelegte Entwürfe erscheinen hier. Vor dem Senden fragt die App, ob eine Aufgabe zum Nachhaken abgelegt wird.</p>
-    <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
-    <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
-}
-async function entwurfOeffnen(id) {
-  status("Entwurf wird geladen …");
-  let m;
-  try { m = await OUTLOOK.entwurfLesen(id); } catch (e) { fehler(e); return; }
-  if (!m) { status("Entwurf nicht gefunden.", true); return; }
-  $("#meldung").classList.remove("an");
-  const liste = (r) => (r || []).map((x) => x.emailAddress?.address || x.emailAddress?.name).filter(Boolean).join(", ");
-  const an = liste(m.toRecipients), cc = liste(m.ccRecipients);
-  const erster = m.toRecipients?.[0]?.emailAddress || {};
-  const vorschlag = mailOrdnerVorschlag(erster.address, erster.name, m.subject);
-  const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
-    `<p class="post-kopf">An ${esc(an || "–")}${cc ? ` · Cc ${esc(cc)}` : ""}</p>
-     <div class="post-text">${esc(mailText(m.body?.content))}</div>
-     ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
-     ${m.webLink ? `<p class="hinweis"><a href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook bearbeiten</a></p>` : ""}`,
-    // Daumenzone: Senden unten; die Entscheidungen ploppen beim Senden auf (C130)
-    `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
-     <button type="submit" class="knopf primaer" id="e-senden" style="flex:1"${an ? "" : " disabled"}>Senden …</button>`, "eform"));
-  if (m.hasAttachments) anhaengeZeigen(m, dlg);
-  $("#eform").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const w = await sendenFragen({ betreff: m.subject, an, vorschlag });
-    if (!w) { status("Nicht gesendet."); return; }
-    const { wahl, ordner } = w;
-    try {
-      // Kennzeichnung vor dem Senden: wandert mit in „Gesendet“ und erscheint dort als „nachhaken“
-      if (wahl !== "keine") await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
-      status("Wird gesendet …");
-      const erg = await sendenUndAblegen(m, ordner, erster.address);
-      S.post = (S.post || []).filter((x) => x.id !== m.id);
-      if (wahl !== "keine") await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"}${an ? ` (${an})` : ""}`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}${erg.abgelegt ? `\nAbgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : ""}`, ...(gesendetBezug(erg, m.subject) ? { bezug: gesendetBezug(erg, m.subject) } : {}) });
-      dlg.close(); status(sendText(wahl, erg, ordner), !!(ordner && !erg.abgelegt)); render();
-    } catch (err) { fehler(err); }
   });
 }
 function gesendetOeffnen(id) {
@@ -904,7 +821,7 @@ function mailZeile(m) { const f = m.from?.emailAddress || {}, scan = (m.categori
 }
 function viewPost() {
   if (postOrdner() === "gesendet") return viewGesendet();
-  if (postOrdner() === "entwuerfe") return viewEntwuerfe();
+  if (postOrdner() === "entwuerfe") return ENTWURF.ansicht();
   return viewEingang();
 }
 // Mail-Text ohne Werbezeilen der Mail-Apps („Von Outlook für Android gesendet“, „Get Outlook for iOS“ …)
@@ -988,7 +905,7 @@ async function mailOeffnen(id) {
 /* ---------- E-Mail im OneDrive ablegen: Ordner wird vorgeschlagen, aber immer bestätigt ---------- */
 // Vorschlag: zuletzt für diesen Absender, sonst für seine Domain (gemerkt in der Statusdatei, gilt für alle Geräte)
 function mailOrdnerVorschlag(adresse, name, betreff) {
-  const a = String(adresse || "").toLowerCase(), map = S.status?.mailOrdner || {};
+  const a = String(adresse || "").toLowerCase(), map = MERK.statusHeute().mailOrdner;
   if (map[a]) return { pfad: map[a], grund: "zuletzt für diesen Absender" };
   const dom = a.includes("@") ? "@" + a.split("@")[1] : "";
   if (dom && !FREEMAIL.test(dom) && map[dom]) return { pfad: map[dom], grund: `zuletzt für ${dom.slice(1)}` };
@@ -1059,7 +976,7 @@ function echterAbsender(m, absender) {
   return eigen ? { name: absender.name, address: "" } : absender;
 }
 // Mail und PDF-Anhänge nach denselben Regeln lesen wie Scans (ohne Claude, nur lesend)
-const mailGelernt = () => { const g = REGELN.lernen(S.status, S.vorschlaege); return { ...g, adressen: Object.fromEntries(Object.entries(g.adressen).filter(([x]) => !(x.startsWith("@") && FREEMAIL.test(x)))) }; };
+const mailGelernt = () => { const g = REGELN.lernen(MERK.statusHeute(), S.vorschlaege); return { ...g, adressen: Object.fromEntries(Object.entries(g.adressen).filter(([x]) => !(x.startsWith("@") && FREEMAIL.test(x)))) }; };
 async function mailAuswerten(m, anh) {
   if (!window.REGELN?.mail) return null;
   if (!m._regel) m._regel = await REGELN.mail({ ...m, from: { emailAddress: echterAbsender(m, m.from?.emailAddress || {}) } }, anh, (a) => OUTLOOK.anhang(m.id, a.id), mailGelernt(), ordnerListe());
@@ -1111,12 +1028,13 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   let stand = null, lauf = 0;
   const pruefen = async () => {
     const pfad = pfadSauber(feld.value), nr = ++lauf;
-    stand = null;
+    stand = null; feld._baum?.folgen();
     if (!pfad) { pruef.textContent = v.pfad ? "" : "Kein Vorschlag – bitte Ordner wählen"; return; }
     pruef.textContent = "Ordner wird geprüft …";
-    let e = null; try { e = await OD.element(pfad); } catch { e = null; }
+    const r = await MERK.nachsehen(pfad);
     if (nr !== lauf) return;
-    stand = { pfad, da: !!(e && e.folder) };
+    if (r.verschoben) { feld.value = r.pfad; feld._baum?.folgen(); pruef.textContent = `Der Ordner wurde verschoben oder umbenannt, jetzt: ${r.pfad}`; stand = { pfad: r.pfad, da: true }; return; }
+    stand = { pfad, da: r.da };
     pruef.textContent = (v.pfad && v.grund && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (stand.da ? `Ordner vorhanden: ${pfad}` : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
   };
   const aktual = () => {
@@ -1129,7 +1047,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     ok.disabled = !teileText.length;
   };
   $$("[data-teil]", dlg).forEach((c) => c.addEventListener("change", aktual));
-  $$("[data-anders]", dlg).forEach((b) => b.addEventListener("click", () => { const f = $(`[data-tf="${b.dataset.anders}"]`, dlg); f.hidden = false; b.hidden = true; f.focus(); }));
+  $$("[data-anders]", dlg).forEach((b) => b.addEventListener("click", () => { const f = $(`[data-tf="${b.dataset.anders}"]`, dlg); f.hidden = false; b.hidden = true; BAUM.anhaengen(f, f); }));
   $("#a-auf", dlg).addEventListener("change", aktual);
   $("#a-archiv", dlg).addEventListener("change", aktual);
   feld.addEventListener("input", () => { clearTimeout(pruefen.t); pruefen.t = setTimeout(pruefen, 400); });
@@ -1175,7 +1093,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     if (g.some((t) => !t.ordner)) { status("Bitte einen Ordner angeben.", true); feld.focus(); return; }
     if (auf && !auf.titel) { status("Bitte eintragen, was zu tun ist.", true); return; }
     ok.disabled = true;
-    // Ordner prüfen; fehlende nach einer Rückfrage anlegen
+    // Ordner prüfen; umgezogene neu bestätigen, fehlende nach einer Rückfrage anlegen
+    if (g.length && !(await MERK.feldStimmt(...new Set(g.map((t) => { const f = $(`[data-tf="${t.i}"]`, dlg); return !f.hidden && f.value.trim() ? f : feld; }))))) { ok.disabled = false; return; }
     const ordner = [...new Set(g.map((t) => t.ordner))], fehlen = [];
     for (const o of ordner) { let e = null; try { e = await OD.element(o); } catch { e = null; } if (!(e && e.folder)) fehlen.push(o); }
     if (fehlen.length) { if (!(await frage("Ordner anlegen?", `${fehlen.map((o) => `„${o}“`).join(", ")} gibt es im OneDrive noch nicht. Neu anlegen?`, { ja: "Anlegen" }))) return; }
@@ -1201,7 +1120,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       if (abgelegt.length || auf) await statusAendern((s) => {
         if (haupt) s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: haupt } : {}), ...(dom ? { [dom]: haupt } : {}) };
         s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: abgelegt.map((x) => x.name).join(", "), ordner: haupt || undefined, teile: abgelegt.length ? abgelegt.map((x) => ({ name: x.name, ordner: x.ordner })) : undefined, kalender: auf ? true : undefined, archiviert: archiv || undefined, todo: false, test: false, wer: konto()?.name || "", mail: true });
-      });
+      }).then(() => { MERK.abgleich(); });
       const text = [abgelegt.length ? `${abgelegt.length === 1 ? "1 Teil" : abgelegt.length + " Teile"} abgelegt` : "", auf ? "Aufgabe im Kalender" : "", archiv ? "archiviert" : ""].filter(Boolean).join(", ");
       if (archiv) { await OUTLOOK.archivieren(m.id); nachArchiv(text); } else nachOhneArchiv(text);
     } catch (e) { fehler(e); }
@@ -1213,15 +1132,20 @@ async function originalAnhaenge(m) {
   if (!m._anh) { try { m._anh = await OUTLOOK.anhaenge(m.id); } catch { m._anh = null; return []; } }
   return m._anh || [];
 }
-async function anhaengeZeigen(m, dlg) {
+// entfernen = beim Entwurf (C153): Knopf je Anhang zum Entfernen, alle Arten zeigen (auch Links und angehängte Mails)
+async function anhaengeZeigen(m, dlg, entfernen = null) {
   const box = $("#p-anh", dlg);
   let liste;
-  try { liste = m._anh = await OUTLOOK.anhaenge(m.id); } catch (e) { box.innerHTML = `<p class="hinweis">Anhänge konnten nicht gelesen werden.</p>`; return; }
+  try { liste = m._anh = await OUTLOOK.anhaenge(m.id, !!entfernen); } catch (e) { box.innerHTML = `<p class="hinweis">Anhänge konnten nicht gelesen werden.</p>`; return; }
+  if (entfernen) { box.hidden = !liste.length; if (!liste.length) { box.innerHTML = ""; return; } }
   if (!liste.length) { box.previousElementSibling?.remove(); box.remove(); return; }
-  box.innerHTML = liste.map((a, i) => `<button type="button" class="anh-kachel" data-anh="${i}" title="${esc(a.name)} öffnen">${anhangBild(a.name, a.contentType)}<span class="anh-name">${esc(a.name)}</span><small>${groesseText(a.size)}</small></button>`).join("");
+  const kachel = (a, i) => `<button type="button" class="anh-kachel" data-anh="${i}" title="${esc(a.name)} öffnen">${anhangBild(a.name, a.contentType)}<span class="anh-name">${esc(a.name)}</span><small>${groesseText(a.size)}</small></button>`;
+  box.innerHTML = liste.map((a, i) => entfernen ? `<div class="anh-huelle">${kachel(a, i)}<button type="button" class="anh-weg" data-anh-weg="${i}" aria-label="${esc(a.name)} entfernen">✕</button></div>` : kachel(a, i)).join("");
+  $$("[data-anh-weg]", box).forEach((b) => b.addEventListener("click", () => entfernen(liste[+b.dataset.anhWeg])));
+  const istDatei = (x) => !x["@odata.type"] || x["@odata.type"] === "#microsoft.graph.fileAttachment";
   // Fotos: echtes Vorschaubild statt Symbol (nur kleine Dateien)
   liste.forEach(async (a, i) => {
-    if (anhangArt(a.name, a.contentType).k !== "bild" || (a.size || 0) > 4 * 1048576 || /heic|heif|tiff?/i.test(a.name)) return;
+    if (!istDatei(a) || anhangArt(a.name, a.contentType).k !== "bild" || (a.size || 0) > 4 * 1048576 || /heic|heif|tiff?/i.test(a.name)) return;
     try {
       const blob = await OUTLOOK.anhang(m.id, a.id); const url = URL.createObjectURL(blob);
       const bild = $(`[data-anh="${i}"] .anh-bild`, box); if (bild) { bild.classList.add("foto"); bild.style.backgroundImage = `url("${url}")`; }
@@ -1230,6 +1154,7 @@ async function anhaengeZeigen(m, dlg) {
   // Antippen zeigt den Anhang im Vollbild (C148); was sich nicht anzeigen lässt, kann dort heruntergeladen werden
   $$("[data-anh]", box).forEach((b) => b.addEventListener("click", () => {
     const x = liste[+b.dataset.anh];
+    if (!istDatei(x)) { status("Diesen Anhang (Link oder angehängte E-Mail) zeigt nur Outlook an.", true); return; }
     ANZEIGE.vollbild({ name: x.name, typ: x.contentType, holen: () => (x._inhalt ||= OUTLOOK.anhang(m.id, x.id).catch((e) => { x._inhalt = null; throw e; })) });
   }));
 }
@@ -1274,7 +1199,7 @@ function binde(main) {
   steuerBinden(main);
   $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
-  $$("[data-entwurf]", main).forEach((b) => b.addEventListener("click", () => entwurfOeffnen(b.dataset.entwurf)));
+  $$("[data-entwurf]", main).forEach((b) => b.addEventListener("click", () => ENTWURF.oeffnen(b.dataset.entwurf)));
   $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));
   $("#kamera-scan", main)?.addEventListener("click", () => SCANNER.starten());
   $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
@@ -1326,7 +1251,7 @@ async function originaleMitnehmen(alt, ordner, neu) {
 }
 function neuenScanPruefen(pdf, text, seiten, fertig, fotos = []) {
   const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig, fotos };
-  try { d.vorschlag = REGELN.vorschlag(d, { text }, REGELN.lernen(S.status, S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
+  try { d.vorschlag = REGELN.vorschlag(d, { text }, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
   pruefen(d);
 }
 /* C147: Aus einem Scan per E-Mail antworten. Empfänger aus dem Text ist nur ein Vorschlag; gesendet wird erst nach
@@ -1452,7 +1377,7 @@ function zeigeLogin(text) {
   $("#btn-login").addEventListener("click", () => AUTH.anmelden());
 }
 async function neuLaden() {
-  try { await allesLaden(); render(); regelnAnwenden(); }
+  try { await allesLaden(); render(); regelnAnwenden(); ordnerAbgleichen(); }
   catch (e) { if (e instanceof NichtAngemeldet) zeigeLogin(); else fehler(e); }
 }
 // Regeln: für Scans ohne Claude-Vorschlag sofort einen Vorschlag aus bisherigen Ablagen bilden (kein Verbrauch, nichts wird bewegt)
@@ -1466,9 +1391,14 @@ async function regelnAnwenden() {
   if (!offen.length) return;
   S.regelLaeuft = true;
   const neuZeichnen = () => { if (zeigtPost() && postOrdner() === "eingang" && !blattOffen()) postNeuZeichnen(); };
-  try { await REGELN.anwenden(offen, S.status, S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }, ordnerListe()); }
+  try { await REGELN.anwenden(offen, MERK.statusHeute(), S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }, ordnerListe()); }
   catch (e) { console.warn("Regeln", e); }
   finally { S.regelLaeuft = false; neuZeichnen(); }
+}
+// Verschobene oder umbenannte Ordner erkennen (C146); ändert sich ein Vorschlag, wird neu gezeichnet
+async function ordnerAbgleichen() {
+  if (!(await MERK.abgleich())) return;
+  S.regel = {}; if (!blattOffen()) render(); regelnAnwenden();
 }
 async function start() {
   $("#stand").textContent = "Laden …";
@@ -1477,7 +1407,7 @@ async function start() {
     if (!LS.get("token", null)) { zeigeLogin(); return; }
     await allesLaden();
     render();
-    regelnAnwenden();
+    regelnAnwenden(); ordnerAbgleichen();
     geteilteHochladen().catch(fehler);
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
@@ -1498,7 +1428,7 @@ addEventListener("hashchange", () => { S.postFehler = false; render(); scrollTo(
 // Beim Zurückkehren in die App frisch laden (nicht, solange ein Blatt offen ist)
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && S.status && !blattOffen() && Date.now() - S.geladenUm > 60 * 1000) neuLaden();
-  if (!document.hidden) postAbgleich();
+  if (!document.hidden) { postAbgleich(); BAUM.auffrischen(); }
 });
 addEventListener("online", postAbgleich);
 if (!location.hash) alteAdresse();
