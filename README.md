@@ -4,6 +4,7 @@ Web-App für das Handy: Gescannte Dokumente prüfen, To-Dos abarbeiten und nach 
 
 - **Eingang:** neue Scans aus `OneDrive/Scans` mit Vorschlag für Dateiname, Ordner und To-Do
 - **Zwei Orte:** optional zusätzlich eine Kopie in einem zweiten Ordner (z. B. Belege + Steuern)
+- **EÜR (C105):** liegt der Zielordner unter „Business“, lässt sich der Beleg im selben Fenster in die EÜR-Excel buchen (`euer.js`, Datei je Jahr in `eurOrdner`). Gerechnet wird nur in Excel. Test: `tests/euer-c105-test.js` im Repo der Startseite.
 - **To-Dos:** Dokumente mit offener Aufgabe, nach Frist sortiert; nach „Erledigt“ ein Ablagevorschlag
 - **Mehr:** Testmodus, Protokoll, Darstellung, Konto
 
@@ -107,6 +108,15 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 - Unter jedem Ordnerfeld steht die echte OneDrive-Struktur als Baum, sofort offen (beim zweiten Ordner auf Knopfdruck). Name antippen wählt und klappt auf, der Pfeil klappt nur.
 - Gemerkte Ordner werden über ihre OneDrive-Kennung verfolgt: `status.json` › `ordnerIds` (Pfad klein → Kennung, nur ergänzt). Gibt es den gemerkten Pfad noch, gilt er; fehlt er, sucht die App den Ordner über die Kennung. Abgleich höchstens alle 10 Minuten, nur lesend.
 - Wird ein Ordner verschoben, während ein Fenster offen ist, kommt der neue Ort ins Feld und muss noch einmal bestätigt werden.
+
+## Dateiname vor dem Senden bestätigen (C158)
+- Wird eine gesendete E-Mail abgelegt, zeigt „Vor dem Senden“ neben dem Ordner auch den Dateinamen (Vorschlag: Datum + Betreff). Ohne Haken „Dateiname geprüft und richtig“ oder eigene Änderung wird nicht gesendet. Gilt für Antworten, Entwürfe und „Per E-Mail antworten“.
+
+## Vorhandene Dateien im gewählten Ordner (C160)
+- Unter dem Ordnerbaum stehen die Dateien des gewählten Ordners, neueste zuerst (höchstens 100), nur lesend. Antippen übernimmt den Namen als Vorlage ins Namensfeld; Datum und Endung des eigenen Dokuments bleiben. Beim Senden muss der übernommene Name noch bestätigt werden (C158).
+
+## Datum in den Listen (C159)
+- Eingang, Entwürfe und Gesendet zeigen immer Wochentag und Datum („Mo 21.12.“), heute zusätzlich die Uhrzeit, ab etwa zehn Monaten mit Jahr.
 
 ## Entwürfe bearbeiten (C153, `entwurf.js`)
 - Liste mit Suche, Filter „Mit Anhang“ und Dateinamen. Im Entwurf: An, Cc, Betreff, Text, Anhänge ansehen, anfügen (Gerät oder Scan) und entfernen, löschen, senden.

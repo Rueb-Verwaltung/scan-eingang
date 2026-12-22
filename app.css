@@ -564,6 +564,13 @@ details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
 .ob-zeile.gewaehlt .ob-name { font-weight: 600; }
 .ob-zeile.gewaehlt .ob-name::after { content: "✓"; margin-left: auto; }
 .ob-zeile button:focus-visible { outline: 2px solid var(--akzent); outline-offset: -2px; }
+.ob-dateien { border-top: 1px solid var(--linie, rgba(127,127,127,.3)); }
+.ob-dateien .leise { margin: 0; padding: 4px 12px 12px; color: var(--text-2); font-size: 14px; }
+.ob-dateien-kopf { margin: 0; padding: 10px 12px 6px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.ob-dateien-kopf small { display: block; font-weight: 400; color: var(--text-2); }
+.ob-dateiliste { list-style: none; margin: 0; padding: 0; max-height: min(32vh, 280px); overflow-y: auto; }
+.ob-datei { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-top: 1px solid var(--linie, rgba(127,127,127,.2)); background: none; color: var(--text); font: inherit; font-size: 14px; line-height: 1.3; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ob-datei:focus-visible { outline: 2px solid var(--akzent); outline-offset: -2px; }
 .teil-ordner .ordner-wahl { padding: 6px 0 4px; }
 
 /* Kamera-Scan (C98) */
@@ -746,3 +753,12 @@ html.touch .ablage { display: none; }
 .lern-knopf b { font-size: 14px; font-weight: 600; }
 .lern-knopf small { font-size: 12px; color: var(--text-2); }
 .lern-knopf:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* EÜR (C105) */
+.eu-kacheln { grid-template-columns: repeat(3, 1fr); }
+.eu-kacheln b { font-size: 15px; }
+.eu-offen { margin-top: 8px; }
+.eu-richtung { margin: 8px 0 10px; }
+.eu-richtung[hidden] { display: none; }
+.eu-knoepfe { display: grid; gap: 8px; }
+.eu-knoepfe .knopf-reihe { margin: 0; }

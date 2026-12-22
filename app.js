@@ -1,5 +1,5 @@
 /* Scan-Eingang – Oberfläche.
-   Bereiche: Post (Mails und Scans, Entwürfe, Gesendet) · Steuer · Mehr. Aufgaben stehen gebündelt im Kalender. Alles Bedienbare unten (wie Real Cash).
+   Bereiche: Post (Mails und Scans, Entwürfe, Gesendet) · Steuer · EÜR · Mehr. Aufgaben stehen gebündelt im Kalender. Alles Bedienbare unten (wie Real Cash).
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
@@ -26,7 +26,7 @@ const ICON = {
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
-const BEREICHE = [["post", "Post"], ["steuer", "Steuer"], ["mehr", "Mehr"]];
+const BEREICHE = [["post", "Post"], ["steuer", "Steuer"], ["euer", "EÜR"], ["mehr", "Mehr"]];
 const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "post"; };
 // C149: „Eingang“ und „Post“ sind ein Menüpunkt. Alte Verweise auf #eingang (Startseite, Sprache, Anmeldung) öffnen Post › Eingang
 function alteAdresse() { if (location.hash === "#eingang" || !location.hash) { if (LS.get("postOrdner", "eingang") !== "eingang") LS.set("postOrdner", "eingang"); history.replaceState(history.state, "", "#post"); } }
@@ -58,7 +58,7 @@ function render() {
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
   if (zeigtPost() && S.post && S.postVon !== postOrdner()) S.post = null;   // anderer Outlook-Ordner als der geladene
-  main.innerHTML = (b === "post" ? viewPost : b === "steuer" ? viewSteuer : viewMehr)();
+  main.innerHTML = (b === "post" ? viewPost : b === "steuer" ? viewSteuer : b === "euer" ? viewEuer : viewMehr)();
   if (zeigtPost() && !S.post && !postLaedt && !S.postFehler) postLaden();
   binde(main);
   standAktuell();
@@ -283,7 +283,7 @@ const aktionenMeldung = (erg) => {
 
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 // Inhalt nur einmal laden: Vorschau und Vollbild teilen sich die Datei; nach einem Fehler neuer Versuch
-const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
+const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", id: d.neu ? "" : d.id, holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
 function pruefen(d) {
   const v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
   const hatTodo = !!v.todo;
@@ -309,15 +309,17 @@ function pruefen(d) {
       ${feldText("p-ordner", "Ordner", v.zielordner || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
       ${feldText("p-zweit", "Zusätzlich als Kopie in (optional)", v.zweitordner || "", 'list="ordnerliste" placeholder="leer lassen = nur ein Ort"')}
     </div>${ordnerDatalist()}
+    ${euerBlockHtml("pe")}
     <p class="vorschau" id="p-vorschau"></p>${d.neu ? `<button type="button" class="knopf" id="p-eingang">Noch nicht entscheiden: in den Eingang legen</button><p class="blatt-meldung" role="alert"></p>` : ""}`,
     `<button type="button" class="knopf" data-zu>${d.neu ? "Zurück" : "Abbrechen"}</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
   const dlg = blattOeffnen(html);
   ANZEIGE.vorschau($("#p-vorschaubild", dlg), scanQuelle(d));
   const kopieText = () => { const z = pfadSauber($("#p-zweit").value); return z ? ` Kopie in „${z}“.` : ""; };
+  let euer = null;
   const aktual = () => {
     const todo = $("#p-hat").checked;
     $("#p-todo").hidden = !todo;
-    $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Ablegen + Aufgabe" : "Ablegen");
+    $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Ablegen + Aufgabe" : "Ablegen") + (euer?.aktiv() ? " + EÜR" : "");
     const name = sichererName($("#p-name").value, d.name);
     const n = aktionenGewaehlt(dlg).length, akt = n ? ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.` : "";
     $("#p-vorschau").textContent = (d.neu ? `Wird erst mit „Ablegen“ als „${name}“ in „${$("#p-ordner").value || "–"}“ gespeichert, ${d.fotos.length === 1 ? "das Originalfoto" : "die Originalfotos"} dort im Unterordner „Original“.` : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.`) + `${kopieText()}${akt}`
@@ -328,6 +330,8 @@ function pruefen(d) {
   $("#p-mail", dlg)?.addEventListener("click", () => scanAntworten(d, v));
   $("#p-eingang")?.addEventListener("click", (e) => scanInEingang(d, e.currentTarget));
   aktual();
+  euer = euerBlock($("#pform"), () => [$("#p-ordner").value, $("#p-zweit").value], aktual);
+  euer.erkannt({ ...v, text: v.zusammenfassung || "" });
   kalenderBereiche().then((l) => { const f = $("#p-bereich-feld", dlg); if (f) f.outerHTML = bereichWahl("p-bereich", l, bereichRaten(`${v.zielordner || ""} ${v.dateiname || d.name} ${v.absender || ""}`, l)); });
   $("#pform").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -339,6 +343,7 @@ function pruefen(d) {
     if (!ein.zielordner) { status("Bitte einen Ordner angeben.", true); return; }
     if (ein.zweitordner && gleicherOrdner(ein.zweitordner, ein.zielordner)) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
     if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
+    try { ein.euer = euer.lesen(); } catch (err) { status(err.message, true); return; }
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
       if (!(await MERK.feldStimmt($("#p-ordner"), $("#p-zweit")))) { knopf.disabled = false; return; }
@@ -387,11 +392,13 @@ async function uebernehmen(d, v, ein, nrs = []) {
     if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
   });
   const aFehler = aktionenMeldung(erg);
-  if (aufgabeFehler) status("Abgelegt, aber die Aufgabe kam nicht in den Kalender: " + (aufgabeFehler.message || aufgabeFehler), true);
+  const buchung = ein.euer && !test ? await euerNachAblage(ein.euer, `${EUER.business(zielPfad) || !ein.zweitordner ? zielPfad : ein.zweitordner}/${ein.dateiname}`) : null;
+  if (buchung?.fehler) status(buchung.fehler, true);
+  else if (aufgabeFehler) status("Abgelegt, aber die Aufgabe kam nicht in den Kalender: " + (aufgabeFehler.message || aufgabeFehler), true);
   else if (kopieFehler) fehler(kopieFehler);
   else if (originalFehler) status(`Abgelegt, aber das Originalfoto liegt noch in „${CFG.eingang}/Original“: ` + (originalFehler.message || originalFehler), true);
   else if (aFehler) status("Abgelegt. " + aFehler, true);
-  else status(test ? "Test: nichts verschoben" : ein.todo ? "Abgelegt, Aufgabe im Kalender" : erg.length ? "Abgelegt und erledigt" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
+  else status(test ? "Test: nichts verschoben" : buchung ? `Abgelegt, ${buchung.text}` : ein.todo ? "Abgelegt, Aufgabe im Kalender" : erg.length ? "Abgelegt und erledigt" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
   await neuLaden();
 }
 
@@ -596,12 +603,11 @@ const initialen = (name, adresse) => { const t = String(name || adresse || "?").
 const farbton = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const avatar = (name, adresse, gross) => `<span class="post-avatar${gross ? " gross" : ""}" style="--ton:${farbton(adresse || name)}" aria-hidden="true">${esc(initialen(name, adresse))}</span>`;
 const tagAb = (iso) => { const d = new Date(iso); if (isNaN(d)) return null; const h = new Date(); h.setHours(0, 0, 0, 0); const t = new Date(d); t.setHours(0, 0, 0, 0); return Math.round((h - t) / 864e5); };
+// Immer Wochentag und Datum, heute zusätzlich die Uhrzeit (C159)
 function kurzDatum(iso) {
   const d = new Date(iso), n = tagAb(iso); if (n === null) return "";
-  if (n <= 0) return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  if (n === 1) return "Gestern";
-  if (n < 7) return d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
-  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", ...(n > 300 ? { year: "2-digit" } : {}) });
+  const tag = `${d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "")} ${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", ...(n > 300 ? { year: "2-digit" } : {}) })}`;
+  return n <= 0 ? `${tag} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : tag;
 }
 const tagGruppe = (iso) => { const n = tagAb(iso); return n === null ? "Älter" : n <= 0 ? "Heute" : n === 1 ? "Gestern" : n < 7 ? "Diese Woche" : n < 31 ? "Dieser Monat" : "Älter"; };
 function postListe(mails, datumFeld, zeile) {
@@ -679,10 +685,18 @@ function aufgabeFehlt(dlg) {
 }
 const datumKurz = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 /* C129: Beim Senden ebenso Pflichtwahl „In OneDrive ablegen?“ – Ordner vorgeschlagen (wie bei der Ablage), immer bestätigt */
-const ablageWahlHtml = (v) => `<div class="aw" id="ab"><span class="aw-frage">In OneDrive ablegen? <small>vor dem Senden wählen</small></span>
+// Dateiname ist Pflicht: Vorschlag aus dem Betreff, muss abgehakt oder selbst geändert werden
+const ablageWahlHtml = (v, betreff) => `<div class="aw" id="ab"><span class="aw-frage">In OneDrive ablegen? <small>vor dem Senden wählen</small></span>
   <div class="segment aw-seg" role="group" aria-label="In OneDrive ablegen">${[["ja", "Ablegen"], ["nein", "Nicht ablegen"]].map(([w, t]) => `<button type="button" data-ab="${w}" aria-pressed="false">${t}</button>`).join("")}</div>
-  <div id="ab-feld" hidden>${feldText("ab-ordner", "Ordner", v.pfad || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}${v.pfad ? `<p class="hinweis aw-hinweis">Vorschlag ${esc(v.grund)} – bitte prüfen</p>` : ""}</div></div>`;
+  <div id="ab-feld" hidden>${feldText("ab-ordner", "Ordner", v.pfad || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}${v.pfad ? `<p class="hinweis aw-hinweis">Vorschlag ${esc(v.grund)} – bitte prüfen</p>` : ""}
+    ${feldText("ab-name", "Dateiname der E-Mail", emlNameFuer(betreff), 'enterkeyhint="done"')}
+    <label class="post-alle" id="ab-name-zeile"><input type="checkbox" id="ab-name-ok"> Dateiname geprüft und richtig</label></div></div>`;
 function ablageWahlBinden(dlg) {
+  // Selbst geänderter Name gilt als bestätigt; das Feld zeigt danach genau den Namen, der gespeichert wird
+  const name = $("#ab-name", dlg), ok = $("#ab-name-ok", dlg);
+  name.addEventListener("input", () => { ok.checked = false; });
+  name.addEventListener("change", () => { name.value = emlNameSauber(name.value); ok.checked = !!name.value; if (ok.checked) $("#ab", dlg).classList.remove("fehlt"); });
+  ok.addEventListener("change", () => { if (ok.checked) $("#ab", dlg).classList.remove("fehlt"); });
   $$("[data-ab]", dlg).forEach((b) => b.addEventListener("click", () => {
     $$("[data-ab]", dlg).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     $("#ab-feld", dlg).hidden = b.dataset.ab !== "ja";
@@ -695,6 +709,14 @@ function ablageWahl(dlg) {
   if (!w) return null;
   if (w === "nein") return "";
   return pfadSauber($("#ab-ordner", dlg).value || "") || null;
+}
+// Bestätigter Dateiname der E-Mail · "" = leer oder noch nicht bestätigt
+const ablageName = (dlg) => $("#ab-name-ok", dlg).checked ? emlNameSauber($("#ab-name", dlg).value) : "";
+function ablageNameFehlt(dlg) {
+  const el = $("#ab", dlg), name = $("#ab-name", dlg), leer = !emlNameSauber(name.value); el.classList.add("fehlt");
+  $("#ab-name-zeile", dlg).scrollIntoView({ block: "nearest" });
+  status(leer ? "Bitte einen Dateinamen für die E-Mail eingeben." : "Bitte den Dateinamen der E-Mail bestätigen oder ändern.", true);
+  if (leer) name.focus();
 }
 function ablageFehlt(dlg) {
   const el = $("#ab", dlg); el.classList.add("fehlt"); el.scrollIntoView({ block: "nearest" });
@@ -728,6 +750,11 @@ function anhangFehlt(dlg) {
 }
 async function ordnerDa(pfad) { let e = null; try { e = await OD.element(pfad); } catch { e = null; } return !!(e && e.folder); }
 const emlNameFuer = (betreff) => sichererName(`${plusTageIso(0)} ${betreff || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
+// Eingegebener Name: nur unerlaubte Zeichen weg, Endung immer .eml; leer bleibt leer
+const emlNameSauber = (name) => {
+  const n = String(name || "").trim().replace(/(\.eml)+$/i, "").slice(0, 150);
+  return n.replace(/[\\/:*?"<>|#%.\s]/g, "") ? sichererName(`${n}.eml`, "x.eml") : "";
+};
 // Gesendete E-Mail als .eml ablegen und den Ordner für diese Adresse/Domain merken
 async function gesendetAblegen(ordner, datei, adresse) {
   await OD.ordnerSicher(ordner);
@@ -740,8 +767,8 @@ async function gesendetAblegen(ordner, datei, adresse) {
   return { id: erg?.id || "", name: erg?.name || datei.name, ordner };
 }
 // Senden eines Entwurfs mit Kopie: vorher eine Fassung sichern, danach die echte aus „Gesendet“ ablegen
-async function sendenUndAblegen(entwurf, ordner, adresse) {
-  const name = emlNameFuer(entwurf.subject);
+async function sendenUndAblegen(entwurf, ordner, adresse, dateiname) {
+  const name = dateiname || emlNameFuer(entwurf.subject);
   const vorab = ordner ? await OUTLOOK.emlDatei(entwurf, name) : null;
   await OUTLOOK.entwurfSenden(entwurf.id);
   const gesendet = await OUTLOOK.gesendeteSuchen(entwurf.internetMessageId, ordner ? 6 : 2).catch(() => null);
@@ -755,16 +782,16 @@ async function sendenUndAblegen(entwurf, ordner, adresse) {
 const gesendetBezug = (erg, betreff) => erg.abgelegt ? { art: "mail", id: erg.abgelegt.id, name: erg.abgelegt.name, ordner: erg.abgelegt.ordner, titel: betreff || "E-Mail" }
   : erg.gesendet?.webLink ? { art: "mail", url: erg.gesendet.webLink, titel: betreff || "E-Mail" } : null;
 const sendText = (wahl, erg, ordner) => ["Gesendet", wahl === "keine" ? "ohne Aufgabe" : `Aufgabe am ${datumKurz(wahl)}`,
-  ordner ? (erg?.abgelegt ? `abgelegt in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
+  ordner ? (erg?.abgelegt ? `abgelegt als „${erg.abgelegt.name}“ in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
 /* C130: Die zwei Entscheidungen ploppen beim Tippen auf „Senden“ auf – ohne sie wird nicht gesendet.
    C131: Bei Antworten auf Mails mit Anhängen zuerst die Frage „Anhänge mitschicken?“; nurAnhaenge = nur diese Frage (Entwurf).
-   Ergebnis: { wahl, ordner, anhaenge } oder null (abgebrochen). */
+   Ergebnis: { wahl, ordner, dateiname, anhaenge } oder null (abgebrochen). */
 function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = false }) {
   return new Promise((fertig) => {
     const dlg = $("#dlg2"); let ergebnis = null, neuBestaetigt = "";
     const mitAnh = anhaenge.length > 0;
     blattOeffnen(blattHtml(nurAnhaenge ? "Als Entwurf speichern" : "Vor dem Senden",
-      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${mitAnh ? anhangWahlHtml(anhaenge) : ""}${nurAnhaenge ? "" : aufgabeWahlHtml() + ablageWahlHtml(vorschlag || {})}<p class="hinweis" id="sf-hinweis" hidden></p>`,
+      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${mitAnh ? anhangWahlHtml(anhaenge) : ""}${nurAnhaenge ? "" : aufgabeWahlHtml() + ablageWahlHtml(vorschlag || {}, betreff)}<p class="hinweis" id="sf-hinweis" hidden></p>`,
       `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="sf-senden">${nurAnhaenge ? "Entwurf speichern" : "Senden"}</button>`, "sfform"), { dlg });
     if (mitAnh) anhangWahlBinden(dlg);
     if (!nurAnhaenge) { aufgabeWahlBinden(dlg); ablageWahlBinden(dlg); }
@@ -777,6 +804,8 @@ function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = fal
       if (!wahl) return aufgabeFehlt(dlg);
       const ordner = ablageWahl(dlg);
       if (ordner === null) return ablageFehlt(dlg);
+      const dateiname = ordner ? ablageName(dlg) : "";
+      if (ordner && !dateiname) return ablageNameFehlt(dlg);
       if (ordner && neuBestaetigt !== ordner && !(await MERK.feldStimmt($("#ab-ordner", dlg)))) return;
       if (ordner && neuBestaetigt !== ordner && !(await ordnerDa(ordner))) {
         neuBestaetigt = ordner;
@@ -784,7 +813,7 @@ function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = fal
         $("#sf-senden", dlg).textContent = "Ordner anlegen + senden";
         return;
       }
-      ergebnis = { wahl, ordner, anhaenge: anh }; dlg.close();
+      ergebnis = { wahl, ordner, dateiname, anhaenge: anh }; dlg.close();
     });
     dlg.addEventListener("close", () => fertig(ergebnis), { once: true });
   });
@@ -873,7 +902,7 @@ async function mailOeffnen(id) {
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
     const w = await sendenFragen({ betreff: `AW: ${m.subject || ""}`, an: absender.name || absender.address, vorschlag: mailOrdnerVorschlag(absender.address, absender.name, m.subject), anhaenge: await originalAnhaenge(m) });
     if (!w) { status("Nicht gesendet."); return; }
-    const { wahl, ordner, anhaenge } = w;
+    const { wahl, ordner, dateiname, anhaenge } = w;
     try {
       const alle = !!$("#p-alle", dlg)?.checked;
       let erg = null;
@@ -882,7 +911,7 @@ async function mailOeffnen(id) {
         const entwurf = await OUTLOOK.antwortEntwurf(m.id, text, alle);
         if (!entwurf?.id) throw new Error("Antwort nicht angelegt.");
         if (anhaenge.length) { status(`Anhänge werden übernommen (${anhaenge.length}) …`); await OUTLOOK.anhaengeKopieren(m.id, entwurf.id, anhaenge); }
-        if (ordner) erg = await sendenUndAblegen(entwurf, ordner, absender.address);
+        if (ordner) erg = await sendenUndAblegen(entwurf, ordner, absender.address, dateiname);
         else await OUTLOOK.entwurfSenden(entwurf.id);
       } else await OUTLOOK.antworten(m.id, text, alle);
       if (wahl !== "keine") {
@@ -1017,6 +1046,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         <span class="teil-text"><b>${t.art === "mail" ? "E-Mail selbst" : esc(t.anh.name)}</b><small>${t.art === "mail" ? "als .eml, mit allen Anhängen" : groesseText(t.groesse)}</small></span></label>
       <div class="teil-ordner" data-to="${i}"><input type="text" class="teil-feld teil-name" data-tn="${i}" aria-label="Dateiname" data-kein-diktat value="${esc(t.name)}"><button type="button" class="knopf-text klein" data-anders="${i}">Anderer Ordner</button><input type="text" class="teil-feld" data-tf="${i}" list="ordnerliste" placeholder="Ordner für diesen Teil" hidden></div>
     </li>`).join("")}</ul>
+    ${euerBlockHtml("ae")}
     <h3 class="post-abschnitt">${ic("todos")}Aufgabe im Kalender</h3>
     <label class="post-alle"><input type="checkbox" id="a-auf" ${aufVorab ? "checked" : ""}> Aufgabe daraus machen – die E-Mail hängt an</label>
     <div class="feldgruppe" id="a-auf-felder" ${aufVorab ? "" : "hidden"}>
@@ -1032,9 +1062,10 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const gewaehlt = () => teile.map((t, i) => ({ ...t, name: nameVon(t, i), i })).filter((t) => $(`[data-teil="${t.i}"]`, dlg).checked);
   const ordnerVon = (t) => { const f = $(`[data-tf="${t.i}"]`, dlg); return pfadSauber(!f.hidden && f.value.trim() ? f.value : feld.value); };
   let stand = null, lauf = 0;
+  let euer = null;
   const pruefen = async () => {
     const pfad = pfadSauber(feld.value), nr = ++lauf;
-    stand = null; feld._baum?.folgen();
+    stand = null; feld._baum?.folgen(); euer?.folgen();
     if (!pfad) { pruef.textContent = v.pfad ? "" : "Kein Vorschlag – bitte Ordner wählen"; return; }
     pruef.textContent = "Ordner wird geprüft …";
     const r = await MERK.nachsehen(pfad);
@@ -1048,7 +1079,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     $("#a-haupt", dlg).hidden = !g.length;
     $$("[data-to]", dlg).forEach((x) => { x.hidden = !$(`[data-teil="${x.dataset.to}"]`, dlg).checked; });
     $("#a-auf-felder", dlg).hidden = !auf;
-    const teileText = [g.length ? `${g.length === 1 ? "1 Teil" : g.length + " Teile"} ablegen` : "", auf ? "Aufgabe" : "", arch ? "archivieren" : ""].filter(Boolean);
+    const teileText = [g.length ? `${g.length === 1 ? "1 Teil" : g.length + " Teile"} ablegen` : "", euer?.aktiv() ? "EÜR" : "", auf ? "Aufgabe" : "", arch ? "archivieren" : ""].filter(Boolean);
     ok.textContent = teileText.length ? teileText.join(" + ").replace(/^./, (c) => c.toUpperCase()) : "Bitte etwas wählen";
     ok.disabled = !teileText.length;
   };
@@ -1071,6 +1102,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   $("#aform", dlg).addEventListener("change", (e) => beruehrt.add(e.target));
   const setzen = (el, wert) => { if (el && wert && !beruehrt.has(el)) { el.value = wert; return true; } return false; };
   pruefen(); aktual();
+  euer = euerBlock($("#aform", dlg), () => gewaehlt().map(ordnerVon), aktual);
+  euer.erkannt({ datum, absender: absText, text: m.subject || "" });
   mailAuswerten(m, anh).then((erg) => {
     const form = $("#aform", dlg), box = form && $("#a-empf", form);
     if (!box || !box.isConnected || !dlg.contains(feld)) return;   // Fenster inzwischen zu oder anderes offen
@@ -1088,6 +1121,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       const auf = $("#a-auf", dlg);
       if ((h.fristImText || h.betrag) && (h.anhang || h.typ !== "angebot") && !beruehrt.has(auf) && !(g0?.art === "beleg" && !g0.aufgabe && (g0.quelle === "gelernt" || !h.fristImText))) auf.checked = true;
     }
+    euer.erkannt({ ...h, absender: absText });
     const satz = [`Erkannt: ${h.typName || "bekannter Absender"}${h.betrag ? `, ${h.betrag.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : ""}${h.anhang ? ` (aus „${h.anhang}“)` : ""}.`,
       h.todo ? `To-Do: ${h.todo.text}${h.todo.frist ? " bis " + h.todo.frist.split("-").reverse().join(".") : ""}.` : "", h.fachhinweis || ""].filter(Boolean).join(" ");
     box.innerHTML = `<span class="lbl">Empfehlung (Regel, ohne Claude)</span><p>${esc(satz + rest)}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span>`;
@@ -1100,6 +1134,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const archiv = $("#a-archiv", dlg).checked;
     if (g.some((t) => !t.ordner)) { status("Bitte einen Ordner angeben.", true); feld.focus(); return; }
     if (auf && !auf.titel) { status("Bitte eintragen, was zu tun ist.", true); return; }
+    let buchung = null;
+    try { buchung = euer.lesen(); } catch (err) { status(err.message, true); return; }
     ok.disabled = true;
     // Ordner prüfen; umgezogene neu bestätigen, fehlende nach einer Rückfrage anlegen
     if (g.length && !(await MERK.feldStimmt(...new Set(g.map((t) => { const f = $(`[data-tf="${t.i}"]`, dlg); return !f.hidden && f.value.trim() ? f : feld; }))))) { ok.disabled = false; return; }
@@ -1121,7 +1157,9 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         let eml = abgelegt.find((x) => x.art === "mail");
         if (!eml) { await OD.ordnerSicher(CFG.kalenderAnhaenge); const erg = await OD.hochladen(CFG.kalenderAnhaenge, await OUTLOOK.emlDatei(m, emlName)); eml = { id: erg?.id || "", name: erg?.name || emlName, ordner: CFG.kalenderAnhaenge }; }
         await kalenderSchreiben("Post", { titel: auf.titel.slice(0, 140), datum: auf.frist, bereich: auf.bereich, notiz: `E-Mail von ${absText} vom ${mailDatum(m.receivedDateTime)}${abgelegt.length ? `\nAbgelegt: ${abgelegt.map((x) => `${x.name} → ${x.ordner}`).join("; ")}` : ""}`,
-          bezug: { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" } });
+          bezug: { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" },
+          // C157: einzeln abgelegte Anhänge hängen ebenfalls an der Aufgabe
+          anlagen: abgelegt.filter((x) => x.art !== "mail" && x.id).map((x) => ({ art: "datei", id: x.id, name: x.name, ordner: x.ordner })) });
       }
       const adr = String(absender.address || "").toLowerCase(), dom = adr.includes("@") && !FREEMAIL.test(adr) ? "@" + adr.split("@")[1] : "";
       const haupt = abgelegt.length ? pfadSauber(feld.value) || abgelegt[0].ordner : "";
@@ -1133,8 +1171,12 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: abgelegt.map((x) => x.name).join(", "), ordner: haupt || undefined, teile: abgelegt.length ? abgelegt.map((x) => ({ name: x.name, ordner: x.ordner })) : undefined, kalender: auf ? true : undefined, archiviert: archiv || undefined, todo: false, test: false, wer: konto()?.name || "", mail: true });
         LERNEN.eintragen(s, m, absender, tat);
       }).then(() => { MERK.abgleich(); });
-      const text = [abgelegt.length ? `${abgelegt.length === 1 ? "1 Teil" : abgelegt.length + " Teile"} abgelegt` : "", auf ? "Aufgabe im Kalender" : "", archiv ? "archiviert" : ""].filter(Boolean).join(", ");
+      // Beleg in der EÜR ist der Anhang im Business-Ordner, sonst die E-Mail selbst
+      const beleg = buchung && [...abgelegt].filter((x) => EUER.business(x.ordner)).sort((a, b) => (a.art === "mail") - (b.art === "mail"))[0];
+      const eu = beleg ? await euerNachAblage(buchung, `${beleg.ordner}/${beleg.name}`) : null;
+      const text = [abgelegt.length ? `${abgelegt.length === 1 ? "1 Teil" : abgelegt.length + " Teile"} abgelegt` : "", auf ? "Aufgabe im Kalender" : "", eu?.text || "", archiv ? "archiviert" : ""].filter(Boolean).join(", ");
       if (archiv) { await OUTLOOK.archivieren(m.id); if (tat.tu === "archiv") LERNEN.merken(m, absender, tat); nachArchiv(text); } else nachOhneArchiv(text);
+      if (eu?.fehler) status(eu.fehler, true);
     } catch (e) { fehler(e); }
   });
 }
@@ -1167,7 +1209,11 @@ async function anhaengeZeigen(m, dlg, entfernen = null) {
   $$("[data-anh]", box).forEach((b) => b.addEventListener("click", () => {
     const x = liste[+b.dataset.anh];
     if (!istDatei(x)) { status("Diesen Anhang (Link oder angehängte E-Mail) zeigt nur Outlook an.", true); return; }
-    ANZEIGE.vollbild({ name: x.name, typ: x.contentType, holen: () => (x._inhalt ||= OUTLOOK.anhang(m.id, x.id).catch((e) => { x._inhalt = null; throw e; })) });
+    const quelle = (y) => ({ name: y.name, typ: y.contentType, holen: () => (y._inhalt ||= OUTLOOK.anhang(m.id, y.id).catch((e) => { y._inhalt = null; throw e; })) });
+    // Fotos, Videos und Ton im Medien-Player (C118), alle aus dieser Mail zum Durchwischen; PDF und Text wie bisher
+    const medien = window.RB_MEDIEN ? liste.filter((y) => istDatei(y) && RB_MEDIEN.istMedium({ name: y.name || "", typ: y.contentType })) : [];
+    if (medien.includes(x)) return RB_MEDIEN.zeigen(medien.map(quelle), medien.indexOf(x));
+    ANZEIGE.vollbild(quelle(x));
   }));
 }
 
@@ -1210,6 +1256,7 @@ function binde(main) {
   $("#post-suche", main)?.addEventListener("input", postFiltern);
   $$("[data-post-filter]", main).forEach((b) => b.addEventListener("click", () => { $$("[data-post-filter]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); postFiltern(); }));
   steuerBinden(main);
+  euerBinden(main);
   $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
   $$("[data-entwurf]", main).forEach((b) => b.addEventListener("click", () => ENTWURF.oeffnen(b.dataset.entwurf)));
@@ -1325,7 +1372,7 @@ function scanAntworten(d, v) {
       status("Wird gesendet …");
       if (w.wahl !== "keine") await OUTLOOK.kennzeichnen(entwurf.id, w.wahl).catch(() => {});
     } catch (err) { knoepfe(false); fehler(err); return; }
-    try { erg = await sendenUndAblegen(entwurf, w.ordner, e.an[0]); }
+    try { erg = await sendenUndAblegen(entwurf, w.ordner, e.an[0], w.dateiname); }
     catch (err) { dlg.close(); fehler(new Error(`${err.message || err} – der Entwurf liegt unter Post › Entwürfe.`)); return; }
     let ohneAufgabe = false;
     if (w.wahl !== "keine") {
