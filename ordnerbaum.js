@@ -28,7 +28,7 @@ const MERK = (() => {
     };
     const s = S.status || {}, v = S.vorschlaege || {};
     Object.values(s.mailOrdner || {}).forEach(dazu);
-    Object.values(s.gewohnheiten || {}).forEach((g) => (g.letzte || []).forEach((x) => dazu(x.ordner)));   // C154
+    Object.values(s.gewohnheiten || {}).forEach((g) => (g.letzte || []).forEach((x) => dazu(x.ordner)));   // C155
     for (const x of [...(s.protokoll || []).slice().reverse(), ...Object.values(s.todos || {}), ...(v.vorschlaege || [])]) { dazu(x.ordner); dazu(x.zielordner); dazu(x.zweitordner); (x.teile || []).forEach((t) => dazu(t.ordner)); }
     (v.ordner || []).forEach(dazu);
     return [...m].slice(0, MAX);

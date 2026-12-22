@@ -738,7 +738,7 @@ html.touch .ablage { display: none; }
 .anh-weg { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: var(--text); font-size: 14px; cursor: pointer; }
 .anh-weg:focus-visible { outline: 2px solid var(--akzent); outline-offset: -4px; }
 
-/* C154: gelernter Vorschlag als Knopf unter der E-Mail */
+/* C155: gelernter Vorschlag als Knopf unter der E-Mail */
 .lern-knopf { display: flex; align-items: center; gap: 10px; width: calc(100% - 52px); margin: -4px 0 12px 52px; min-height: 44px; padding: 7px 12px; border: 1px solid var(--linie); border-radius: 12px; background: var(--flaeche-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .lern-knopf svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--marke); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .lern-knopf span { min-width: 0; }

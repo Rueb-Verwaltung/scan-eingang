@@ -541,7 +541,7 @@ async function postLaden(still = false) {
       const geaendert = !S.post || postSpur(S.post) !== postSpur(neu);
       S.post = neu; S.postVon = ordner; S.postStand = Date.now(); S.postFehler = false;
       if (zeigtPost()) { if (!still || geaendert) postNeuZeichnen(); else postStandZeigen(); }
-      if (ordner === "eingang") LERNEN.nachschlagen(neu).then((da) => { if (da && zeigtPost() && postOrdner() === "eingang" && !blattOffen()) postNeuZeichnen(); });   // C154
+      if (ordner === "eingang") LERNEN.nachschlagen(neu).then((da) => { if (da && zeigtPost() && postOrdner() === "eingang" && !blattOffen()) postNeuZeichnen(); });   // C155
     } else if (zeigtPost() && (!still || !S.post)) postNeuZeichnen();
     auftragAusfuehren();
   }
@@ -989,7 +989,7 @@ async function mailAuswerten(m, anh) {
    Aufgabe im Kalender (die E-Mail hängt als .eml an), in Outlook archivieren. modus: "ablage" | "aufgabe" | "archiv" */
 async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   absender = echterAbsender(m, absender);
-  // C154: Was bei diesem Absender und dieser Art zuletzt getan wurde, geht dem allgemeinen Ordner je Absender vor
+  // C155: Was bei diesem Absender und dieser Art zuletzt getan wurde, geht dem allgemeinen Ordner je Absender vor
   const g0 = LERNEN.fuer(m, absender), v = g0?.ordner ? { pfad: g0.ordner, grund: LERNEN.grund(g0) } : mailOrdnerVorschlag(absender.address, absender.name, m.subject);
   const dlg = $("#dlg2");
   let anh = m._anh;

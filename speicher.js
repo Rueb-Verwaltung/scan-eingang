@@ -321,7 +321,7 @@ const OUTLOOK = {
     if (!e?.id) throw new Error("Entwurf nicht angelegt.");
     return e;
   },
-  // C154: Weiterleitung als Entwurf (Anhänge und Verlauf übernimmt Outlook)
+  // C155: Weiterleitung als Entwurf (Anhänge und Verlauf übernimmt Outlook)
   async weiterleitenEntwurf(id, an = []) {
     const e = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/createForward`, { method: "POST", body: an.length ? { toRecipients: an } : {} });
     if (!e?.id) throw new Error("Weiterleitung nicht angelegt.");

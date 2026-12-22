@@ -1,4 +1,4 @@
-/* Büro – aus Peters Arbeit mit E-Mails lernen (C154), ohne KI.
+/* Büro – aus Peters Arbeit mit E-Mails lernen (C155), ohne KI.
    Gemerkt wird je Absender und Art (Beleg, Mahnung, Sonstiges), was zuletzt getan wurde: ablegen, Aufgabe, weiterleiten,
    archivieren, löschen. Daraus wird ein Vorschlag als Knopf an der E-Mail. Von allein passiert nie etwas.
    Belege von Anbietern, die hier noch nie bearbeitet wurden: Die App sucht im OneDrive den neuesten Beleg desselben

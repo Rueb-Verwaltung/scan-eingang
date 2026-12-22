@@ -50,7 +50,7 @@ Eingang → „Dokument scannen“. Alles läuft auf dem Gerät und nur im Arbei
 | `scan-rechnen.js` | Rechenteil: Blatt finden (Kantenlinien und Papierfläche), Seitenverhältnis, gebogene Kanten und Textzeilen glätten |
 | `scan-seite.js` | ein Foto → eine fertige Seite |
 | `scan-werker.js` | dasselbe im Hintergrund-Prozess, damit die Kamera flüssig bleibt |
-| `kamera.js` | Darstellung „Wie digital“ / Schwarzweiß / Foto, Texterkennung, PDF |
+| `kamera.js` | Darstellung „Wie digital“ / Schwarzweiß / Farbfoto (jeder neue Scan beginnt mit „Wie digital“), Texterkennung, PDF |
 
 Das PDF enthält nur die aufbereiteten Seiten mit Textebene. Die Originalfotos liegen unverändert im Unterordner „Original“ des bestätigten Ordners, mit demselben Namen wie das PDF („Name.jpg“, bei mehreren „Name - Foto 1.jpg“). Ging der Scan erst in den Eingang, ziehen die Fotos beim Ablegen mit um. Aufbereitet werden nur Form, Helligkeit und Farbe; Zeichen werden nie ergänzt. Ist ein Blatt nicht sicher erkannt, steht „Kanten prüfen“ an der Seite, und die Automatik löst nicht aus.
 Ohne Kamerafreigabe öffnet der Auslöser ersatzweise die Kamera-App; ob diese das Foto selbst speichert, bestimmt das Handy.
@@ -112,5 +112,5 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 - Liste mit Suche, Filter „Mit Anhang“ und Dateinamen. Im Entwurf: An, Cc, Betreff, Text, Anhänge ansehen, anfügen (Gerät oder Scan) und entfernen, löschen, senden.
 - Schließen speichert Änderungen in den Outlook-Entwurf, wie in Outlook. Es werden nur geänderte Felder geschrieben. Der zitierte Verlauf bleibt im Original; formatierter Text ist bis zur Bestätigung gesperrt.
 
-## Aus der Bearbeitung lernen (C154, `lernen.js`)
+## Aus der Bearbeitung lernen (C155, `lernen.js`)
 Ohne KI. Je Absender und Art (Beleg, Mahnung, Sonstiges) merkt sich die App in `status.json › gewohnheiten` die letzten fünf Bearbeitungen und zeigt daraus einen Vorschlag als Knopf an der E-Mail: ablegen, Aufgabe, weiterleiten, archivieren, löschen. Archivieren und Löschen erst nach zwei gleichen Bearbeitungen in Folge. Bei Belegen neuer Anbieter wird im OneDrive der neueste Beleg desselben Anbieters gesucht (nur lesend) und dessen Ordner und Namensformat vorgeschlagen. Ablegen, Löschen und Weiterleiten werden immer bestätigt. Abschalten je Absender unter Mehr › Gelernte Vorschläge.
