@@ -43,11 +43,15 @@
     return meta && meta["@microsoft.graph.downloadUrl"];
   }
   let pdfjs = null;
-  async function pdfText(url) {
+  async function pdfBibliothek() {
     if (!pdfjs) {
       pdfjs = await import("./vendor/pdfjs/pdf.min.mjs");
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.mjs", location.href).href;
     }
+    return pdfjs;
+  }
+  async function pdfText(url) {
+    await pdfBibliothek();
     const doc = await pdfjs.getDocument({ ...(typeof url === "string" ? { url } : { data: url }), isEvalSupported: false }).promise;
     let text = "";
     for (let i = 1; i <= Math.min(doc.numPages, 2) && text.length < MAX_TEXT; i++) {
@@ -320,5 +324,5 @@
     return erg;
   }
 
-  window.REGELN = { textVon, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
+  window.REGELN = { pdfBibliothek, textVon, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
 })();

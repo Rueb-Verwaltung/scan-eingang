@@ -1,5 +1,5 @@
 /* Scan-Eingang – Oberfläche.
-   Bereiche: Eingang · Post · Steuer · Mehr. Aufgaben stehen gebündelt im Kalender. Alles Bedienbare unten (wie Real Cash).
+   Bereiche: Post (Mails und Scans, Entwürfe, Gesendet) · Steuer · Mehr. Aufgaben stehen gebündelt im Kalender. Alles Bedienbare unten (wie Real Cash).
    Nichts wird verschoben oder umbenannt ohne Bestätigung; im Testmodus gar nichts. */
 "use strict";
 
@@ -26,8 +26,10 @@ const ICON = {
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
-const BEREICHE = [["eingang", "Eingang"], ["post", "Post"], ["steuer", "Steuer"], ["mehr", "Mehr"]];
-const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "eingang"; };
+const BEREICHE = [["post", "Post"], ["steuer", "Steuer"], ["mehr", "Mehr"]];
+const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "post"; };
+// C149: „Eingang“ und „Post“ sind ein Menüpunkt. Alte Verweise auf #eingang (Startseite, Sprache, Anmeldung) öffnen Post › Eingang
+function alteAdresse() { if (location.hash === "#eingang" || !location.hash) { if (LS.get("postOrdner", "eingang") !== "eingang") LS.set("postOrdner", "eingang"); history.replaceState(history.state, "", "#post"); } }
 
 /* ---------- Hilfen ---------- */
 const heuteIso = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -49,13 +51,14 @@ function ordnerListe() {
 function render() {
   if (!S.status) return;
   if (typeof VERBUND !== "undefined") VERBUND.bald();
+  alteAdresse();
   const b = aktuellerBereich();
   $(".nav").hidden = false;
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
   if (zeigtPost() && S.post && S.postVon !== postOrdner()) S.post = null;   // anderer Outlook-Ordner als der geladene
-  main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "steuer" ? viewSteuer : viewMehr)();
+  main.innerHTML = (b === "post" ? viewPost : b === "steuer" ? viewSteuer : viewMehr)();
   if (zeigtPost() && !S.post && !postLaedt && !S.postFehler) postLaden();
   binde(main);
   standAktuell();
@@ -68,12 +71,10 @@ function testBanner() {
   return testmodus() ? `<div class="karte test-banner"><b>Testmodus</b><span>Die App zeigt nur an, was passieren würde. Es wird nichts verschoben oder umbenannt. Ausschalten unter Mehr.</span></div>` : "";
 }
 
-const HOCHLADEN = `<div class="ablage" id="ablage">
-    <input type="file" id="ablage-datei" multiple hidden>
-    <span class="ablage-text"><b><span class="nur-maus">Dateien hierher ziehen</span><span class="nur-touch">Datei hinzufügen</span></b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span>
-    <button type="button" class="knopf-klein primaer" id="ablage-waehlen">Auswählen</button>
-  </div>
-  <div class="knopf-reihe"><button type="button" class="knopf primaer" id="kamera-scan">Dokument scannen</button><button type="button" class="knopf" id="outlook-holen">Aus Outlook holen</button></div>`;
+// Am PC das Ablagefeld zum Hineinziehen, am Handy nur zwei Knöpfe, damit die Liste früh beginnt
+const HOCHLADEN = `<input type="file" id="ablage-datei" multiple hidden>
+  <div class="ablage" id="ablage"><span class="ablage-text"><b>Dateien hierher ziehen</b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span></div>
+  <div class="knopf-reihe"><button type="button" class="knopf primaer" id="kamera-scan">Dokument scannen</button><button type="button" class="knopf" id="ablage-waehlen">Datei hinzufügen</button></div>`;
 // Alte To-Dos (vor der Bündelung im Kalender): Aufgabe steht im Kalender, Datei wartet hier aufs Ablegen
 function abzulegenHtml() {
   if (!S.offen.length) return "";
@@ -110,15 +111,16 @@ function viewEingang() {
   const f = einFilter(), scans = S.eingang, mails = S.post || [], neu = mails.filter((m) => !m.isRead).length;
   const zahl = { alle: S.post ? mails.length + scans.length : "", mail: S.post ? mails.length : "", scan: scans.length };
   const eintraege = [
-    ...(f === "scan" ? [] : mails.map((m) => ({ zeit: m.receivedDateTime, html: () => mailZeile(m, true) }))),
+    ...(f === "scan" ? [] : mails.map((m) => ({ zeit: m.receivedDateTime, html: () => mailZeile(m) }))),
     ...(f === "mail" ? [] : scans.map((d) => ({ zeit: d.createdDateTime, html: () => scanZeile(d) }))),
   ].sort((x, y) => (Date.parse(y.zeit) || 0) - (Date.parse(x.zeit) || 0));
   const wartend = f !== "mail" && scans.some((d) => !vorschlagFuer(d));
   const mailStand = f === "scan" ? "" : S.postFehler ? `<p class="hinweis" id="ein-mailfehler">Die Mails konnten nicht gelesen werden, gezeigt werden nur die Scans. „Neu laden“ versucht es erneut.</p>` : !S.post ? `<p class="hinweis">Posteingang wird gelesen …</p>` : "";
   const leer = f === "mail" ? "Der Posteingang ist leer." : f === "scan" ? `Keine neuen Scans im Ordner „${op(CFG.eingang)}“.` : "Alles erledigt: keine Mails und keine neuen Scans.";
-  return testBanner() + HOCHLADEN + `<div class="post-werkzeug ein-werkzeug">
+  return testBanner() + postSegment() + HOCHLADEN + `<div class="post-werkzeug ein-werkzeug">
       <div class="segment" role="group" aria-label="Mails und Scans filtern">${EIN_FILTER.map(([w, t]) => `<button type="button" data-ein-filter="${w}" aria-pressed="${f === w}">${t}${zahl[w] === "" ? "" : ` ${zahl[w]}`}</button>`).join("")}</div>
-      <label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender, Betreff oder Datei suchen" aria-label="Eingang durchsuchen" autocomplete="off"></label></div>
+      <label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender, Betreff oder Datei suchen" aria-label="Eingang durchsuchen" autocomplete="off"></label>
+      ${f === "mail" && mails.length ? postFilterHtml(neu) : ""}</div>
     <div class="karte post-karte"><div class="karte-kopf"><h2>${f === "mail" ? "Mails" : f === "scan" ? "Scans" : "Mails und Scans"}</h2><span class="neben">${f !== "scan" && neu ? `${neu} ungelesen · ` : ""}${eintraege.length}</span></div>
     ${mailStand}${eintraege.length ? postListe(eintraege, "zeit", (e) => e.html()) : mailStand ? "" : `<p class="leer">${esc(leer)}</p>`}
     <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
@@ -154,6 +156,7 @@ function viewMehr() {
     <button class="eintrag" id="m-laden"><span class="e-text">Neu laden</span>${ic("pfeil", "pfeil")}</button>
   </div>
   <div class="gruppe"><h2>E-Mails</h2>
+    <button class="eintrag" id="outlook-holen"><span class="e-text">Aus Outlook holen<span class="e-sub">Mails als Datei in den Scan-Ordner übernehmen</span></span></button>
     <div class="eintrag"><span class="e-text">Outlook-Ordner „${esc(CFG.outlookOrdner)}“<span class="e-sub">„Aus Outlook holen“ zeigt die letzten E-Mails aus dem Posteingang zur Auswahl; nichts muss verschoben werden. Übernommene E-Mails bleiben im Posteingang und erhalten die Kategorie „${esc(CFG.outlookKategorie)}“. Wer lieber verschiebt: E-Mails im Ordner „${esc(CFG.outlookOrdner)}“ werden ohne Auswahl übernommen. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Danach liegt die E-Mail in „${esc(CFG.outlookOrdner)}/Übernommen“. Den Ordner legt die App beim ersten Abholen selbst an.</span></span></div>
     <details class="anleitung"><summary class="eintrag"><span class="e-text">E-Mails von Hand übernehmen<span class="e-sub">PC, Browser, Handy</span></span>${ic("pfeil", "pfeil")}</summary>
     <div class="eintrag"><span class="e-text">Outlook am PC<span class="e-sub">E-Mail aus Outlook auf den Desktop ziehen (wird zur .msg- bzw. .eml-Datei), dann diese Datei ins Hochlade-Feld ziehen. Anhänge bleiben in der E-Mail enthalten.</span></span></div>
@@ -317,13 +320,15 @@ const aktionenMeldung = (erg) => {
 };
 
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
+// Inhalt nur einmal laden: Vorschau und Vollbild teilen sich die Datei; nach einem Fehler neuer Versuch
+const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
 function pruefen(d) {
   const v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
   const hatTodo = !!v.todo;
   const html = blattHtml("Prüfen", `
+    ${ANZEIGE.vorschauHtml("p-vorschaubild", d.name)}
     ${v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : ""}
-    ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dazu ${d.fotos.length === 1 ? "das Originalfoto" : d.fotos.length + " Originalfotos"}. Noch nirgends gespeichert.</p>` : `<a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
-    <button type="button" class="knopf" id="p-mail" style="margin:4px 0">${ic("antworten", "k-icon")}Per E-Mail antworten</button>
+    ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dazu ${d.fotos.length === 1 ? "das Originalfoto" : d.fotos.length + " Originalfotos"}. Noch nirgends gespeichert.</p>` : `<button type="button" class="knopf" id="p-mail" style="margin:4px 0">${ic("antworten", "k-icon")}Per E-Mail antworten</button>
     <p class="vorschau">Original: ${esc(d.name)}</p>`}
     ${d.neu && !v.quelle ? "" : !vorschlagFuer(d) && !d.neu ? `<p class="hinweis">Claude hat dieses Dokument noch nicht gelesen. Sie können es trotzdem schon selbst ablegen.</p>` : `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}`}
     ${aktionenHtml(v, d)}
@@ -345,6 +350,7 @@ function pruefen(d) {
     <p class="vorschau" id="p-vorschau"></p>${d.neu ? `<button type="button" class="knopf" id="p-eingang">Noch nicht entscheiden: in den Eingang legen</button><p class="blatt-meldung" role="alert"></p>` : ""}`,
     `<button type="button" class="knopf" data-zu>${d.neu ? "Zurück" : "Abbrechen"}</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
   const dlg = blattOeffnen(html);
+  ANZEIGE.vorschau($("#p-vorschaubild", dlg), scanQuelle(d));
   const kopieText = () => { const z = pfadSauber($("#p-zweit").value); return z ? ` Kopie in „${z}“.` : ""; };
   const aktual = () => {
     const todo = $("#p-hat").checked;
@@ -430,7 +436,7 @@ async function uebernehmen(d, v, ein, nrs = []) {
 function todoBlatt(d) {
   const t = todoDaten(d), v = vorschlagFuer(d);
   const html = blattHtml("Ablegen", `
-    <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
+    ${ANZEIGE.vorschauHtml("t-vorschaubild", d.name)}
     ${t.zusammenfassung ? `<p class="vorschau">${esc(t.zusammenfassung)}</p>` : ""}
     ${t.text ? `<p class="vorschau">Aufgabe im Kalender: ${esc(t.text)}</p>` : ""}
     <input type="hidden" id="t-text" value="${esc(t.text || "")}"><input type="hidden" id="t-frist" value="${esc(t.frist || "")}">
@@ -443,6 +449,7 @@ function todoBlatt(d) {
     </div>${ordnerDatalist()}`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer">${testmodus() ? "Test: " : ""}Ablegen</button>`, "tform");
   const dlg = blattOeffnen(html);
+  ANZEIGE.vorschau($("#t-vorschaubild", dlg), scanQuelle(d));
   const werte = () => ({ text: $("#t-text").value.trim(), frist: $("#t-frist").value, dateiname: sichererName($("#t-name").value, d.name), zielordner: pfadSauber($("#t-ordner").value), zweitordner: pfadSauber($("#t-zweit").value) });
   $("#tform").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -493,7 +500,7 @@ addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("#ablage")?.class
 addEventListener("drop", (e) => {
   if (!S.status) return;
   e.preventDefault(); $("#ablage")?.classList.remove("ueber");
-  if (aktuellerBereich() !== "eingang") location.hash = "#eingang";
+  if (!zeigtPost() || postOrdner() !== "eingang") location.hash = "#eingang";
   hochladen(e.dataTransfer?.files || []);
 });
 
@@ -508,6 +515,7 @@ async function mailsUebernehmen(mails, ordnerId) {
 }
 const mailDatum = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); };
 async function ausOutlookHolen(knopf) {
+  const beschriftung = knopf.innerHTML;
   knopf.disabled = true; knopf.textContent = "Outlook wird gelesen …";
   try {
     // 1. was im Ordner „Scan-Eingang“ liegt, kommt wie bisher automatisch
@@ -535,7 +543,7 @@ async function ausOutlookHolen(knopf) {
   } catch (e) {
     if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr › „Neu anmelden“ den Zugriff auf E-Mails bestätigen."));
     else fehler(e);
-  } finally { knopf.disabled = false; knopf.textContent = "Aus Outlook holen"; }
+  } finally { knopf.disabled = false; knopf.innerHTML = beschriftung; }
 }
 
 /* ---------- Post: Posteingang lesen, antworten, weitergeben ---------- */
@@ -596,7 +604,8 @@ function auftragAusfuehren() {
   let a = null;
   try { a = JSON.parse(sessionStorage.getItem("rb.auftrag") || "null"); } catch { a = null; }
   if (!a || a.modul !== "buero" || Date.now() - (a.zeit || 0) > 10 * 60e3) return;
-  if (aktuellerBereich() !== "post" || postOrdner() !== "eingang") { LS.set("postOrdner", "eingang"); if (location.hash !== "#post") location.hash = "#post"; else { S.post = null; render(); } return; }
+  if (einFilter() === "scan") { LS.set("einFilter", "alle"); if (zeigtPost()) render(); }   // sonst wären die Mails ausgeblendet
+  if (!zeigtPost() || postOrdner() !== "eingang") { LS.set("postOrdner", "eingang"); if (location.hash !== "#post") location.hash = "#post"; else { S.post = null; render(); } return; }
   if (!S.post) return;   // wird nach dem Laden erneut aufgerufen
   sessionStorage.removeItem("rb.auftrag");
   const q = String(a.suche || "").toLowerCase().split(/\s+/).filter((w) => w.length > 2);
@@ -614,9 +623,8 @@ function auftragAusfuehren() {
   });
 }
 document.addEventListener("rb-auftrag", () => setTimeout(auftragAusfuehren, 50));
-// Im Bereich „Eingang“ ist immer der Posteingang gemeint, egal welcher Ordner unter „Post“ gewählt ist
-const postOrdner = () => (aktuellerBereich() === "eingang" ? "eingang" : LS.get("postOrdner", "eingang"));
-const zeigtPost = () => ["eingang", "post"].includes(aktuellerBereich());
+const postOrdner = () => LS.get("postOrdner", "eingang");
+const zeigtPost = () => aktuellerBereich() === "post";
 const postStandText = () => (S.postStand && S.post ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : "");
 // Post-Darstellung: Initialen-Kreis, kurzes Datum, Tagesgruppen
 const initialen = (name, adresse) => { const t = String(name || adresse || "?").replace(/["'(<].*$/, "").trim().split(/[\s.@_-]+/).filter(Boolean); return ((t[0]?.[0] || "?") + (t.length > 1 ? t[t.length - 1][0] : "")).toUpperCase(); };
@@ -636,8 +644,7 @@ function postListe(mails, datumFeld, zeile) {
   for (const m of mails) { const g = tagGruppe(m[datumFeld]); if (g !== letzte) { html += `<li class="post-gruppe" aria-hidden="true">${g}</li>`; letzte = g; } html += zeile(m); }
   return `<ul class="liste post-liste">${html}</ul>`;
 }
-const postWerkzeug = (ungelesen, anhaenge) => `<div class="post-werkzeug"><label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender oder Betreff suchen" aria-label="Post durchsuchen" autocomplete="off"></label>
-  <div class="segment post-filter" role="group" aria-label="Filter">${[["alle", "Alle"], ["ungelesen", `Ungelesen${ungelesen ? ` ${ungelesen}` : ""}`], ["anhang", "Mit Anhang"]].slice(0, anhaenge === null ? 1 : 3).map(([w, t], i) => `<button type="button" data-post-filter="${w}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div></div>`;
+const postFilterHtml = (ungelesen) => `<div class="segment post-filter" role="group" aria-label="Mails filtern">${[["alle", "Alle"], ["ungelesen", `Ungelesen${ungelesen ? ` ${ungelesen}` : ""}`], ["anhang", "Mit Anhang"]].map(([w, t], i) => `<button type="button" data-post-filter="${w}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div>`;
 const postSegment = () => `<div class="segment" role="group" aria-label="Ordner" style="margin-bottom:10px">${[["eingang", "Eingang"], ["entwuerfe", "Entwürfe"], ["gesendet", "Gesendet"]].map(([w, t]) => `<button type="button" data-post-ordner="${w}" aria-pressed="${postOrdner() === w}">${t}</button>`).join("")}</div>`;
 const plusTageIso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const empfaenger = (m) => (m.toRecipients || []).map((r) => r.emailAddress?.name || r.emailAddress?.address).filter(Boolean).join(", ");
@@ -888,8 +895,8 @@ function gesendetOeffnen(id) {
   $("#g-erledigt", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, "erledigt"); m.flag = { flagStatus: "complete" }; fertig("Erledigt"); } catch (e) { fehler(e); } });
   $("#g-weg", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, null); m.flag = { flagStatus: "notFlagged" }; fertig("Nachhaken entfernt"); } catch (e) { fehler(e); } });
 }
-function mailZeile(m, mitQuelle = false) { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
-    return `<li data-art="mail" data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${mitQuelle ? mitKategorie(avatar(f.name, f.address), "Mail") : avatar(f.name, f.address)}<span class="zeile-haupt">
+function mailZeile(m) { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
+    return `<li data-art="mail" data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${mitKategorie(avatar(f.name, f.address), "Mail")}<span class="zeile-haupt">
       <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
       <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
       <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
@@ -898,14 +905,7 @@ function mailZeile(m, mitQuelle = false) { const f = m.from?.emailAddress || {},
 function viewPost() {
   if (postOrdner() === "gesendet") return viewGesendet();
   if (postOrdner() === "entwuerfe") return viewEntwuerfe();
-  if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Posteingang wird gelesen …</p></div>`;
-  if (!S.post.length) return postSegment() + `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
-  const neu = S.post.filter((m) => !m.isRead).length;
-  return postSegment() + postWerkzeug(neu, 1) + `<div class="karte post-karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen · ${S.post.length}` : `${S.post.length}`}</span></div>
-    ${postListe(S.post, "receivedDateTime", (m) => mailZeile(m))}
-    <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
-    <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>${S.post.gekuerzt ? `<p class="hinweis">Es werden die neuesten ${S.post.length} E-Mails gezeigt, ältere nur in Outlook.</p>` : ""}
-    <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
+  return viewEingang();
 }
 // Mail-Text ohne Werbezeilen der Mail-Apps („Von Outlook für Android gesendet“, „Get Outlook for iOS“ …)
 const MAIL_WERBUNG = /^\s*(von|gesendet von|get|sent from)\s+(meinem\s+)?(outlook|iphone|ipad|samsung|android|mail für windows)[^\n]*$/gim;
@@ -1227,18 +1227,10 @@ async function anhaengeZeigen(m, dlg) {
       const bild = $(`[data-anh="${i}"] .anh-bild`, box); if (bild) { bild.classList.add("foto"); bild.style.backgroundImage = `url("${url}")`; }
     } catch { /* Symbol bleibt */ }
   });
-  $$("[data-anh]", box).forEach((b) => b.addEventListener("click", async () => {
-    const a = liste[+b.dataset.anh];
-    b.disabled = true;
-    try {
-      const blob = await OUTLOOK.anhang(m.id, a.id);
-      const url = URL.createObjectURL(new File([blob], a.name, { type: a.contentType || blob.type }));
-      const link = Object.assign(document.createElement("a"), { href: url, target: "_blank", rel: "noopener" });
-      if (!/pdf|image|text/i.test(a.contentType || blob.type)) link.download = a.name;
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (e) { fehler(e); }
-    finally { b.disabled = false; }
+  // Antippen zeigt den Anhang im Vollbild (C148); was sich nicht anzeigen lässt, kann dort heruntergeladen werden
+  $$("[data-anh]", box).forEach((b) => b.addEventListener("click", () => {
+    const x = liste[+b.dataset.anh];
+    ANZEIGE.vollbild({ name: x.name, typ: x.contentType, holen: () => (x._inhalt ||= OUTLOOK.anhang(m.id, x.id).catch((e) => { x._inhalt = null; throw e; })) });
   }));
 }
 
@@ -1433,7 +1425,7 @@ function fehler(e) {
 }
 function standAktuell() {
   const n = S.eingang.length, o = S.offen.length;
-  $("#stand").textContent = `${n} neu · ${o} offen`;
+  $("#stand").textContent = `${n} ${n === 1 ? "Scan" : "Scans"} · ${o} offen`;
 }
 
 /* ---------- Darstellung ---------- */
@@ -1473,7 +1465,7 @@ async function regelnAnwenden() {
   const offen = S.eingang.filter((d) => !istClaude(d) && !S.regel[d.id]);
   if (!offen.length) return;
   S.regelLaeuft = true;
-  const neuZeichnen = () => { if (aktuellerBereich() === "eingang" && !blattOffen()) postNeuZeichnen(); };
+  const neuZeichnen = () => { if (zeigtPost() && postOrdner() === "eingang" && !blattOffen()) postNeuZeichnen(); };
   try { await REGELN.anwenden(offen, S.status, S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }, ordnerListe()); }
   catch (e) { console.warn("Regeln", e); }
   finally { S.regelLaeuft = false; neuZeichnen(); }
@@ -1509,6 +1501,6 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) postAbgleich();
 });
 addEventListener("online", postAbgleich);
-if (!location.hash) history.replaceState(null, "", "#eingang");
+if (!location.hash) alteAdresse();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 start();
