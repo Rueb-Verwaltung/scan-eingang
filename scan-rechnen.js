@@ -102,11 +102,11 @@
   }
   /* Zweite Quelle: die Papierfläche selbst. Findet auch Blätter mit gebogenen Kanten, an denen gerade Linien scheitern.
      a) heller als die Umgebung (Otsu)  b) zusammenhängend, bis eine Kante sie begrenzt (unabhängig von Licht und Schatten) */
-  function groessteFlaeche(ok, w, h) {   // größte Fläche ohne nennenswerten Kontakt zum Bildrand, Löcher (Schrift) gefüllt
+  function groessteFlaeche(ok, w, h, amRand = false) {   // größte Fläche ohne nennenswerten Kontakt zum Bildrand, Löcher (Schrift) gefüllt
     const n = w * h, m = new Int32Array(n), st = new Int32Array(n); let nr = 0, gr = 0, gn = 0;
     for (let s = 0; s < n; s++) { if (m[s] || !ok[s]) continue; nr++; let sp = 0, g = 0, rand = 0; st[sp++] = s; m[s] = nr;
       while (sp) { const p = st[--sp], x = p % w; g++; if (x < 2 || x > w - 3 || p < 2 * w || p >= n - 2 * w) rand++; if (x > 0 && !m[p - 1] && ok[p - 1]) { m[p - 1] = nr; st[sp++] = p - 1; } if (x < w - 1 && !m[p + 1] && ok[p + 1]) { m[p + 1] = nr; st[sp++] = p + 1; } if (p >= w && !m[p - w] && ok[p - w]) { m[p - w] = nr; st[sp++] = p - w; } if (p < n - w && !m[p + w] && ok[p + w]) { m[p + w] = nr; st[sp++] = p + w; } }
-      if (g > gr && rand < (w + h) * 0.2) { gr = g; gn = nr; } }
+      if (g > gr && (amRand || rand < (w + h) * 0.2)) { gr = g; gn = nr; } }
     if (gr < n * 0.02) return null;
     const M = new Uint8Array(n).fill(1); let sp = 0; const raus = (p) => { if (M[p] && m[p] !== gn) { M[p] = 0; st[sp++] = p; } };
     for (let x = 0; x < w; x++) { raus(x); raus(n - w + x); } for (let y = 0; y < h; y++) { raus(y * w); raus(y * w + w - 1); }
@@ -265,9 +265,27 @@
   }
 
   /* Ecken in einem großen Foto: grob im kleinen Bild, dann fein. hinweis = Ecken aus der Live-Vorschau (0…1) */
+  // Papier im ganzen Foto: alles außer großen dunklen Flächen, die vom Bildrand hereinreichen (Tisch). Für angeschnittene Blätter.
+  function papierImFoto(k) {
+    const w = k.w, h = k.h, n = w * h, { L, S } = ebenen(k.px, n), r = Math.max(2, Math.round(Math.max(w, h) / 60)), M = groessteFlaeche(hell(weich(schliessen(L, w, h, r), w, h), S, w, h), w, h, true) || new Uint8Array(n), tisch = new Uint8Array(n), da = new Uint8Array(n);
+    for (let p0 = 0; p0 < n; p0++) { const x0 = p0 % w, y0 = (p0 / w) | 0; if (M[p0] || da[p0] || (x0 && y0 && x0 < w - 1 && y0 < h - 1)) continue;
+      const teil = [p0]; da[p0] = 1; for (let i = 0; i < teil.length; i++) { const p = teil[i], x = p % w; for (const q of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (q >= 0 && q < n && !M[q] && !da[q]) { da[q] = 1; teil.push(q); } }
+      if (teil.length > n * 0.015) for (const p of teil) tisch[p] = 1; }
+    let papier = 0, m = [0, 0, 0]; for (let p = 0; p < n; p++) if (M[p]) { papier++; for (let c = 0; c < 3; c++) m[c] += k.px[p * 4 + c]; }
+    return { M, tisch: extrem(tisch, w, h, 2, true), w, h, anteil: papier / n, farbe: m.map((v) => v / (papier || 1)) };
+  }
+  // Tisch im Foto mit Papierfarbe überdecken, bevor die Seite aufbereitet wird
+  function tischWeg(px, W, H, t) {
+    for (let y = 0; y < H; y++) { const o = Math.min(t.h - 1, (y * t.h / H) | 0) * t.w; for (let x = 0; x < W; x++) if (t.tisch[o + Math.min(t.w - 1, (x * t.w / W) | 0)]) { const i = (y * W + x) * 4; px[i] = t.farbe[0]; px[i + 1] = t.farbe[1]; px[i + 2] = t.farbe[2]; } }
+  }
   function eckenFoto(px, W, H, hinweis) {
     const k = verkleinern(px, W, H, 360), v = viereck(k.px, k.w, k.h);
     let ecken = v && (v.sicher || !hinweis) ? v.ecken.map(([x, y]) => [x * W / k.w, y * H / k.h]) : hinweis ? hinweis.map(([x, y]) => [x * W, y * H]) : null, sicher = !!(v && v.sicher);
+    if (!sicher && !hinweis) {   // Viereck unsicher und kleiner als das sichtbare Papier: Blatt ist angeschnitten → ganzes Foto nehmen, Tisch entfernen
+      const t = papierImFoto(k); let drin = 0, ges = 0;
+      if (v) for (let y = 0; y < k.h; y += 2) for (let x = 0; x < k.w; x += 2) if (t.M[y * k.w + x]) { ges++; let in4 = true; for (let i = 0; i < 4 && in4; i++) { const A = v.ecken[i], B = v.ecken[(i + 1) % 4]; if ((B[0] - A[0]) * (y - A[1]) - (B[1] - A[1]) * (x - A[0]) < 0) in4 = false; } if (in4) drin++; }
+      if (t.anteil > 0.2 && (!v || v.mittel < 0.4 || drin < 0.8 * ges)) return { ecken: [[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]], sicher: false, tisch: t };
+    }
     if (!ecken || (!sicher && !hinweis && v.mittel < 0.4)) { const r = 0.04; return { ecken: [[r, r], [1 - r, r], [1 - r, 1 - r], [r, 1 - r]].map(([x, y]) => [x * W, y * H]), sicher: false }; }
     const m = verkleinern(px, W, H, 1300), L = weich(schattenfest(ebenen(m.px, m.w * m.h).L), m.w, m.h);
     let e = ecken.map(([x, y]) => [x * m.w / W, y * m.h / H]);
@@ -370,5 +388,5 @@
     if (a.length < 300) return null; a.sort((p, q) => p - q); return a[(a.length * 0.7) | 0];
   }
 
-  globalThis.SCANRECHNEN = { viereck, eckenFoto, glaetten, verhaeltnis, schaerfe, verkleinern, homographie, anwenden };
+  globalThis.SCANRECHNEN = { viereck, eckenFoto, tischWeg, glaetten, verhaeltnis, schaerfe, verkleinern, homographie, anwenden };
 })();

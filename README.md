@@ -50,7 +50,7 @@ Eingang → „Dokument scannen“. Alles läuft auf dem Gerät und nur im Arbei
 | `scan-rechnen.js` | Rechenteil: Blatt finden (Kantenlinien und Papierfläche), Seitenverhältnis, gebogene Kanten und Textzeilen glätten |
 | `scan-seite.js` | ein Foto → eine fertige Seite |
 | `scan-werker.js` | dasselbe im Hintergrund-Prozess, damit die Kamera flüssig bleibt |
-| `kamera.js` | Darstellung „Wie digital“ / Schwarzweiß / Foto, Texterkennung, PDF |
+| `kamera.js` | Darstellung „Wie digital“ / Schwarzweiß / Farbfoto (jeder neue Scan beginnt mit „Wie digital“), Texterkennung, PDF |
 
 Das PDF enthält nur die aufbereiteten Seiten mit Textebene. Die Originalfotos liegen unverändert im Unterordner „Original“ des bestätigten Ordners, mit demselben Namen wie das PDF („Name.jpg“, bei mehreren „Name - Foto 1.jpg“). Ging der Scan erst in den Eingang, ziehen die Fotos beim Ablegen mit um. Aufbereitet werden nur Form, Helligkeit und Farbe; Zeichen werden nie ergänzt. Ist ein Blatt nicht sicher erkannt, steht „Kanten prüfen“ an der Seite, und die Automatik löst nicht aus.
 Ohne Kamerafreigabe öffnet der Auslöser ersatzweise die Kamera-App; ob diese das Foto selbst speichert, bestimmt das Handy.
