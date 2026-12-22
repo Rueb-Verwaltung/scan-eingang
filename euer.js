@@ -21,6 +21,8 @@ function zahlEu(t) {
   return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
 }
 class EuerDoppelt extends Error {}
+class EuerUnklar extends Error {}   // C162: geschrieben, aber nicht nachprüfbar – nie zum Nachtragen auffordern
+const euerPause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 const EUER = {
   ordner: () => CFG.eurOrdner || "Rüb/Business/Buchhaltung",
@@ -96,12 +98,21 @@ const EUER = {
     const jahr = +(b.zahl || b.datum).slice(0, 4), m = await EUER.mappe(jahr), name = EUER_TAB[b.richtung];
     if (EUER.belegt(await EUER.tabelle(m, name)).some((z) => EUER.gleich(b, z))) throw new EuerDoppelt("Steht schon in der EÜR, nicht noch einmal eingetragen.");
     if (b.neueKst) await EUER.kostenstelle(m, b.kst, b.anteil ?? 1);
-    const nr = await EUER.anhaengen(m, name, EUER.zellen(b));
-    // Gegenprobe: Zeile zurücklesen, Betrag und gerechnetes Ergebnis müssen da sein
-    const z = (await EUER.tabelle(m, name)).zeilen[nr];
-    if (!z || Math.abs(Number(z.werte["Betrag brutto"]) - b.betrag) > 0.004 || typeof z.werte[EUER_ERGEBNIS[b.richtung]] !== "number") throw new Error(`Die Buchung in ${jahr} bitte in Excel prüfen: Die Gegenprobe hat nicht gepasst.`);
+    let schreibFehler = null;
+    try { await EUER.anhaengen(m, name, EUER.zellen(b)); }
+    catch (x) { if (x instanceof NichtAngemeldet) throw x; schreibFehler = x; }
+    // Gegenprobe (C162): Entscheidend ist, was in der Excel steht. Microsoft antwortet manchmal mit einem Fehler, obwohl die Zeile
+    // geschrieben ist, oder rechnet noch. Deshalb bis zu dreimal zurücklesen und die Zeile am Inhalt erkennen.
+    let gelesen = false, zeile = null;
+    for (let i = 0; i < 3; i++) {
+      if (i) await euerPause(1500);
+      try { const t = await EUER.tabelle(m, name); gelesen = true; zeile = EUER.belegt(t).find((z) => EUER.gleich(b, z)) || null; } catch { gelesen = false; continue; }
+      if (zeile && typeof zeile.werte[EUER_ERGEBNIS[b.richtung]] === "number") break;
+    }
     S.euer = null;
-    return { jahr, nr };
+    if (zeile) return { jahr, nr: zeile.nr, hinweis: typeof zeile.werte[EUER_ERGEBNIS[b.richtung]] === "number" ? "" : "Excel hat das Ergebnis der Zeile noch nicht berechnet, bitte dort ansehen." };
+    if (!gelesen) throw new EuerUnklar(`Ob die Buchung in der EÜR ${jahr} steht, ließ sich nicht prüfen. Bitte zuerst unter EÜR nachsehen, nicht gleich noch einmal eintragen.`);
+    throw schreibFehler || new Error(`Die Zeile steht nicht in der EÜR ${jahr}.`);
   },
   async kostenstelle(m, name, anteil) {
     const t = await EUER.tabelle(m, EUER_TAB.kst);
@@ -261,8 +272,8 @@ function euerBlock(form, ordner, beiAenderung = () => {}) {
 }
 // Nach dem Ablegen buchen. Das Ablegen ist dann schon erledigt: Ein Fehler hier wird gemeldet, macht es aber nicht rückgängig.
 async function euerNachAblage(b, pfad) {
-  try { const r = await EUER.buchen({ ...b, beleg: pfad }); return { text: `in EÜR ${r.jahr} eingetragen` }; }
-  catch (e) { return { text: "", fehler: e instanceof EuerDoppelt ? "Abgelegt. " + e.message : `Abgelegt, aber nicht in der EÜR: ${e.message || e} Bitte unter EÜR nachtragen.` }; }
+  try { const r = await EUER.buchen({ ...b, beleg: pfad }); return { text: `in EÜR ${r.jahr} eingetragen`, fehler: r.hinweis ? `Abgelegt und in EÜR ${r.jahr} eingetragen. ${r.hinweis}` : "" }; }
+  catch (e) { return { text: "", fehler: e instanceof EuerDoppelt || e instanceof EuerUnklar ? "Abgelegt. " + e.message : `Abgelegt, aber nicht in der EÜR: ${e.message || e} Bitte unter EÜR nachtragen.` }; }
 }
 
 /* ---------- Bereich „EÜR“ ---------- */
@@ -321,7 +332,7 @@ function euerBuchungOeffnen(r, nr) {
       if (testmodus()) { status("Testmodus: nichts eingetragen.", true); return; }
       ok.disabled = true;
       let text = "Eingetragen";
-      if (!z) { const x = await EUER.buchen(b); text = `In EÜR ${x.jahr} eingetragen`; LS.set("euerJahr", x.jahr); }
+      if (!z) { const x = await EUER.buchen(b); text = `In EÜR ${x.jahr} eingetragen${x.hinweis ? ". " + x.hinweis : ""}`; LS.set("euerJahr", x.jahr); }
       else {
         const alt = { ...b, neueKst: false }, zjahr = +(b.zahl || "").slice(0, 4);
         if (b.neueKst) await EUER.kostenstelle(e.m, b.kst, b.anteil ?? 1);

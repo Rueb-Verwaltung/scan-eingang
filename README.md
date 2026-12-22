@@ -127,3 +127,6 @@ Ohne KI. Je Absender und Art (Beleg, Mahnung, Sonstiges) merkt sich die App in `
 
 ## Name über dem OK-Knopf (C161)
 Im Fenster „Ablegen / Archivieren“ stehen fest über dem OK-Knopf Dateiname und Ordner so, wie gespeichert wird (höchstens zwei Namen, dann „und n weitere“). Antippen führt zum Namensfeld. Kein Pflichthaken, anders als beim Senden (C158).
+
+## Gegenprobe nach dem Buchen (C162)
+Nach dem Schreiben liest die App die EÜR-Tabelle bis zu dreimal zurück und erkennt die Zeile am Inhalt. Steht sie da, gilt sie als eingetragen, auch wenn Microsoft einen Fehler gemeldet hat. „Bitte nachtragen“ erscheint nur, wenn die Zeile nachweislich fehlt. Ist die Excel nicht lesbar, sagt die Meldung das und warnt vor dem doppelten Eintragen.
