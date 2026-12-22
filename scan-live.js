@@ -216,10 +216,9 @@
         const k = seiten.findIndex((s) => s.stand !== "fertig"); if (k >= 0) { hinweis(`Seite ${k + 1} ist nicht lesbar. Bitte neu aufnehmen oder löschen.`); return; }
         const mitText = LS.get("kameraText") !== "aus";
         if (mitText) for (const [i, s] of seiten.entries()) { hinweis(`Text wird erkannt: Seite ${i + 1} von ${seiten.length} …`); await s.ocr; if (!da()) return; }
-        hinweis("PDF wird erstellt …"); const vorn = seiten.map((s) => ({ jpeg: s.jpeg, w: s.w, h: s.h, woerter: mitText ? s.woerter : [] })), hinten = [];
-        for (const s of seiten) hinten.push(await KAMERA.originalSeite(s.blob));   // Originalfotos unverändert als Nachweis
-        const pdf = await KAMERA.pdfBauen(vorn.concat(hinten)); if (!da()) return;
-        hinweis(""); neuenScanPruefen(pdf, mitText ? seiten.map((s) => s.text || "").join("\n") : "", seiten.length, () => beenden(true));
+        hinweis("PDF wird erstellt …"); const vorn = seiten.map((s) => ({ jpeg: s.jpeg, w: s.w, h: s.h, woerter: mitText ? s.woerter : [] }));
+        const pdf = await KAMERA.pdfBauen(vorn); if (!da()) return;   // die Originalfotos kommen unverändert in den Unterordner „Original“
+        hinweis(""); neuenScanPruefen(pdf, mitText ? seiten.map((s) => s.text || "").join("\n") : "", seiten.length, () => beenden(true), seiten.map((s) => s.blob));
       } catch (f) { console.error(f); hinweis("PDF konnte nicht erstellt werden: " + (f.message || f)); } finally { knopf.disabled = false; }
     }
 

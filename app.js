@@ -315,7 +315,7 @@ function pruefen(d) {
   const hatTodo = !!v.todo;
   const html = blattHtml("Prüfen", `
     ${v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : ""}
-    ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dahinter die Originalfotos. Noch nirgends gespeichert.</p>` : `<a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
+    ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dazu ${d.fotos.length === 1 ? "das Originalfoto" : d.fotos.length + " Originalfotos"}. Noch nirgends gespeichert.</p>` : `<a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
     <p class="vorschau">Original: ${esc(d.name)}</p>`}
     ${d.neu && !v.quelle ? "" : `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}`}
     ${aktionenHtml(v, d)}
@@ -344,7 +344,7 @@ function pruefen(d) {
     $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Ablegen + Aufgabe" : "Ablegen");
     const name = sichererName($("#p-name").value, d.name);
     const n = aktionenGewaehlt(dlg).length, akt = n ? ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.` : "";
-    $("#p-vorschau").textContent = (d.neu ? `Wird erst mit „Ablegen“ als „${name}“ in „${$("#p-ordner").value || "–"}“ gespeichert.` : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.`) + `${kopieText()}${akt}`
+    $("#p-vorschau").textContent = (d.neu ? `Wird erst mit „Ablegen“ als „${name}“ in „${$("#p-ordner").value || "–"}“ gespeichert, ${d.fotos.length === 1 ? "das Originalfoto" : "die Originalfotos"} dort im Unterordner „Original“.` : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.`) + `${kopieText()}${akt}`
       + (todo ? ` Die Aufgabe kommt in den Kalender, mit Verweis auf die Datei.` : "");
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
@@ -389,12 +389,16 @@ async function uebernehmen(d, v, ein, nrs = []) {
   // Erst alle Ordner prüfen, dann handeln – auch im Test
   const zielId = await OD.ordnerId(zielPfad);
   const zweitId = ein.zweitordner ? await OD.ordnerId(ein.zweitordner) : null;
-  let kopieFehler = null;
+  let kopieFehler = null, originalFehler = null;
   if (!test) {
     if (d.neu && !d.abgelegt) {   // frischer Scan: direkt in den bestätigten Ordner; vorhandene Dateien werden nie überschrieben
       const erg = await OD.hochladen(zielPfad, new File([d.neu], ein.dateiname, { type: "application/pdf" }), (a) => status(`Ablegen ${Math.round(a * 100)} %`));
       d.abgelegt = true; d.id = erg.id; ein.dateiname = erg.name || ein.dateiname;
-    } else await OD.verschieben(d.id, zielId, ein.dateiname);
+      // Das PDF liegt jetzt: Name und Ordner stehen fest, ein zweiter Versuch lädt nur noch fehlende Fotos nach
+      const n = $("#p-name"), o = $("#p-ordner"); if (n) { n.value = ein.dateiname; n.readOnly = true; } if (o) o.readOnly = true;
+    } else if (!d.neu) await OD.verschieben(d.id, zielId, ein.dateiname);
+    if (d.neu) await originaleHochladen(d, zielPfad, ein.dateiname);
+    else originalFehler = await originaleMitnehmen(d.name, zielPfad, ein.dateiname);
     if (zweitId) { try { await OD.kopieren(d.id, zweitId, ein.dateiname, ein.zweitordner); } catch (e) { kopieFehler = e; } }
   }
   const erg = await aktionenAusfuehren(v, nrs, test);
@@ -407,6 +411,7 @@ async function uebernehmen(d, v, ein, nrs = []) {
   const aFehler = aktionenMeldung(erg);
   if (aufgabeFehler) status("Abgelegt, aber die Aufgabe kam nicht in den Kalender: " + (aufgabeFehler.message || aufgabeFehler), true);
   else if (kopieFehler) fehler(kopieFehler);
+  else if (originalFehler) status(`Abgelegt, aber das Originalfoto liegt noch in „${CFG.eingang}/Original“: ` + (originalFehler.message || originalFehler), true);
   else if (aFehler) status("Abgelegt. " + aFehler, true);
   else status(test ? "Test: nichts verschoben" : ein.todo ? "Abgelegt, Aufgabe im Kalender" : erg.length ? "Abgelegt und erledigt" : zweitId ? "Abgelegt, Kopie angelegt" : "Abgelegt");
   await neuLaden();
@@ -1233,17 +1238,49 @@ function binde(main) {
 
 /* ---------- Scanner (C133): scan-live.js nimmt auf und glättet; hier wird bestätigt und abgelegt ----------
    Bis zur Bestätigung liegt das PDF nur im Arbeitsspeicher: nicht auf dem Gerät, nicht im OneDrive. */
-function neuenScanPruefen(pdf, text, seiten, fertig) {
-  const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig };
+/* Originalfotos eines Handy-Scans: unverändert in den Unterordner „Original“ neben dem PDF, gleicher Name.
+   Ein Foto: „Name.jpg“, mehrere: „Name - Foto 1.jpg“ … */
+const ORIGINAL = "Original";
+const ohneEndung = (n) => String(n || "").replace(/\.[^.]+$/, "");
+function originalName(pdfName, blob, i, anzahl) {
+  const art = { "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" }[blob.type] || (/\.(png|webp|heic|heif)$/i.exec(blob.name || "") || [, "jpg"])[1].toLowerCase();
+  return `${ohneEndung(pdfName)}${anzahl > 1 ? ` - Foto ${i + 1}` : ""}.${art}`;
+}
+async function originaleHochladen(d, ordner, pdfName) {
+  const n = d.fotos.length; d.fotosDa = d.fotosDa || 0; if (d.fotosDa >= n) return;
+  try {
+    const ziel = `${ordner}/${ORIGINAL}`; await OD.ordnerSicher(ziel);
+    for (let i = d.fotosDa; i < n; i++) {
+      const b = d.fotos[i]; status(`Originalfoto ${i + 1} von ${n} wird abgelegt …`);
+      const erg = await OD.hochladen(ziel, new File([b], originalName(pdfName, b, i, n), { type: b.type || "image/jpeg" })); if (!erg) throw new Error("keine Bestätigung vom OneDrive");
+      d.fotosDa = i + 1;
+    }
+  } catch (e) { if (e instanceof NichtAngemeldet) throw e; throw new Error(`Das PDF ist abgelegt, aber ${n - d.fotosDa} von ${n} Originalfotos fehlen noch. Bitte noch einmal antippen. (${e.message || e})`); }
+}
+// Scan lag erst im Eingang: seine Originalfotos ziehen mit um und bekommen den neuen Namen. Gibt einen Fehler zurück, statt die Ablage zu stoppen.
+async function originaleMitnehmen(alt, ordner, neu) {
+  if (!/ Kamera-Scan \d{4}/.test(alt || "")) return null;
+  try {
+    const kern = ohneEndung(alt), l = (await OD.dateien(`${CFG.eingang}/${ORIGINAL}`)).filter((f) => { const k = ohneEndung(f.name); return k === kern || (k.startsWith(kern + " - Foto ") && /^\d+$/.test(k.slice(kern.length + 8))); });
+    if (!l.length) return null;
+    const ziel = await OD.ordnerSicher(`${ordner}/${ORIGINAL}`);
+    for (const f of l) await OD.verschieben(f.id, ziel, ohneEndung(neu) + f.name.slice(kern.length));
+    return null;
+  } catch (e) { return e; }
+}
+function neuenScanPruefen(pdf, text, seiten, fertig, fotos = []) {
+  const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig, fotos };
   try { d.vorschlag = REGELN.vorschlag(d, { text }, REGELN.lernen(S.status, S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
   pruefen(d);
 }
 // Unentschieden: erst auf ausdrücklichen Wunsch in den Eingang, dort greifen Regeln und Claude wie beim ScanSnap
 async function scanInEingang(d, knopf) {
+  if (d.abgelegt) { status("Das PDF ist schon abgelegt. Bitte mit „Ablegen“ abschließen.", true); return; }
   knopf.disabled = true;
   try {
     const jetzt = new Date(), name = `${heuteIso()} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
-    await OD.hochladen(CFG.eingang, new File([d.neu], name, { type: "application/pdf" }), (a) => status(`Hochladen ${Math.round(a * 100)} %`));
+    if (!d.imEingang) { const erg = await OD.hochladen(CFG.eingang, new File([d.neu], name, { type: "application/pdf" }), (a) => status(`Hochladen ${Math.round(a * 100)} %`)); d.imEingang = erg?.name || name; $("#p-ok").disabled = true; }
+    await originaleHochladen(d, CFG.eingang, d.imEingang);
     $("#dlg").close(); d.fertig(); status("Liegt im Eingang, Vorschlag folgt"); await neuLaden();
   } catch (e) { knopf.disabled = false; fehler(e); }
 }
