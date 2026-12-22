@@ -2,7 +2,7 @@
    Fotos bleiben im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive vor der Bestätigung. */
 (function () {
   "use strict";
-  const V = "?v=1", SUCH = 256, RUHIG_MS = 650;
+  const V = "?v=2", SUCH = 256, RUHIG_MS = 650;
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const icon = { zu: "M6 6l12 12M18 6L6 18", licht: "M13 3L6 13.5h5L10 21l8-11h-5.5z", bild: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01", drehen: "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", links: "M15 5l-7 7 7 7", rechts: "M9 5l7 7-7 7", weg: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13", kamera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" };
   const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[n]}"/></svg>`;
@@ -63,7 +63,7 @@
         try { const o = await KAMERA.ocr(new Blob([s.jpeg], { type: "image/jpeg" })); if (s.lauf === lauf) { s.text = o.text; s.woerter = o.woerter; } } catch (f) { console.warn("OCR", f); } });
     }
     function neueSeite(blob, hinweis) {
-      const s = { blob, hinweis, ecken: null, modus: LS.get("scanModus") || "digital", glatt: true, dreh: 0, stand: "laeuft", woerter: [] };
+      const s = { blob, hinweis, ecken: null, modus: seiten.length ? seiten[seiten.length - 1].modus : "digital", glatt: true, dreh: 0, stand: "laeuft", woerter: [] };
       if (tauscht) { const i = seiten.indexOf(tauscht); freigeben(tauscht); seiten[i] = s; tauscht = null; } else seiten.push(s);
       rechnen(s); return s;
     }
@@ -168,11 +168,11 @@
       if (beendet) return; kameraAus(); bearbeitet = null; if (!seiten.length) { zeigeKamera(); return; } ansicht = "seiten";
       const modus = seiten.every((s) => s.modus === seiten[0].modus) ? seiten[0].modus : "";
       dlg.innerHTML = `<h2 class="sc-titel">${seiten.length === 1 ? "1 Seite" : seiten.length + " Seiten"}</h2><div class="sc-roll"><div class="sc-gitter">${seiten.map((s, i) => `<button type="button" class="sc-kachel" data-s="${i}">${kachelInhalt(s, i)}</button>`).join("")}</div></div>
-        <div class="sc-unten"><p class="sc-hinweis" role="status">Seite antippen zum Prüfen, Drehen oder Verschieben</p><div class="segment" role="group" aria-label="Darstellung">${[["digital", "Wie digital"], ["dokument", "Schwarzweiß"], ["farbe", "Foto"]].map(([m, n]) => `<button type="button" data-m="${m}" aria-pressed="${modus === m}">${n}</button>`).join("")}</div>
+        <div class="sc-unten"><p class="sc-hinweis" role="status">Seite antippen zum Prüfen, Drehen oder Verschieben</p><div class="segment" role="group" aria-label="Darstellung">${[["digital", "Wie digital"], ["dokument", "Schwarzweiß"], ["farbe", "Farbfoto"]].map(([m, n]) => `<button type="button" data-m="${m}" aria-pressed="${modus === m}">${n}</button>`).join("")}</div>
         <label class="ks-check"><input type="checkbox" id="sc-text" ${LS.get("kameraText") !== "aus" ? "checked" : ""}> Text erkennen (für Ordnervorschlag und Suche)</label>
         <div class="sc-reihe"><button type="button" class="knopf" data-k="mehr">${svg("kamera")}Seite</button><button type="button" class="knopf primaer" data-k="weiter">Weiter zur Ablage</button></div></div>`;
       qq(".sc-kachel").forEach((b) => { b.onclick = () => zeigeSeite(seiten[+b.dataset.s]); });
-      qq("[data-m]").forEach((b) => { b.onclick = () => { LS.set("scanModus", b.dataset.m); seiten.forEach((s) => { if (s.modus !== b.dataset.m) { s.modus = b.dataset.m; rechnen(s); } }); zeigeSeiten(); }; });
+      qq("[data-m]").forEach((b) => { b.onclick = () => { seiten.forEach((s) => { if (s.modus !== b.dataset.m) { s.modus = b.dataset.m; rechnen(s); } }); zeigeSeiten(); }; });
       q("#sc-text").onchange = (e) => { LS.set("kameraText", e.target.checked ? "an" : "aus"); if (e.target.checked) seiten.forEach((s) => { if (s.stand === "fertig" && s.text === null) textErkennen(s, s.lauf); }); };
       q('[data-k="mehr"]').onclick = () => { bereit = false; zeigeKamera(); };
       q('[data-k="weiter"]').onclick = weiter;

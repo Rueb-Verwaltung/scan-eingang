@@ -3,7 +3,7 @@ globalThis.SCANSEITE = async function ({ blob, ecken, hinweis, modus = "digital"
   const K = globalThis.KAMERA, R = globalThis.SCANRECHNEN;
   let c = await K.bildLaden(blob); const W = c.width, H = c.height, px = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data; c.width = c.height = 1;
   let sicher = true, q = ecken && ecken.map(([x, y]) => [x * W, y * H]);
-  if (!q) { const f = R.eckenFoto(px, W, H, hinweis); q = f.ecken; sicher = f.sicher; }
+  if (!q) { const f = R.eckenFoto(px, W, H, hinweis); q = f.ecken; sicher = f.sicher; if (f.tisch) { R.tischWeg(px, W, H, f.tisch); glatt = false; } }
   const g = R.glaetten(px, W, H, q, { glatt }), schaerfe = R.schaerfe(g.px, g.w, g.h);
   c = K.leinwand(g.w, g.h); c.getContext("2d").putImageData(new ImageData(g.px, g.w, g.h), 0, 0);
   c = K.verbessern(c, modus);
