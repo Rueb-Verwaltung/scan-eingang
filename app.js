@@ -72,7 +72,7 @@ const HOCHLADEN = `<div class="ablage" id="ablage">
     <span class="ablage-text"><b><span class="nur-maus">Dateien hierher ziehen</span><span class="nur-touch">Datei hinzufügen</span></b><span>PDF, Fotos, E-Mails (.eml, .msg), Office-Dateien</span></span>
     <button type="button" class="knopf-klein primaer" id="ablage-waehlen">Auswählen</button>
   </div>
-  <div class="knopf-reihe"><button type="button" class="knopf primaer" id="kamera-scan">Mit Kamera scannen</button><button type="button" class="knopf" id="outlook-holen">Aus Outlook holen</button></div>`;
+  <div class="knopf-reihe"><button type="button" class="knopf primaer" id="kamera-scan">Dokument scannen</button><button type="button" class="knopf" id="outlook-holen">Aus Outlook holen</button></div>`;
 // Alte To-Dos (vor der Bündelung im Kalender): Aufgabe steht im Kalender, Datei wartet hier aufs Ablegen
 function abzulegenHtml() {
   if (!S.offen.length) return "";
@@ -311,13 +311,13 @@ const aktionenMeldung = (erg) => {
 
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 function pruefen(d) {
-  const v = vorschlagFuer(d) || {};
+  const v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
   const hatTodo = !!v.todo;
   const html = blattHtml("Prüfen", `
     ${v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : ""}
-    <a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
-    <p class="vorschau">Original: ${esc(d.name)}</p>
-    <div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}
+    ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dahinter die Originalfotos. Noch nirgends gespeichert.</p>` : `<a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
+    <p class="vorschau">Original: ${esc(d.name)}</p>`}
+    ${d.neu && !v.quelle ? "" : `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}`}
     ${aktionenHtml(v, d)}
     <div class="gruppen-titel">Aufgabe im Kalender</div>
     <div class="feldgruppe">
@@ -334,8 +334,8 @@ function pruefen(d) {
       ${feldText("p-ordner", "Ordner", v.zielordner || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}
       ${feldText("p-zweit", "Zusätzlich als Kopie in (optional)", v.zweitordner || "", 'list="ordnerliste" placeholder="leer lassen = nur ein Ort"')}
     </div>${ordnerDatalist()}
-    <p class="vorschau" id="p-vorschau"></p>`,
-    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
+    <p class="vorschau" id="p-vorschau"></p>${d.neu ? `<button type="button" class="knopf" id="p-eingang">Noch nicht entscheiden: in den Eingang legen</button><p class="blatt-meldung" role="alert"></p>` : ""}`,
+    `<button type="button" class="knopf" data-zu>${d.neu ? "Zurück" : "Abbrechen"}</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
   const dlg = blattOeffnen(html);
   const kopieText = () => { const z = pfadSauber($("#p-zweit").value); return z ? ` Kopie in „${z}“.` : ""; };
   const aktual = () => {
@@ -344,11 +344,12 @@ function pruefen(d) {
     $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Ablegen + Aufgabe" : "Ablegen");
     const name = sichererName($("#p-name").value, d.name);
     const n = aktionenGewaehlt(dlg).length, akt = n ? ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.` : "";
-    $("#p-vorschau").textContent = `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}${akt}`
+    $("#p-vorschau").textContent = (d.neu ? `Wird erst mit „Ablegen“ als „${name}“ in „${$("#p-ordner").value || "–"}“ gespeichert.` : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.`) + `${kopieText()}${akt}`
       + (todo ? ` Die Aufgabe kommt in den Kalender, mit Verweis auf die Datei.` : "");
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
   $("#p-hat").addEventListener("change", aktual);
+  $("#p-eingang")?.addEventListener("click", (e) => scanInEingang(d, e.currentTarget));
   aktual();
   kalenderBereiche().then((l) => { const f = $("#p-bereich-feld", dlg); if (f) f.outerHTML = bereichWahl("p-bereich", l, bereichRaten(`${v.zielordner || ""} ${v.dateiname || d.name} ${v.absender || ""}`, l)); });
   $("#pform").addEventListener("submit", async (e) => {
@@ -363,8 +364,9 @@ function pruefen(d) {
     if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
+      if (d.neu && testmodus()) { await OD.ordnerId(ein.zielordner); status("Testmodus: nichts abgelegt. Ausschalten unter Mehr, oder in den Eingang legen.", true); knopf.disabled = false; return; }
       await uebernehmen(d, v, ein, aktionenGewaehlt(dlg));
-      dlg.close();
+      dlg.close(); d.fertig?.();
     } catch (err) { fehler(err); knopf.disabled = false; }
   });
 }
@@ -389,7 +391,10 @@ async function uebernehmen(d, v, ein, nrs = []) {
   const zweitId = ein.zweitordner ? await OD.ordnerId(ein.zweitordner) : null;
   let kopieFehler = null;
   if (!test) {
-    await OD.verschieben(d.id, zielId, ein.dateiname);
+    if (d.neu && !d.abgelegt) {   // frischer Scan: direkt in den bestätigten Ordner; vorhandene Dateien werden nie überschrieben
+      const erg = await OD.hochladen(zielPfad, new File([d.neu], ein.dateiname, { type: "application/pdf" }), (a) => status(`Ablegen ${Math.round(a * 100)} %`));
+      d.abgelegt = true; d.id = erg.id; ein.dateiname = erg.name || ein.dateiname;
+    } else await OD.verschieben(d.id, zielId, ein.dateiname);
     if (zweitId) { try { await OD.kopieren(d.id, zweitId, ein.dateiname, ein.zweitordner); } catch (e) { kopieFehler = e; } }
   }
   const erg = await aktionenAusfuehren(v, nrs, test);
@@ -1210,7 +1215,7 @@ function binde(main) {
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
   $$("[data-entwurf]", main).forEach((b) => b.addEventListener("click", () => entwurfOeffnen(b.dataset.entwurf)));
   $("#outlook-holen", main)?.addEventListener("click", (e) => ausOutlookHolen(e.currentTarget));
-  $("#kamera-scan", main)?.addEventListener("click", () => kameraScan());
+  $("#kamera-scan", main)?.addEventListener("click", () => SCANNER.starten());
   $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
   $("#ablage-datei", main)?.addEventListener("change", (e) => hochladen(e.target.files));
   $$("[data-pruefen]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.pruefen); if (d) pruefen(d); }));
@@ -1226,84 +1231,28 @@ function binde(main) {
   $$("#m-design button", main).forEach((b) => b.addEventListener("click", () => { LS.set("design", b.dataset.w); window.RB_THEMA?.setzen(b.dataset.w); design(); render(); }));
 }
 
-/* ---------- Kamera-Scan (C98): Foto → Ecken → gerade → Kontrast → Text erkennen → PDF in den Scan-Ordner ---------- */
-function fotoAufnehmen() {
-  return new Promise((ok) => {
-    const inp = document.createElement("input");
-    inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment");
-    inp.addEventListener("change", () => ok(inp.files[0] || null), { once: true });
-    inp.addEventListener("cancel", () => ok(null), { once: true });
-    inp.click();
-  });
+/* ---------- Scanner (C133): scan-live.js nimmt auf und glättet; hier wird bestätigt und abgelegt ----------
+   Bis zur Bestätigung liegt das PDF nur im Arbeitsspeicher: nicht auf dem Gerät, nicht im OneDrive. */
+function neuenScanPruefen(pdf, text, seiten, fertig) {
+  const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig };
+  try { d.vorschlag = REGELN.vorschlag(d, { text }, REGELN.lernen(S.status, S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
+  pruefen(d);
 }
-async function kameraScan(seiten = [], datei = null) {
-  const K = window.KAMERA;
-  datei = datei || await fotoAufnehmen();
-  if (!datei) { if (seiten.length) kameraBlatt(seiten); return; }
-  status("Foto wird vorbereitet …");
+// Unentschieden: erst auf ausdrücklichen Wunsch in den Eingang, dort greifen Regeln und Claude wie beim ScanSnap
+async function scanInEingang(d, knopf) {
+  knopf.disabled = true;
   try {
-    const canvas = await K.bildLaden(datei);
-    const { ecken, sicher } = K.eckenFinden(canvas);
-    seiten.push({ canvas, ecken, sicher, datei });
-    kameraBlatt(seiten);
-  } catch (e) { fehler(e); if (seiten.length) kameraBlatt(seiten); }
-}
-function kameraBlatt(seiten) {
-  const K = window.KAMERA, s = seiten[seiten.length - 1];
-  const modus = LS.get("kameraModus") || "dokument", ocrAn = LS.get("kameraText") !== "aus";
-  const dlg = blattOeffnen(blattHtml(`Kamera-Scan · Seite ${seiten.length}`, `
-    <p class="hinweis" style="margin:0 0 8px">${s.sicher ? "Blattkanten gefunden." : "Kanten unsicher –"} Ecken bei Bedarf mit dem Finger verschieben.</p>
-    <div id="ks-editor"></div>
-    ${seiten.length > 1 ? `<p class="hinweis">${seiten.length - 1} weitere Seite${seiten.length > 2 ? "n" : ""} schon aufgenommen.</p>` : ""}
-    <div class="segment" id="ks-modus" style="margin-top:12px">
-      <button type="button" data-m="dokument" aria-pressed="${modus === "dokument"}">Dokument (S/W)</button>
-      <button type="button" data-m="farbe" aria-pressed="${modus === "farbe"}">Farbe</button></div>
-    <label class="ks-check"><input type="checkbox" id="ks-text" ${ocrAn ? "checked" : ""}> Text erkennen (auf dem Handy, für Regeln und Suche)</label>
-    <p class="hinweis" style="margin:8px 2px 0">Vorne die aufbereitete Seite wie vom Scanner (300 dpi, Schatten und Falten entfernt, gerade gerückt), hinten das Originalfoto unverändert.</p>
-    <div class="knopf-reihe"><button type="button" class="knopf" id="ks-neu">Neu aufnehmen</button><button type="button" class="knopf" id="ks-weiter">+ Seite</button></div>
-    <p class="hinweis" id="ks-stand"></p>`,
-    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="ks-ok">PDF hochladen (${seiten.length} + ${seiten.length} Original)</button>`, "ks-form"));
-  K.eckenEditor($("#ks-editor", dlg), s.canvas, s.ecken);
-  $$("#ks-modus button", dlg).forEach((b) => b.addEventListener("click", () => { LS.set("kameraModus", b.dataset.m); $$("#ks-modus button", dlg).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
-  $("#ks-text", dlg).addEventListener("change", (e) => LS.set("kameraText", e.target.checked ? "an" : "aus"));
-  $("#ks-neu", dlg).addEventListener("click", () => { seiten.pop(); dlg.close(); kameraScan(seiten); });
-  $("#ks-weiter", dlg).addEventListener("click", () => { dlg.close(); kameraScan(seiten); });
-  $("#ks-form", dlg).addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const knopf = $("#ks-ok", dlg), stand = $("#ks-stand", dlg); knopf.disabled = true;
-    const mod = LS.get("kameraModus") || "dokument", mitText = $("#ks-text", dlg).checked;
-    try {
-      const fertig = []; let gesamtText = "";
-      for (const [i, p] of seiten.entries()) {
-        stand.textContent = `Seite ${i + 1}: gerade ziehen …`; await new Promise((r) => setTimeout(r, 30));
-        const c = K.verbessern(K.entzerren(p.canvas, p.ecken), mod);
-        let woerter = [];
-        if (mitText) {
-          stand.textContent = `Seite ${i + 1}: Text erkennen …${i === 0 ? " (beim ersten Mal lädt das Handy die Texterkennung, ca. 5 MB)" : ""}`;
-          try { const o = await K.ocr(c, (f) => { stand.textContent = `Seite ${i + 1}: Text erkennen ${Math.round(f * 100)} %`; }); woerter = o.woerter; gesamtText += o.text + "\n"; }
-          catch (err) { console.warn("OCR", err); stand.textContent = "Texterkennung nicht möglich – PDF wird ohne Text gespeichert."; }
-        }
-        fertig.push({ jpeg: await K.jpegVon(c), w: c.width, h: c.height, woerter });
-      }
-      // Originalfotos unverändert hinten anhängen (Beweis- und Kontrollseite)
-      for (const [i, p] of seiten.entries()) { stand.textContent = `Originalfoto ${i + 1} anhängen …`; try { fertig.push(await K.originalSeite(p.datei)); } catch (err) { console.warn("Original", err); } }
-      stand.textContent = "PDF wird erstellt …";
-      const blob = await K.pdfBauen(fertig), jetzt = new Date();
-      const name = `${jetzt.toISOString().slice(0, 10)} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
-      const erg = await OD.hochladen(CFG.eingang, new File([blob], name, { type: "application/pdf" }), (a) => { stand.textContent = `Hochladen ${Math.round(a * 100)} %`; });
-      // erkannten Text gleich für die Regeln merken (das PDF muss nicht noch einmal gelesen werden)
-      if (erg?.id && gesamtText.trim()) { try { const c = JSON.parse(localStorage.getItem("se.regeltext") || "{}"); c[erg.id] = { text: gesamtText.slice(0, 6000) }; localStorage.setItem("se.regeltext", JSON.stringify(c)); } catch {} }
-      dlg.close();
-      status(`„${name}“ hochgeladen – Vorschlag folgt`);
-      await neuLaden();
-    } catch (err) { knopf.disabled = false; stand.textContent = ""; fehler(err); }
-  });
+    const jetzt = new Date(), name = `${heuteIso()} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
+    await OD.hochladen(CFG.eingang, new File([d.neu], name, { type: "application/pdf" }), (a) => status(`Hochladen ${Math.round(a * 100)} %`));
+    $("#dlg").close(); d.fertig(); status("Liegt im Eingang, Vorschlag folgt"); await neuLaden();
+  } catch (e) { knopf.disabled = false; fehler(e); }
 }
 
 /* ---------- Meldungen ---------- */
 function status(t, istFehler = false) {
   const el = $("#meldung");
   el.textContent = t; el.classList.toggle("fehler", istFehler); el.classList.add("an");
+  const blatt = $("dialog[open] .blatt-meldung"); if (blatt) { blatt.textContent = t; blatt.classList.toggle("neg", istFehler); }   // die Meldung unten liegt hinter dem Vollbild-Scanner
   clearTimeout(status.t); status.t = setTimeout(() => el.classList.remove("an"), istFehler ? 6000 : 2200);
 }
 function fehler(e) {

@@ -40,6 +40,22 @@ Die App spricht nach der Microsoft-Anmeldung direkt mit dem eigenen OneDrive (Mi
 | `app.js`, `app.css` | Oberfläche (Gestaltung wie Real Cash) |
 | `CLAUDE-ANLEITUNG.md` | Regeln für Claude: Namensmuster, Ordner, To-Do-Erkennung, Dateiformat |
 
+## Scanner mit Handykamera (C133, C108)
+
+Eingang → „Dokument scannen“. Alles läuft auf dem Gerät und nur im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive, bevor im Prüfen-Blatt „Ablegen“ (oder ausdrücklich „in den Eingang legen“) bestätigt ist. Wird die App vorher beendet, ist der Scan weg.
+
+| Datei | Inhalt |
+|---|---|
+| `scan-live.js` | Oberfläche: Live-Rahmen, automatisches Auslösen, Serie, Seitenübersicht, Ecken anpassen |
+| `scan-rechnen.js` | Rechenteil: Blatt finden (Kantenlinien und Papierfläche), Seitenverhältnis, gebogene Kanten und Textzeilen glätten |
+| `scan-seite.js` | ein Foto → eine fertige Seite |
+| `scan-werker.js` | dasselbe im Hintergrund-Prozess, damit die Kamera flüssig bleibt |
+| `kamera.js` | Darstellung „Wie digital“ / Schwarzweiß / Foto, Texterkennung, PDF |
+
+Das PDF enthält vorne die aufbereiteten Seiten mit Textebene, hinten die Originalfotos unverändert. Aufbereitet werden nur Form, Helligkeit und Farbe; Zeichen werden nie ergänzt. Ist ein Blatt nicht sicher erkannt, steht „Kanten prüfen“ an der Seite, und die Automatik löst nicht aus.
+Ohne Kamerafreigabe öffnet der Auslöser ersatzweise die Kamera-App; ob diese das Foto selbst speichert, bestimmt das Handy.
+Tests im Repo der Startseite: `tests/scanner-test.js` (ganzer Ablauf), `tests/scanner-szenen.js` (Testfotos mit bekannter Lösung).
+
 ## Verbund (ab 1.5, Datei `verbund.js`)
 
 Schreibt `Rüb Cockpit/scan-eingang.json` für die Tagesansicht der Rüb-Startseite: neue Scans, To-Dos mit Frist (überfällig und die nächsten 14 Tage), To-Dos ohne Frist als Sammelhinweis. Geschrieben wird nur bei Änderungen oder an einem neuen Tag. Ohne `verbund.js` läuft die App unverändert.

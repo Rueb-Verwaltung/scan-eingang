@@ -567,6 +567,8 @@ details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
 .ks-ecke { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; touch-action: none; cursor: grab;
   background: radial-gradient(circle, var(--akzent) 0 7px, color-mix(in srgb, var(--akzent) 25%, transparent) 8px 21px, transparent 22px); }
 .ks-ecke.aktiv { transform: scale(1.25); }
+.ks-lupe { position: absolute; top: 8px; left: 8px; width: 112px !important; height: 112px !important; border-radius: 50% !important; border: 2px solid var(--akzent); box-shadow: var(--schatten); pointer-events: none; }
+.ks-lupe.rechts { left: auto; right: 8px; }
 .ks-check { display: flex; align-items: center; gap: 10px; margin: 12px 2px 0; font-size: 14px; }
 .ks-check input { width: 20px; height: 20px; accent-color: var(--akzent); }
 html.touch .nur-maus { display: none; }
@@ -626,3 +628,52 @@ html.touch .nur-touch { display: inline; }
 .an-zeile input { width: 20px; height: 20px; flex: none; }
 .an-zeile span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-zeile small { opacity: .7; flex: none; }
+
+/* Scanner mit Live-Kamera (C133): Vollbild, Bedienung unten in der Daumenzone */
+dialog.scanner { width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--grund); color: var(--text); overflow: hidden; }
+dialog.scanner[open] { display: flex; flex-direction: column; }
+.sc-bild { position: relative; flex: 1; min-height: 0; background: #000; }
+.sc-bild video, .sc-rahmen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.sc-rahmen polygon { fill: rgba(255, 255, 255, .14); stroke: #fff; stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sc-rahmen polygon.ruhig { fill: rgba(134, 211, 154, .22); stroke: #86d39a; stroke-width: 4; }
+.sc-blitz { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.sc-blitz.an { animation: sc-blitz .28s ease-out; }
+@keyframes sc-blitz { from { opacity: .8; } }
+.sc-fehler { position: absolute; inset: 0; display: grid; align-content: center; gap: 4px; padding: 32px; color: #f2f1ee; text-align: center; }
+.sc-hinweis { margin: 0; padding: 10px 16px 0; min-height: 32px; text-align: center; font-size: 14px; color: var(--text-2); }
+.sc-unten { display: grid; gap: 10px; padding: 10px 16px calc(14px + var(--unten)); }
+.sc-unten .sc-hinweis { padding: 0; min-height: 20px; }
+.sc-unten .ks-check { margin: 0 2px; min-height: 32px; }
+.sc-reihe { display: flex; gap: 8px; justify-content: center; }
+.sc-reihe .knopf { flex: 1; margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.sc-reihe .knopf.primaer { flex: 1.6; }
+.scanner svg:not(.sc-rahmen):not(.ks-rahmen) { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sc-knopf { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--linie); background: none; font-size: 14px; }
+.sc-knopf[aria-pressed="true"] { background: var(--akzent); color: var(--auf-akzent); border-color: transparent; }
+.sc-haupt { display: grid; grid-template-columns: 1fr 76px 1fr; align-items: center; }
+.sc-rund { width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--flaeche-2); display: grid; place-items: center; }
+.sc-ausloeser { --ruhe: 0; width: 76px; height: 76px; padding: 5px; border: 0; border-radius: 50%; background: conic-gradient(var(--pos) calc(var(--ruhe) * 360deg), var(--wasser-2) 0); }
+.sc-ausloeser i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--akzent); border: 4px solid var(--grund); }
+.sc-ausloeser:active i { transform: scale(.92); }
+.sc-stapel { justify-self: end; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 12px 4px 4px; border: 0; border-radius: 12px; background: var(--akzent); color: var(--auf-akzent); white-space: nowrap; }
+.sc-stapel img { width: 32px; height: 44px; object-fit: cover; border-radius: 8px; background: #fff; }
+.sc-stapel b { font-weight: 600; font-size: 14px; }
+.sc-titel { margin: 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 8px; text-align: center; font-size: 17px; font-weight: 600; }
+.sc-roll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+.sc-gitter { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.sc-kachel { position: relative; aspect-ratio: 1 / 1.414; padding: 0; border: 1px solid var(--linie); border-radius: var(--r-klein); overflow: hidden; background: var(--flaeche-2); }
+.sc-kachel img { width: 100%; height: 100%; object-fit: contain; background: var(--flaeche-2); }
+.sc-kachel b { position: absolute; left: 8px; bottom: 8px; min-width: 26px; height: 26px; line-height: 26px; padding: 0 6px; border-radius: 13px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 13px; }
+.sc-kachel em { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 8px; background: var(--marke); color: #0b0b0b; font: 600 12px/18px var(--schrift); }
+:root[data-theme="light"] .sc-kachel em { color: #fff; }
+.sc-dreh { position: absolute; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px; border-radius: 50%; border: 3px solid var(--band); border-top-color: transparent; animation: sc-dreh .9s linear infinite; }
+@keyframes sc-dreh { to { transform: rotate(1turn); } }
+.sc-gross { position: relative; display: grid; place-items: center; container-type: size; }
+.sc-gross > img { max-width: 100%; max-height: 100cqh; border-radius: 4px; }
+.sc-ecken { width: min(100cqw, 100cqh * var(--sv)); }
+.sc-werk { justify-content: space-between; gap: 4px; }
+.sc-werk button { flex: 1; display: grid; justify-items: center; gap: 4px; min-height: 52px; padding: 6px 0; border: 0; background: none; font-size: 12px; }
+.sc-werk button:disabled { opacity: .35; }
+.blatt-meldung { min-height: 20px; margin: 8px 4px 0; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .sc-blitz.an { animation: none; } .sc-dreh { animation-duration: 3s; } }
+@media (orientation: landscape) and (max-height: 500px) { dialog.scanner[open]:has(.sc-bild) { display: grid; grid-template-columns: 1fr 260px; grid-template-rows: 1fr auto; } .sc-bild { grid-row: 1 / 3; } .sc-bild ~ .sc-unten .sc-reihe:not(.sc-haupt) { flex-wrap: wrap; } }

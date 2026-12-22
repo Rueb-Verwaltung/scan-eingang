@@ -1,4 +1,4 @@
-/* Büro – Kamera-Scan (Prototyp, C98)
+/* Büro – Kamera-Scan: Aufbereitung, Texterkennung, PDF (C98/C107)
    Foto aufnehmen → Blattkanten automatisch finden (von Hand verschiebbar) → gerade ziehen → Kontrast „Dokument“
    → Texterkennung auf dem Gerät (Tesseract, Deutsch, nichts geht an fremde Server) → PDF mit unsichtbarer Textebene
    → Originalfoto unverändert als letzte Seite → Upload in den Scan-Ordner. Danach greifen dieselben Regeln wie beim ScanSnap.
@@ -8,13 +8,16 @@
   const AUS_BREITE = 2480;    // Breite der fertigen Seite (300 dpi bei A4, wie ein Scanner)
   const SUCH = 480;           // Bildgröße für die Kantensuche
 
+  // Leinwand: auf der Seite <canvas>, im Hintergrund-Prozess (Worker) OffscreenCanvas
+  const leinwand = (w, h) => { if (typeof document === "undefined") return new OffscreenCanvas(w, h); const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+
   /* ---------- Bild laden ---------- */
   async function bildLaden(datei) {
     let quelle;
     try { quelle = await createImageBitmap(datei, { imageOrientation: "from-image" }); }
     catch { quelle = await new Promise((ok, fehl) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fehl; i.src = URL.createObjectURL(datei); }); }
     const w = quelle.width, h = quelle.height, f = Math.min(1, MAX_ARBEIT / Math.max(w, h));
-    const c = document.createElement("canvas"); c.width = Math.round(w * f); c.height = Math.round(h * f);
+    const c = leinwand(Math.round(w * f), Math.round(h * f));
     c.getContext("2d").drawImage(quelle, 0, 0, c.width, c.height);
     quelle.close?.();
     return c;
@@ -24,7 +27,7 @@
   function eckenFinden(canvas) {
     const f = SUCH / Math.max(canvas.width, canvas.height);
     const w = Math.max(8, Math.round(canvas.width * f)), h = Math.max(8, Math.round(canvas.height * f));
-    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const c = leinwand(w, h);
     const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(canvas, 0, 0, w, h);
     const px = g.getImageData(0, 0, w, h).data, n = w * h;
     const grau = new Float32Array(n);
@@ -89,62 +92,79 @@
       for (let k = 0; k < 3; k++) d[o + k] = (src[i00 + k] * (1 - fx) + src[i10 + k] * fx) * (1 - fy) + (src[i01 + k] * (1 - fx) + src[i11 + k] * fx) * fy;
       d[o + 3] = 255;
     }
-    const c = document.createElement("canvas"); c.width = W; c.height = H; c.getContext("2d").putImageData(aus, 0, 0);
+    const c = leinwand(W, H); c.getContext("2d").putImageData(aus, 0, 0);
     return c;
   }
 
-  /* ---------- Aufbereitung wie ein Scanner ----------
-     1. Papierhelligkeit je Bildbereich schätzen (Text herausgefiltert) und herausrechnen → Schatten, Falten, Lichtverlauf weg
-     2. leicht schärfen  3. Tonkurve: Papier reinweiß, Schrift satt schwarz, Kantenglättung bleibt
-     4. Staubpunkte entfernen  5. Schräglage gerade drehen  6. schmaler weißer Rand gegen Kantenreste */
-  const lum = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-  function hintergrund(L, W, H) {
-    const F = 8, w = Math.ceil(W / F), h = Math.ceil(H / F);
-    let k = new Float32Array(w * h);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = ((y / F) | 0) * w + ((x / F) | 0); if (L[y * W + x] > k[i]) k[i] = L[y * W + x]; }
-    // Maximum über 7×7 Kacheln (≈ 56 px): Schrift verschwindet, Papier bleibt
-    const max = (q, r) => { const o = new Float32Array(w * h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let dy = -r; dy <= r; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx >= 0 && xx < w && q[yy * w + xx] > m) m = q[yy * w + xx]; } } o[y * w + x] = m; } return o; };
-    const glatt = (q) => { const o = new Float32Array(w * h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < h && xx >= 0 && xx < w) { s += q[yy * w + xx]; n++; } } o[y * w + x] = s / n; } return o; };
-    k = glatt(glatt(max(k, 3)));
-    return (x, y) => { const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.5)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.5)), x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0, x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
-      return Math.max(30, (k[y0 * w + x0] * (1 - ax) + k[y0 * w + x1] * ax) * (1 - ay) + (k[y1 * w + x0] * (1 - ax) + k[y1 * w + x1] * ax) * ay); };
+  /* ---------- Aufbereitung: soll aussehen, als wäre das Dokument digital gekommen ----------
+     1. Papierfarbe je Bildbereich schätzen und herausrechnen → Schatten, Falten, Lichtverlauf, Farbstich weg
+     2. leicht schärfen  3. Tonkurve: Papier reinweiß, Schrift satt, Farben (Logo, Stempel, Unterschrift) bleiben
+     4. Staubpunkte und Kantenreste entfernen  5. Schräglage gerade drehen
+     Es wird nur Helligkeit und Farbe verändert, nie ein Zeichen ergänzt. modus: digital | dokument (schwarzweiß) | farbe */
+  function papierkarte(d, W, H) {   // Papierfarbe (R, G, B) in Kacheln zu 8 Bildpunkten
+    const F = 8, w = Math.ceil(W / F), h = Math.ceil(H / F), n = w * h, k = [0, 1, 2].map(() => new Float32Array(n)), hell = new Float32Array(n);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = ((y / F) | 0) * w + ((x / F) | 0), p = (y * W + x) * 4, l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; if (l > hell[i]) { hell[i] = l; k[0][i] = d[p]; k[1][i] = d[p + 1]; k[2][i] = d[p + 2]; } }
+    // hellste Kachel im Umkreis von 3: Schrift verschwindet, Papier bleibt
+    const quer = new Int32Array(n), best = new Int32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let b = y * w + x; for (let q = Math.max(0, x - 3); q <= Math.min(w - 1, x + 3); q++) if (hell[y * w + q] > hell[b]) b = y * w + q; quer[y * w + x] = b; }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let b = quer[y * w + x]; for (let q = Math.max(0, y - 3); q <= Math.min(h - 1, y + 3); q++) if (hell[quer[q * w + x]] > hell[b]) b = quer[q * w + x]; best[y * w + x] = b; }
+    let K = k.map((q) => Float32Array.from(best, (b) => q[b])); const L = Float32Array.from(best, (b) => hell[b]);
+    // Papier wächst nur über weiche Übergänge; ein harter Sprung ist eine gefüllte Fläche (Logo, Foto) oder ein harter Schatten
+    const papier = new Uint8Array(n), st = []; const hoch = Array.from(L).sort((a, b) => a - b)[(n * 0.8) | 0]; for (let p = 0; p < n; p++) if (L[p] >= hoch) { papier[p] = 1; st.push(p); }
+    const nachbarn = (p) => { const x = p % w, o = []; if (x) o.push(p - 1); if (x < w - 1) o.push(p + 1); if (p >= w) o.push(p - w); if (p < n - w) o.push(p + w); return o; };
+    while (st.length) { const p = st.pop(); for (const q of nachbarn(p)) if (!papier[q] && L[q] > L[p] * 0.93) { papier[q] = 1; st.push(q); } }
+    const ton = [0, 1, 2].map((c) => { const v = []; for (let p = 0; p < n; p += 3) if (papier[p]) v.push(K[c][p] / L[p]); v.sort((a, b) => a - b); return v[v.length >> 1] || 1; });
+    const bekannt = new Uint8Array(n); for (let p = 0; p < n; p++) { if (papier[p]) { bekannt[p] = 1; continue; }   // harter Schatten: gleicher Farbton wie Papier, nicht zu dunkel
+      const a = K.map((q, c) => q[p] / L[p] / ton[c]); if (Math.max(...a) - Math.min(...a) < 0.12 && L[p] > hoch * 0.42) bekannt[p] = 1; }
+    // Lücken (Logo, Foto) von außen nach innen mit der Papierfarbe ringsum füllen
+    let rand = []; for (let p = 0; p < n; p++) if (!bekannt[p] && nachbarn(p).some((q) => bekannt[q])) rand.push(p);
+    while (rand.length) { const neu = [], werte = rand.map((p) => { const q = nachbarn(p).filter((z) => bekannt[z]); return K.map((e) => q.reduce((s, z) => s + e[z], 0) / q.length); });
+      rand.forEach((p, i) => { K.forEach((e, c) => { e[p] = werte[i][c]; }); bekannt[p] = 1; }); for (const p of rand) for (const q of nachbarn(p)) if (!bekannt[q]) { bekannt[q] = 2; neu.push(q); } neu.forEach((q) => { bekannt[q] = 0; }); rand = neu; }
+    const glatt = (q) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, z = 0; for (let b = Math.max(0, y - 2); b <= Math.min(h - 1, y + 2); b++) for (let a = Math.max(0, x - 2); a <= Math.min(w - 1, x + 2); a++) { s += q[b * w + a]; z++; } o[y * w + x] = s / z; } return o; };
+    K = K.map((q) => glatt(glatt(q)));
+    const o = [0, 0, 0];
+    return (x, y) => { const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.5)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.5)), x0 = fx | 0, y0 = fy | 0, a = fx - x0, b = fy - y0, p = y0 * w + x0, r = x0 < w - 1 ? 1 : 0, u = y0 < h - 1 ? w : 0;
+      for (let c = 0; c < 3; c++) { const q = K[c]; o[c] = Math.max(24, (q[p] * (1 - a) + q[p + r] * a) * (1 - b) + (q[p + u] * (1 - a) + q[p + u + r] * a) * b); } return o; };
   }
   function verbessern(canvas, modus) {
-    const W = canvas.width, H = canvas.height, g = canvas.getContext("2d", { willReadFrequently: true });
-    const bild = g.getImageData(0, 0, W, H), d = bild.data, n = W * H;
-    const L = new Float32Array(n); for (let p = 0; p < n; p++) L[p] = lum(d, p * 4);
-    const bg = hintergrund(L, W, H);
-    const N = new Float32Array(n);   // 0 = schwarz, 1 = Papier
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) N[y * W + x] = Math.min(1.2, L[y * W + x] / bg(x, y));
-    if (modus === "farbe") {
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4, f = 255 / bg(x, y) * 1.02;
-        for (let c = 0; c < 3; c++) { let v = d[i + c] * f / 255; v = v > 0.93 ? 1 : Math.pow(Math.max(0, v / 0.93), 1.25); d[i + c] = Math.round(v * 255); } }
-    } else {
-      const S = new Float32Array(n);   // Schärfen (Unscharf-Maske 3×3)
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x;
-        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { S[p] = N[p]; continue; }
-        const m = (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + N[p]) / 9;
-        S[p] = N[p] + 0.6 * (N[p] - m); }
-      const WEISS = 0.86, SCHWARZ = 0.32;
-      for (let p = 0; p < n; p++) { let v = (S[p] - SCHWARZ) / (WEISS - SCHWARZ); v = v >= 1 ? 1 : v <= 0 ? 0 : Math.pow(v, 1.35); L[p] = v * 255; }
-      // Staubpunkte: einzelne dunkle Pixel ohne dunkle Nachbarn → weiß
-      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (L[p] > 160) continue;
-        let nb = 0; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (L[q] < 200) nb++;
-        if (nb <= 1) L[p] = 255; }
-      for (let p = 0; p < n; p++) { const i = p * 4; d[i] = d[i + 1] = d[i + 2] = L[p]; }
+    const W = canvas.width, H = canvas.height, g = canvas.getContext("2d", { willReadFrequently: true }), bild = g.getImageData(0, 0, W, H), d = bild.data, n = W * H, bg = papierkarte(d, W, H);
+    const N = new Float32Array(n), C = new Float32Array(n);   // N: Helligkeit (1 = Papier), C: Farbigkeit
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4, b = bg(x, y), R = Math.min(1.15, d[i] / b[0]), G = Math.min(1.15, d[i + 1] / b[1]), B = Math.min(1.15, d[i + 2] / b[2]);
+      N[p] = 0.299 * R + 0.587 * G + 0.114 * B; C[p] = Math.max(R, G, B) - Math.min(R, G, B); d[i] = Math.min(255, R * 222); d[i + 1] = Math.min(255, G * 222); d[i + 2] = Math.min(255, B * 222); }
+    if (modus === "farbe") { for (let i = 0; i < n * 4; i++) { if (i % 4 === 3) continue; const v = d[i] / 222 / 0.95; d[i] = v >= 1 ? 255 : Math.pow(v, 1.2) * 255; } }
+    else {
+      const WEISS = modus === "digital" ? 0.8 : 0.84, SCHWARZ = modus === "digital" ? 0.34 : 0.32, farbig = modus === "digital";
+      const T = new Uint8ClampedArray(n);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; let s = N[p];
+        if (x && y && x < W - 1 && y < H - 1) s += 0.7 * (s - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + s) / 9);   // Schärfen
+        const v = (s - SCHWARZ) / (WEISS - SCHWARZ); T[p] = v >= 1 ? 255 : v <= 0 ? 0 : Math.pow(v, 1.35) * 255; }
+      // Farbe über 3×3 gemittelt entscheiden: Farbsäume an schwarzer Schrift zählen nicht
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4; let a = 0;
+        if (farbig && C[p] > 0.1 && x && y && x < W - 1 && y < H - 1) { const c = (C[p] + C[p - 1] + C[p + 1] + C[p - W] + C[p + W]) / 5; a = Math.min(1, Math.max(0, (c - 0.13) / 0.12)); }
+        for (let c = 0; c < 3; c++) { let f = 0; if (a) { const v = d[i + c] / 222; f = v > 0.93 ? 255 : Math.pow(Math.max(0, (v - 0.04) / 0.89), 1.15) * 255; } d[i + c] = T[p] * (1 - a) + f * a; } }
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (d[p * 4 + 1] > 170) continue;   // Staub: einzelne dunkle Punkte
+        let nb = 0; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (d[q * 4 + 1] < 205) nb++; if (nb <= 1) d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = 255; }
+      randreste(d, W, H);
     }
-    // schmaler weißer Rand (1 %) gegen Reste der Tischkante
-    const r = Math.round(W * 0.01);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < r || y < r || x >= W - r || y >= H - r) { const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; }
+    const r = Math.round(W * 0.006); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (y >= r && y < H - r && x === r) x = W - r; const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; }
     g.putImageData(bild, 0, 0);
     return begradigen(canvas);
+  }
+  // Tischkante, Blattschatten: was am Bildrand beginnt und im schmalen Randstreifen bleibt, wird weiß. Reicht es weiter hinein (Balken, Bild), bleibt es.
+  function randreste(d, W, H) {
+    const tief = Math.round(W * 0.035), start = Math.round(W * 0.008), n = W * H, m = new Uint8Array(n), dunkel = (p) => d[p * 4] < 236 || d[p * 4 + 1] < 236 || d[p * 4 + 2] < 236;
+    const seiten = [[(x, y) => y, 0], [(x, y) => H - 1 - y, 0], [(x, y) => x, 0], [(x, y) => W - 1 - x, 0]];
+    seiten.forEach(([abstand], s) => { const L = s < 2 ? W : H, pos = (a, t) => s === 0 ? t * W + a : s === 1 ? (H - 1 - t) * W + a : s === 2 ? a * W + t : a * W + W - 1 - t;
+      for (let a = 0; a < L; a++) for (let t = 0; t <= start; t++) { const p0 = pos(a, t); if (m[p0] || !dunkel(p0)) continue;
+        const st = [p0], teil = []; let bleibt = false; m[p0] = 1;
+        while (st.length) { const p = st.pop(), x = p % W, y = (p / W) | 0; teil.push(p); if (abstand(x, y) > tief) { bleibt = true; continue; }
+          for (const q of [x ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y ? p - W : -1, y < H - 1 ? p + W : -1]) if (q >= 0 && !m[q] && dunkel(q)) { m[q] = 1; st.push(q); } }
+        if (!bleibt) for (const p of teil) d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = 255; } });
   }
   // Schräglage aus den Textzeilen bestimmen (Projektionsprofil, ±4°) und gerade drehen
   function schraeglage(canvas) {
     const f = Math.min(1, 900 / canvas.width), w = Math.round(canvas.width * f), h = Math.round(canvas.height * f);
-    const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(canvas, 0, 0, w, h);
+    const c = leinwand(w, h); const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(canvas, 0, 0, w, h);
     const d = g.getImageData(0, 0, w, h).data, px = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4] < 140) px.push(x - w / 2, y - h / 2);
     if (px.length < 200) return 0;
@@ -160,7 +180,7 @@
   function begradigen(canvas) {
     const a = schraeglage(canvas);
     if (Math.abs(a) < 0.15) return canvas;
-    const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height;
+    const c = leinwand(canvas.width, canvas.height);
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     g.translate(c.width / 2, c.height / 2); g.rotate(-a * Math.PI / 180); g.imageSmoothingQuality = "high"; g.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
     c.schraeg = a;
@@ -191,7 +211,7 @@
     const bytes = new Uint8Array(await datei.arrayBuffer()), info = jpegInfo(bytes);
     if (info && (info.komp === 3 || info.komp === 1)) return { jpeg: bytes, w: info.w, h: info.h, grau: info.komp === 1, drehen: info.dreh, woerter: [], original: true };
     const bmp = await createImageBitmap(datei, { imageOrientation: "from-image" });
-    const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height; c.getContext("2d").drawImage(bmp, 0, 0); bmp.close?.();
+    const c = leinwand(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); bmp.close?.();
     return { jpeg: await jpegVon(c, 0.95), w: c.width, h: c.height, drehen: 0, woerter: [], original: true };
   }
 
@@ -244,11 +264,18 @@
     raus(x + `trailer\n<< /Size ${anzahl} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
     return new Blob(teile, { type: "application/pdf" });
   }
-  const jpegVon = (canvas, q = 0.82) => new Promise((ok) => canvas.toBlob(async (b) => ok(new Uint8Array(await b.arrayBuffer())), "image/jpeg", q));
+  const jpegVon = async (canvas, q = 0.82) => {
+    const b = canvas.convertToBlob ? await canvas.convertToBlob({ type: "image/jpeg", quality: q }) : await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", q));
+    return new Uint8Array(await b.arrayBuffer());
+  };
 
   /* ---------- Ecken von Hand verschieben ---------- */
   function eckenEditor(box, canvas, ecken, aendern) {
-    box.innerHTML = `<div class="ks-bild"><canvas></canvas><svg class="ks-rahmen"></svg>${ecken.map((_, i) => `<span class="ks-ecke" data-i="${i}"></span>`).join("")}</div>`;
+    box.innerHTML = `<div class="ks-bild"><canvas></canvas><svg class="ks-rahmen"></svg>${ecken.map((_, i) => `<span class="ks-ecke" data-i="${i}"></span>`).join("")}<canvas class="ks-lupe" width="240" height="240" hidden></canvas></div>`;
+    const lupe = box.querySelector(".ks-lupe"), lg = lupe.getContext("2d"), zoom = (i) => {   // Ausschnitt unter dem Finger, damit er die Ecke nicht verdeckt
+      const [x, y] = ecken[i], r = Math.max(canvas.width, canvas.height) * 0.035; lupe.hidden = false; lupe.classList.toggle("rechts", x < canvas.width / 2);
+      lg.fillStyle = "#000"; lg.fillRect(0, 0, 240, 240); lg.drawImage(canvas, x - r, y - r, 2 * r, 2 * r, 0, 0, 240, 240); lg.strokeStyle = "#f2645f"; lg.lineWidth = 3; lg.beginPath();
+      for (const n of [(i + 3) % 4, (i + 1) % 4]) { lg.moveTo(120, 120); lg.lineTo(120 + (ecken[n][0] - x) * 120 / r, 120 + (ecken[n][1] - y) * 120 / r); } lg.stroke(); };
     const anzeige = box.querySelector("canvas"), svg = box.querySelector("svg"), griff = [...box.querySelectorAll(".ks-ecke")];
     const f = Math.min(1, 900 / Math.max(canvas.width, canvas.height));
     anzeige.width = Math.round(canvas.width * f); anzeige.height = Math.round(canvas.height * f);
@@ -259,14 +286,14 @@
       griff.forEach((g, i) => { g.style.left = (ecken[i][0] / canvas.width * 100) + "%"; g.style.top = (ecken[i][1] / canvas.height * 100) + "%"; });
     };
     griff.forEach((g) => g.addEventListener("pointerdown", (e) => {
-      e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add("aktiv");
+      e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add("aktiv"); zoom(+g.dataset.i);
       const r = anzeige.getBoundingClientRect(), i = +g.dataset.i;
-      const bewegen = (ev) => { ecken[i] = [Math.max(0, Math.min(canvas.width, (ev.clientX - r.left) / r.width * canvas.width)), Math.max(0, Math.min(canvas.height, (ev.clientY - r.top) / r.height * canvas.height))]; zeichnen(); aendern && aendern(); };
-      const los = () => { g.classList.remove("aktiv"); g.removeEventListener("pointermove", bewegen); g.removeEventListener("pointerup", los); g.removeEventListener("pointercancel", los); };
+      const bewegen = (ev) => { ecken[i] = [Math.max(0, Math.min(canvas.width, (ev.clientX - r.left) / r.width * canvas.width)), Math.max(0, Math.min(canvas.height, (ev.clientY - r.top) / r.height * canvas.height))]; zeichnen(); zoom(i); aendern && aendern(); };
+      const los = () => { lupe.hidden = true; g.classList.remove("aktiv"); g.removeEventListener("pointermove", bewegen); g.removeEventListener("pointerup", los); g.removeEventListener("pointercancel", los); };
       g.addEventListener("pointermove", bewegen); g.addEventListener("pointerup", los); g.addEventListener("pointercancel", los);
     }));
     zeichnen();
   }
 
-  window.KAMERA = { bildLaden, eckenFinden, homographie, entzerren, verbessern, schraeglage, ocr, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
+  globalThis.KAMERA = { leinwand, bildLaden, eckenFinden, homographie, entzerren, verbessern, schraeglage, ocr, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
 })();
