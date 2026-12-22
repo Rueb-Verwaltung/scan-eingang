@@ -11,6 +11,8 @@ const ANZEIGE = (() => {
     if (/^(txt|csv|eml)$/.test(e)) return "text";
     return "";
   };
+  // Videos und Ton spielt der gemeinsame Medien-Player (C118, medien.js der Startseite)
+  const laeuft = (name, typ) => { const x = { name: name || "", typ }; return !!window.RB_MEDIEN && !art(name, typ) && (RB_MEDIEN.istVideo(x) || RB_MEDIEN.istTon(x)); };
   async function pdfOeffnen(blob) {
     const lib = await REGELN.pdfBibliothek();
     return lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
@@ -32,9 +34,10 @@ const ANZEIGE = (() => {
   });
 
   // Vorschau in „box“: erste Seite, Seitenzahl. Antippen öffnet das Vollbild.
-  async function vorschau(box, { name, typ, holen, extern }) {
+  async function vorschau(box, { name, typ, holen, extern, id }) {
     const a = art(name, typ), flaeche = box.querySelector(".dv-bild"), text = box.querySelector(".dv-text");
-    box.addEventListener("click", () => vollbild({ name, typ, holen, extern }));
+    box.addEventListener("click", () => vollbild({ name, typ, holen, extern, id }));
+    if (laeuft(name, typ)) { text.textContent = "Antippen zum Abspielen"; return; }
     try {
       if (!a) { text.textContent = "Keine Vorschau für dieses Format – antippen zum Öffnen"; return; }
       const blob = await holen();
@@ -48,7 +51,8 @@ const ANZEIGE = (() => {
     } catch (e) { console.warn("Vorschau", e); text.textContent = "Vorschau nicht möglich – antippen zum Öffnen"; }
   }
 
-  async function vollbild({ name, typ, holen, extern }) {
+  async function vollbild({ name, typ, holen, extern, id }) {
+    if (laeuft(name, typ)) return RB_MEDIEN.zeigen([{ name, typ, holen, id, webUrl: extern }]);
     const dlg = document.createElement("dialog"); dlg.className = "anzeige"; dlg.setAttribute("aria-label", name);
     dlg.innerHTML = `<div class="az-kopf"><b></b><span class="az-seite"></span></div><div class="az-flaeche" tabindex="0"><p class="az-info">Dokument wird geladen …</p></div>
       <div class="az-leiste"><button type="button" class="knopf primaer" data-az="zu">Schließen</button><button type="button" class="knopf" data-az="kleiner" aria-label="Verkleinern">−</button><button type="button" class="knopf" data-az="groesser" aria-label="Vergrößern">+</button></div>`;
