@@ -601,12 +601,11 @@ const initialen = (name, adresse) => { const t = String(name || adresse || "?").
 const farbton = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const avatar = (name, adresse, gross) => `<span class="post-avatar${gross ? " gross" : ""}" style="--ton:${farbton(adresse || name)}" aria-hidden="true">${esc(initialen(name, adresse))}</span>`;
 const tagAb = (iso) => { const d = new Date(iso); if (isNaN(d)) return null; const h = new Date(); h.setHours(0, 0, 0, 0); const t = new Date(d); t.setHours(0, 0, 0, 0); return Math.round((h - t) / 864e5); };
+// Immer Wochentag und Datum, heute zusätzlich die Uhrzeit (C159)
 function kurzDatum(iso) {
   const d = new Date(iso), n = tagAb(iso); if (n === null) return "";
-  if (n <= 0) return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  if (n === 1) return "Gestern";
-  if (n < 7) return d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
-  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", ...(n > 300 ? { year: "2-digit" } : {}) });
+  const tag = `${d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "")} ${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", ...(n > 300 ? { year: "2-digit" } : {}) })}`;
+  return n <= 0 ? `${tag} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : tag;
 }
 const tagGruppe = (iso) => { const n = tagAb(iso); return n === null ? "Älter" : n <= 0 ? "Heute" : n === 1 ? "Gestern" : n < 7 ? "Diese Woche" : n < 31 ? "Dieser Monat" : "Älter"; };
 function postListe(mails, datumFeld, zeile) {
@@ -684,10 +683,18 @@ function aufgabeFehlt(dlg) {
 }
 const datumKurz = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 /* C129: Beim Senden ebenso Pflichtwahl „In OneDrive ablegen?“ – Ordner vorgeschlagen (wie bei der Ablage), immer bestätigt */
-const ablageWahlHtml = (v) => `<div class="aw" id="ab"><span class="aw-frage">In OneDrive ablegen? <small>vor dem Senden wählen</small></span>
+// Dateiname ist Pflicht: Vorschlag aus dem Betreff, muss abgehakt oder selbst geändert werden
+const ablageWahlHtml = (v, betreff) => `<div class="aw" id="ab"><span class="aw-frage">In OneDrive ablegen? <small>vor dem Senden wählen</small></span>
   <div class="segment aw-seg" role="group" aria-label="In OneDrive ablegen">${[["ja", "Ablegen"], ["nein", "Nicht ablegen"]].map(([w, t]) => `<button type="button" data-ab="${w}" aria-pressed="false">${t}</button>`).join("")}</div>
-  <div id="ab-feld" hidden>${feldText("ab-ordner", "Ordner", v.pfad || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}${v.pfad ? `<p class="hinweis aw-hinweis">Vorschlag ${esc(v.grund)} – bitte prüfen</p>` : ""}</div></div>`;
+  <div id="ab-feld" hidden>${feldText("ab-ordner", "Ordner", v.pfad || "", 'list="ordnerliste" placeholder="Ordner wählen oder eingeben"')}${v.pfad ? `<p class="hinweis aw-hinweis">Vorschlag ${esc(v.grund)} – bitte prüfen</p>` : ""}
+    ${feldText("ab-name", "Dateiname der E-Mail", emlNameFuer(betreff), 'enterkeyhint="done"')}
+    <label class="post-alle" id="ab-name-zeile"><input type="checkbox" id="ab-name-ok"> Dateiname geprüft und richtig</label></div></div>`;
 function ablageWahlBinden(dlg) {
+  // Selbst geänderter Name gilt als bestätigt; das Feld zeigt danach genau den Namen, der gespeichert wird
+  const name = $("#ab-name", dlg), ok = $("#ab-name-ok", dlg);
+  name.addEventListener("input", () => { ok.checked = false; });
+  name.addEventListener("change", () => { name.value = emlNameSauber(name.value); ok.checked = !!name.value; if (ok.checked) $("#ab", dlg).classList.remove("fehlt"); });
+  ok.addEventListener("change", () => { if (ok.checked) $("#ab", dlg).classList.remove("fehlt"); });
   $$("[data-ab]", dlg).forEach((b) => b.addEventListener("click", () => {
     $$("[data-ab]", dlg).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     $("#ab-feld", dlg).hidden = b.dataset.ab !== "ja";
@@ -700,6 +707,14 @@ function ablageWahl(dlg) {
   if (!w) return null;
   if (w === "nein") return "";
   return pfadSauber($("#ab-ordner", dlg).value || "") || null;
+}
+// Bestätigter Dateiname der E-Mail · "" = leer oder noch nicht bestätigt
+const ablageName = (dlg) => $("#ab-name-ok", dlg).checked ? emlNameSauber($("#ab-name", dlg).value) : "";
+function ablageNameFehlt(dlg) {
+  const el = $("#ab", dlg), name = $("#ab-name", dlg), leer = !emlNameSauber(name.value); el.classList.add("fehlt");
+  $("#ab-name-zeile", dlg).scrollIntoView({ block: "nearest" });
+  status(leer ? "Bitte einen Dateinamen für die E-Mail eingeben." : "Bitte den Dateinamen der E-Mail bestätigen oder ändern.", true);
+  if (leer) name.focus();
 }
 function ablageFehlt(dlg) {
   const el = $("#ab", dlg); el.classList.add("fehlt"); el.scrollIntoView({ block: "nearest" });
@@ -733,6 +748,11 @@ function anhangFehlt(dlg) {
 }
 async function ordnerDa(pfad) { let e = null; try { e = await OD.element(pfad); } catch { e = null; } return !!(e && e.folder); }
 const emlNameFuer = (betreff) => sichererName(`${plusTageIso(0)} ${betreff || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
+// Eingegebener Name: nur unerlaubte Zeichen weg, Endung immer .eml; leer bleibt leer
+const emlNameSauber = (name) => {
+  const n = String(name || "").trim().replace(/(\.eml)+$/i, "").slice(0, 150);
+  return n.replace(/[\\/:*?"<>|#%.\s]/g, "") ? sichererName(`${n}.eml`, "x.eml") : "";
+};
 // Gesendete E-Mail als .eml ablegen und den Ordner für diese Adresse/Domain merken
 async function gesendetAblegen(ordner, datei, adresse) {
   await OD.ordnerSicher(ordner);
@@ -745,8 +765,8 @@ async function gesendetAblegen(ordner, datei, adresse) {
   return { id: erg?.id || "", name: erg?.name || datei.name, ordner };
 }
 // Senden eines Entwurfs mit Kopie: vorher eine Fassung sichern, danach die echte aus „Gesendet“ ablegen
-async function sendenUndAblegen(entwurf, ordner, adresse) {
-  const name = emlNameFuer(entwurf.subject);
+async function sendenUndAblegen(entwurf, ordner, adresse, dateiname) {
+  const name = dateiname || emlNameFuer(entwurf.subject);
   const vorab = ordner ? await OUTLOOK.emlDatei(entwurf, name) : null;
   await OUTLOOK.entwurfSenden(entwurf.id);
   const gesendet = await OUTLOOK.gesendeteSuchen(entwurf.internetMessageId, ordner ? 6 : 2).catch(() => null);
@@ -760,16 +780,16 @@ async function sendenUndAblegen(entwurf, ordner, adresse) {
 const gesendetBezug = (erg, betreff) => erg.abgelegt ? { art: "mail", id: erg.abgelegt.id, name: erg.abgelegt.name, ordner: erg.abgelegt.ordner, titel: betreff || "E-Mail" }
   : erg.gesendet?.webLink ? { art: "mail", url: erg.gesendet.webLink, titel: betreff || "E-Mail" } : null;
 const sendText = (wahl, erg, ordner) => ["Gesendet", wahl === "keine" ? "ohne Aufgabe" : `Aufgabe am ${datumKurz(wahl)}`,
-  ordner ? (erg?.abgelegt ? `abgelegt in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
+  ordner ? (erg?.abgelegt ? `abgelegt als „${erg.abgelegt.name}“ in „${erg.abgelegt.ordner}“` : `Ablage fehlgeschlagen: ${erg?.fehler || "unbekannt"}`) : "ohne Ablage"].join(" – ");
 /* C130: Die zwei Entscheidungen ploppen beim Tippen auf „Senden“ auf – ohne sie wird nicht gesendet.
    C131: Bei Antworten auf Mails mit Anhängen zuerst die Frage „Anhänge mitschicken?“; nurAnhaenge = nur diese Frage (Entwurf).
-   Ergebnis: { wahl, ordner, anhaenge } oder null (abgebrochen). */
+   Ergebnis: { wahl, ordner, dateiname, anhaenge } oder null (abgebrochen). */
 function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = false }) {
   return new Promise((fertig) => {
     const dlg = $("#dlg2"); let ergebnis = null, neuBestaetigt = "";
     const mitAnh = anhaenge.length > 0;
     blattOeffnen(blattHtml(nurAnhaenge ? "Als Entwurf speichern" : "Vor dem Senden",
-      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${mitAnh ? anhangWahlHtml(anhaenge) : ""}${nurAnhaenge ? "" : aufgabeWahlHtml() + ablageWahlHtml(vorschlag || {})}<p class="hinweis" id="sf-hinweis" hidden></p>`,
+      `${ordnerDatalist()}<p class="post-kopf">„${esc(betreff || "(ohne Betreff)")}“ an ${esc(an || "–")}</p>${mitAnh ? anhangWahlHtml(anhaenge) : ""}${nurAnhaenge ? "" : aufgabeWahlHtml() + ablageWahlHtml(vorschlag || {}, betreff)}<p class="hinweis" id="sf-hinweis" hidden></p>`,
       `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="sf-senden">${nurAnhaenge ? "Entwurf speichern" : "Senden"}</button>`, "sfform"), { dlg });
     if (mitAnh) anhangWahlBinden(dlg);
     if (!nurAnhaenge) { aufgabeWahlBinden(dlg); ablageWahlBinden(dlg); }
@@ -782,6 +802,8 @@ function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = fal
       if (!wahl) return aufgabeFehlt(dlg);
       const ordner = ablageWahl(dlg);
       if (ordner === null) return ablageFehlt(dlg);
+      const dateiname = ordner ? ablageName(dlg) : "";
+      if (ordner && !dateiname) return ablageNameFehlt(dlg);
       if (ordner && neuBestaetigt !== ordner && !(await MERK.feldStimmt($("#ab-ordner", dlg)))) return;
       if (ordner && neuBestaetigt !== ordner && !(await ordnerDa(ordner))) {
         neuBestaetigt = ordner;
@@ -789,7 +811,7 @@ function sendenFragen({ betreff, an, vorschlag, anhaenge = [], nurAnhaenge = fal
         $("#sf-senden", dlg).textContent = "Ordner anlegen + senden";
         return;
       }
-      ergebnis = { wahl, ordner, anhaenge: anh }; dlg.close();
+      ergebnis = { wahl, ordner, dateiname, anhaenge: anh }; dlg.close();
     });
     dlg.addEventListener("close", () => fertig(ergebnis), { once: true });
   });
@@ -877,7 +899,7 @@ async function mailOeffnen(id) {
     if (!text) { $("#p-text", dlg).focus(); status("Bitte zuerst die Antwort schreiben.", true); return; }
     const w = await sendenFragen({ betreff: `AW: ${m.subject || ""}`, an: absender.name || absender.address, vorschlag: mailOrdnerVorschlag(absender.address, absender.name, m.subject), anhaenge: await originalAnhaenge(m) });
     if (!w) { status("Nicht gesendet."); return; }
-    const { wahl, ordner, anhaenge } = w;
+    const { wahl, ordner, dateiname, anhaenge } = w;
     try {
       const alle = !!$("#p-alle", dlg)?.checked;
       let erg = null;
@@ -886,7 +908,7 @@ async function mailOeffnen(id) {
         const entwurf = await OUTLOOK.antwortEntwurf(m.id, text, alle);
         if (!entwurf?.id) throw new Error("Antwort nicht angelegt.");
         if (anhaenge.length) { status(`Anhänge werden übernommen (${anhaenge.length}) …`); await OUTLOOK.anhaengeKopieren(m.id, entwurf.id, anhaenge); }
-        if (ordner) erg = await sendenUndAblegen(entwurf, ordner, absender.address);
+        if (ordner) erg = await sendenUndAblegen(entwurf, ordner, absender.address, dateiname);
         else await OUTLOOK.entwurfSenden(entwurf.id);
       } else await OUTLOOK.antworten(m.id, text, alle);
       if (wahl !== "keine") {
@@ -1337,7 +1359,7 @@ function scanAntworten(d, v) {
       status("Wird gesendet …");
       if (w.wahl !== "keine") await OUTLOOK.kennzeichnen(entwurf.id, w.wahl).catch(() => {});
     } catch (err) { knoepfe(false); fehler(err); return; }
-    try { erg = await sendenUndAblegen(entwurf, w.ordner, e.an[0]); }
+    try { erg = await sendenUndAblegen(entwurf, w.ordner, e.an[0], w.dateiname); }
     catch (err) { dlg.close(); fehler(new Error(`${err.message || err} – der Entwurf liegt unter Post › Entwürfe.`)); return; }
     let ohneAufgabe = false;
     if (w.wahl !== "keine") {

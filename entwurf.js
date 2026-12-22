@@ -187,7 +187,7 @@ const ENTWURF = (() => {
       const erster = ziel.gut[0].emailAddress, an = ziel.gut.map((x) => x.emailAddress.address).join(", ");
       const e = await sendenFragen({ betreff: w.betreff, an, vorschlag: mailOrdnerVorschlag(erster.address, erster.name, w.betreff) });
       if (!e) { status("Nicht gesendet."); return; }
-      const { wahl, ordner } = e;
+      const { wahl, ordner, dateiname } = e;
       sperren(true);
       let raus = false;
       try {
@@ -195,7 +195,7 @@ const ENTWURF = (() => {
         // Kennzeichnung vor dem Senden: wandert mit in „Gesendet“ und erscheint dort als „nachhaken“
         if (wahl !== "keine") await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
         status("Wird gesendet …");
-        const erg = await sendenUndAblegen(m, ordner, erster.address);
+        const erg = await sendenUndAblegen(m, ordner, erster.address, dateiname);
         raus = fertig = true; S.post = (S.post || []).filter((x) => x.id !== m.id);
         if (wahl !== "keine") await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"} (${an})`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}${erg.abgelegt ? `\nAbgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : ""}`, ...(gesendetBezug(erg, m.subject) ? { bezug: gesendetBezug(erg, m.subject) } : {}) });
         dlg.close(); status(sendText(wahl, erg, ordner), !!(ordner && !erg.abgelegt)); render();

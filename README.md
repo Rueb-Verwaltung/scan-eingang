@@ -109,6 +109,12 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 - Gemerkte Ordner werden über ihre OneDrive-Kennung verfolgt: `status.json` › `ordnerIds` (Pfad klein → Kennung, nur ergänzt). Gibt es den gemerkten Pfad noch, gilt er; fehlt er, sucht die App den Ordner über die Kennung. Abgleich höchstens alle 10 Minuten, nur lesend.
 - Wird ein Ordner verschoben, während ein Fenster offen ist, kommt der neue Ort ins Feld und muss noch einmal bestätigt werden.
 
+## Dateiname vor dem Senden bestätigen (C158)
+- Wird eine gesendete E-Mail abgelegt, zeigt „Vor dem Senden“ neben dem Ordner auch den Dateinamen (Vorschlag: Datum + Betreff). Ohne Haken „Dateiname geprüft und richtig“ oder eigene Änderung wird nicht gesendet. Gilt für Antworten, Entwürfe und „Per E-Mail antworten“.
+
+## Datum in den Listen (C159)
+- Eingang, Entwürfe und Gesendet zeigen immer Wochentag und Datum („Mo 21.12.“), heute zusätzlich die Uhrzeit, ab etwa zehn Monaten mit Jahr.
+
 ## Entwürfe bearbeiten (C153, `entwurf.js`)
 - Liste mit Suche, Filter „Mit Anhang“ und Dateinamen. Im Entwurf: An, Cc, Betreff, Text, Anhänge ansehen, anfügen (Gerät oder Scan) und entfernen, löschen, senden.
 - Schließen speichert Änderungen in den Outlook-Entwurf, wie in Outlook. Es werden nur geänderte Felder geschrieben. Der zitierte Verlauf bleibt im Original; formatierter Text ist bis zur Bestätigung gesperrt.
