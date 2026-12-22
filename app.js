@@ -1027,6 +1027,12 @@ function bereichRaten(text, liste) {
 }
 const bereichWahl = (id, liste, wert) => `<div class="feld"><label for="${id}">Bereich</label><select id="${id}"><option value="">ohne Bereich</option>${liste.map((b) => `<option ${b.name === wert ? "selected" : ""}>${esc(b.name)}</option>`).join("")}${wert && !liste.some((b) => b.name === wert) ? `<option selected>${esc(wert)}</option>` : ""}</select></div>`;
 
+// C145: Mail und PDF-Anhänge nach denselben Regeln lesen wie Scans (ohne Claude, nur lesend)
+async function mailAuswerten(m, anh) {
+  if (!window.REGELN?.mail) return null;
+  if (!m._regel) m._regel = await REGELN.mail(m, anh, (a) => OUTLOOK.anhang(m.id, a.id), REGELN.lernen(S.status, S.vorschlaege), ordnerListe());
+  return m._regel;
+}
 /* C121: Eine E-Mail erledigen – in einem Ablauf: Teile einzeln ablegen (E-Mail, jeder Anhang, je eigener Ordner möglich),
    Aufgabe im Kalender (die E-Mail hängt als .eml an), in Outlook archivieren. modus: "ablage" | "aufgabe" | "archiv" */
 async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
@@ -1044,6 +1050,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const absText = absender.name || absender.address || "";
   blattOeffnen(blattHtml(titel, `
     ${ordnerDatalist()}
+    <div class="empfehlung" id="a-empf"><span class="lbl">Empfehlung (Regel, ohne Claude)</span><p>Mail und Anhänge werden gelesen …</p></div>
     <h3 class="post-abschnitt">${ic("ordner")}Im OneDrive ablegen</h3>
     <div class="feldgruppe" id="a-haupt">
       <div class="a-ordner-reihe">${feldText("a-ordner", "Ordner für die angehakten Teile", v.pfad, 'list="ordnerliste" data-kein-diktat placeholder="Ordner wählen, eingeben oder sagen"')}${window.RB_SPRACHE?.kannHoeren ? `<button type="button" class="a-mikro" id="a-mikro" aria-label="Ordner sagen">${MIKRO_SVG}</button>` : ""}</div>
@@ -1052,7 +1059,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     <ul class="ablage-teile">${teile.map((t, i) => `<li class="ablage-teil">
       <label class="teil-kopf"><input type="checkbox" data-teil="${i}" ${ablage ? "checked" : ""}>${anhangBild(t.art === "mail" ? "x.eml" : t.anh.name, t.anh?.contentType)}
         <span class="teil-text"><b>${t.art === "mail" ? "E-Mail selbst" : esc(t.anh.name)}</b><small>${t.art === "mail" ? "als .eml, mit allen Anhängen" : groesseText(t.groesse)}</small></span></label>
-      <div class="teil-ordner" data-to="${i}"><button type="button" class="knopf-text klein" data-anders="${i}">Anderer Ordner</button><input type="text" class="teil-feld" data-tf="${i}" list="ordnerliste" placeholder="Ordner für diesen Teil" hidden></div>
+      <div class="teil-ordner" data-to="${i}"><input type="text" class="teil-feld teil-name" data-tn="${i}" aria-label="Dateiname" data-kein-diktat value="${esc(t.name)}"><button type="button" class="knopf-text klein" data-anders="${i}">Anderer Ordner</button><input type="text" class="teil-feld" data-tf="${i}" list="ordnerliste" placeholder="Ordner für diesen Teil" hidden></div>
     </li>`).join("")}</ul>
     <h3 class="post-abschnitt">${ic("todos")}Aufgabe im Kalender</h3>
     <label class="post-alle"><input type="checkbox" id="a-auf" ${modus === "aufgabe" ? "checked" : ""}> Aufgabe daraus machen – die E-Mail hängt an</label>
@@ -1065,7 +1072,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     <label class="post-alle"><input type="checkbox" id="a-archiv" checked> In Outlook archivieren (aus dem Posteingang)</label>`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="a-ok">OK</button>`, "aform"), { dlg });
   const feld = $("#a-ordner", dlg), ok = $("#a-ok", dlg), pruef = $("#a-pruef", dlg);
-  const gewaehlt = () => teile.map((t, i) => ({ ...t, i })).filter((t) => $(`[data-teil="${t.i}"]`, dlg).checked);
+  const nameVon = (t, i) => sichererName($(`[data-tn="${i}"]`, dlg).value.trim() || t.name, t.name);
+  const gewaehlt = () => teile.map((t, i) => ({ ...t, name: nameVon(t, i), i })).filter((t) => $(`[data-teil="${t.i}"]`, dlg).checked);
   const ordnerVon = (t) => { const f = $(`[data-tf="${t.i}"]`, dlg); return pfadSauber(!f.hidden && f.value.trim() ? f.value : feld.value); };
   let stand = null, lauf = 0;
   const pruefen = async () => {
@@ -1076,7 +1084,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     let e = null; try { e = await OD.element(pfad); } catch { e = null; }
     if (nr !== lauf) return;
     stand = { pfad, da: !!(e && e.folder) };
-    pruef.textContent = (v.pfad && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (stand.da ? `Ordner vorhanden: ${pfad}` : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
+    pruef.textContent = (v.pfad && v.grund && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (stand.da ? `Ordner vorhanden: ${pfad}` : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
   };
   const aktual = () => {
     const g = gewaehlt(), auf = $("#a-auf", dlg).checked, arch = $("#a-archiv", dlg).checked;
@@ -1097,10 +1105,35 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const gesagt = await window.RB_SPRACHE.diktat({ titel: "Ordner sagen", hinweis: "z. B. „Gebäudeversicherung“ oder „Steuer 2026“", sofort: true });
     if (!gesagt) return;
     const treffer = ordnerAusSprache(gesagt);
-    feld.value = treffer || gesagt; pruefen();
+    feld.value = treffer || gesagt; beruehrt.add(feld); pruefen();
     if (!treffer) status(`Kein bekannter Ordner zu „${gesagt}“ – bitte prüfen`, true);
   });
+  // C145: Was schon von Hand geändert wurde, überschreibt die Auswertung nicht
+  const beruehrt = new Set();
+  $("#aform", dlg).addEventListener("input", (e) => beruehrt.add(e.target));
+  $("#aform", dlg).addEventListener("change", (e) => beruehrt.add(e.target));
+  const setzen = (el, wert) => { if (el && wert && !beruehrt.has(el)) { el.value = wert; return true; } return false; };
   pruefen(); aktual();
+  mailAuswerten(m, anh).then((erg) => {
+    const form = $("#aform", dlg), box = form && $("#a-empf", form);
+    if (!box || !box.isConnected || !dlg.contains(feld)) return;   // Fenster inzwischen zu oder anderes offen
+    const h = erg?.haupt, rest = erg?.ungelesen ? ` ${erg.ungelesen === 1 ? "1 PDF-Anhang" : erg.ungelesen + " PDF-Anhänge"} nicht auswertbar (z. B. Scan ohne Texterkennung) – bitte selbst ansehen.` : "";
+    if (!h) { $("p", box).textContent = "Nichts Bekanntes erkannt – bitte selbst einordnen." + rest; return; }
+    // Ordner: gelernte Adresse geht vor, dann gelernter Absender, dann Ordnername, dann Stichwort
+    if (h.zielordner && (!v.pfad || (h.gelernt && /^weil/.test(v.grund))) && setzen(feld, h.zielordner)) { v.pfad = h.zielordner; v.grund = h.gelernt ? `wie zuletzt bei ${h.absender}` : "nach Stichwort"; pruefen(); }
+    teile.forEach((t, i) => { if (t.anh && erg.namen[t.anh.id]) setzen($(`[data-tn="${i}"]`, dlg), sichererName(erg.namen[t.anh.id], t.anh.name)); });
+    if (h.todo) {
+      setzen($("#a-titel", dlg), `${h.todo.text}${absText ? ` – ${absText}` : ""}`.slice(0, 140));
+      setzen($("#a-frist", dlg), h.todo.frist);
+      // Aufgabe nur vorwählen, wenn Frist oder Betrag wirklich im Text stehen – sonst nur vorbereitet (Werbung nennt oft „Angebot“)
+      const auf = $("#a-auf", dlg);
+      if ((h.fristImText || h.betrag) && (h.anhang || h.typ !== "angebot") && !beruehrt.has(auf)) auf.checked = true;
+    }
+    const satz = [`Erkannt: ${h.typName || "bekannter Absender"}${h.betrag ? `, ${h.betrag.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : ""}${h.anhang ? ` (aus „${h.anhang}“)` : ""}.`,
+      h.todo ? `To-Do: ${h.todo.text}${h.todo.frist ? " bis " + h.todo.frist.split("-").reverse().join(".") : ""}.` : "", h.fachhinweis || ""].filter(Boolean).join(" ");
+    box.innerHTML = `<span class="lbl">Empfehlung (Regel, ohne Claude)</span><p>${esc(satz + rest)}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span>`;
+    aktual();
+  }).catch((e) => { console.warn("Regel Mail", e); $("#a-empf", dlg)?.remove(); });
   $("#aform", dlg).addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const g = gewaehlt().map((t) => ({ ...t, ordner: ordnerVon(t) }));

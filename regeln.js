@@ -5,7 +5,7 @@
    Dazu ein Stichwortkatalog (KATALOG): Dokumentart, Ordner, To-Do, Frist und Betrag – ganz ohne Claude.
    Claude bleibt Rückfall: ein Vorschlag von Claude ersetzt die Regel. */
 (function () {
-  const CACHE = "se.regeltext";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
+  const CACHE = "se.regeltext2";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
   const MAX_TEXT = 6000;
   const norm = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9@.]+/g, " ").trim();
   const endung = (n) => (String(n).match(/\.[A-Za-z0-9]{2,5}$/) || [""])[0];
@@ -48,7 +48,7 @@
       pdfjs = await import("./vendor/pdfjs/pdf.min.mjs");
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.mjs", location.href).href;
     }
-    const doc = await pdfjs.getDocument({ url, isEvalSupported: false }).promise;
+    const doc = await pdfjs.getDocument({ ...(typeof url === "string" ? { url } : { data: url }), isEvalSupported: false }).promise;
     let text = "";
     for (let i = 1; i <= Math.min(doc.numPages, 2) && text.length < MAX_TEXT; i++) {
       const seite = await (await doc.getPage(i)).getTextContent();
@@ -57,13 +57,36 @@
     doc.destroy();
     return text.slice(0, MAX_TEXT);
   }
+  // C145: Textteil einer .eml entschlüsseln (Quoted-Printable, Base64, Zeichensatz); reiner Text vor HTML
+  function mimeText(roh, tiefe = 0) {
+    const m = /\r?\n\r?\n/.exec(roh); if (!m) return { art: "", text: "" };
+    const kopf = roh.slice(0, m.index).replace(/\r?\n[ \t]+/g, " "), rumpf = roh.slice(m.index + m[0].length);
+    const feld = (n) => (new RegExp("^" + n + ":\\s*(.+)$", "im").exec(kopf) || ["", ""])[1].trim();
+    const typ = feld("Content-Type") || "text/plain", grenze = /boundary="?([^";]+)"?/i.exec(typ);
+    if (/^multipart\//i.test(typ) && grenze && tiefe < 5) {
+      const teile = rumpf.split("--" + grenze[1].trim()).slice(1).filter((x) => !x.startsWith("--")).map((x) => mimeText(x.replace(/^[ \t]*\r?\n/, "\n").replace(/^\n(?=[^\r\n])/, ""), tiefe + 1)).filter((x) => x.text.trim());
+      return teile.find((x) => x.art === "plain") || teile[0] || { art: "", text: "" };
+    }
+    if (!/^text\/(plain|html)/i.test(typ) || /attachment/i.test(feld("Content-Disposition"))) return { art: "", text: "" };
+    const kodierung = feld("Content-Transfer-Encoding").toLowerCase(), satz = (/charset="?([^";\s]+)/i.exec(typ) || [])[1] || "utf-8";
+    let text = rumpf;
+    try {
+      let bin = null;
+      if (kodierung === "base64") { const b = rumpf.replace(/[^A-Za-z0-9+/]/g, ""); bin = atob(b.length % 4 === 1 ? b.slice(0, -1) : b); }
+      else if (kodierung === "quoted-printable") bin = rumpf.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+      if (bin !== null && !/[^\x00-\xff]/.test(bin)) text = new TextDecoder(satz).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    } catch { /* unbekannter Zeichensatz: Text roh lassen */ }
+    const html = /^text\/html/i.test(typ);
+    if (html) text = new DOMParser().parseFromString(text.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, "$&\n"), "text/html").body.textContent;
+    return { art: html ? "html" : "plain", text };
+  }
   // E-Mail (.eml): Kopfzeilen und Anfang des Textes
   function emlText(roh) {
     const kopf = roh.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
     const feld = (n) => { const m = new RegExp("^" + n + ":\\s*(.+)$", "im").exec(kopf); return m ? m[1].trim() : ""; };
     const deco = (s) => s.replace(/=\?utf-8\?q\?(.+?)\?=/gi, (_, x) => { try { return decodeURIComponent(x.replace(/_/g, " ").replace(/=([0-9A-F]{2})/gi, "%$1")); } catch { return x; } })
       .replace(/=\?utf-8\?b\?(.+?)\?=/gi, (_, x) => { try { return decodeURIComponent(escape(atob(x))); } catch { return x; } });
-    return { von: deco(feld("From")), betreff: deco(feld("Subject")), datum: feld("Date"), text: (deco(feld("From")) + "\n" + deco(feld("Subject")) + "\n" + roh.slice(kopf.length, kopf.length + MAX_TEXT)) };
+    return { von: deco(feld("From")), betreff: deco(feld("Subject")), datum: feld("Date"), text: (deco(feld("From")) + "\n" + deco(feld("Subject")) + "\n" + (mimeText(roh).text || roh.slice(kopf.length)).slice(0, MAX_TEXT)) };
   }
   async function textVon(d) {
     let cache = {}; try { cache = JSON.parse(localStorage.getItem(CACHE) || "{}"); } catch {}
@@ -175,14 +198,14 @@
     const regel = KATALOG.find((k) => k.wort.test(t));
     if (!regel) return null;
     const betrag = ["rechnung", "mahnung", "nebenkosten", "gutschrift"].includes(regel.id) ? betragIn(t) : null;
-    let frist = null, todo = null, hinweis = "";
+    let frist = null, todo = null, hinweis = "", fristImText = false;
     if (regel.einspruch && belegDatum) {
       // Bekanntgabe am 4. Tag nach Aufgabe zur Post (§ 122 Abs. 2 Nr. 1 AO, seit 2025), Einspruch 1 Monat (§ 355 Abs. 1 AO)
       frist = werktag(plusMonat(werktag(plusTage(belegDatum, 4))));
       todo = regel.todo;
       hinweis = "Frist geschätzt: Bekanntgabe 4 Tage nach Bescheiddatum (§ 122 Abs. 2 AO) + 1 Monat (§ 355 AO). Maßgeblich ist die Rechtsbehelfsbelehrung.";
     } else if (regel.todo) {
-      const f = faelligIn(t, belegDatum);
+      const f = faelligIn(t, belegDatum); fristImText = !!f;
       if (regel.id === "rechnung" && lastschrift(t) && !/(mahnung|ruckstand)/.test(t)) {
         todo = "Abbuchung kontrollieren"; frist = f ? f.frist : (belegDatum ? plusTage(belegDatum, 14) : ""); hinweis = "Wird per Lastschrift eingezogen – nur Kontoauszug prüfen.";
       } else {
@@ -192,7 +215,7 @@
       if (frist && frist < isoHeute() && !regel.dringend) { hinweis += " Frist liegt schon in der Vergangenheit."; }
     }
     if (todo && betrag) todo += ` (${betrag.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €)`;
-    return { regel, art: regel.art, betrag, todo: todo ? { text: todo, frist: frist || "" } : null, hinweis, dringend: !!regel.dringend };
+    return { regel, art: regel.art, betrag, todo: todo ? { text: todo, frist: frist || "" } : null, hinweis, fristImText, dringend: !!regel.dringend };
   }
 
   // Absender ohne Lernregel: erste Zeile mit GmbH/AG/Amt … oder E-Mail-Name
@@ -215,7 +238,7 @@
     const adr = (/[\w.+-]+@[\w.-]+/.exec(info.von || "") || [""])[0].toLowerCase();
     if (adr) {
       const ordner = gelernt.adressen[adr] || gelernt.adressen["@" + adr.split("@")[1]];
-      if (ordner) treffer = { ordner, absender: info.von.replace(/<.*>/, "").replace(/"/g, "").trim() || adr, thema: info.betreff || "", art: "", person: "", grund: "E-Mail-Absender" };
+      if (ordner) treffer = { ordner, absender: info.von.replace(/<.*>/, "").replace(/"/g, "").trim() || adr, thema: info.betreff || info.thema || "", art: "", person: "", grund: "E-Mail-Absender" };
     }
     // 2. bekannter Absender im Text (längster Name gewinnt)
     if (!treffer) {
@@ -225,7 +248,7 @@
       }
       if (best) treffer = { ...best, grund: "Absender" };
     }
-    const datum = datumAus(info, d);
+    const datum = info.belegtag || datumAus(info, d);
     const kat = erkennen(info, datum);
     if (!treffer && !kat) return null;
     const absender = treffer ? treffer.absender : absenderRaten(info);
@@ -245,12 +268,43 @@
     else teile.push("Keinen passenden Ordner gefunden – bitte wählen.");
     if (kat && kat.hinweis) teile.push(kat.hinweis);
     return {
-      id: d.id, datei: d.name, quelle: "regel", datum, absender, art, person, betrag: kat ? kat.betrag : null, typ: kat ? kat.regel.id : "",
-      dateiname, zielordner, zweitordner: (treffer && treffer.zweitordner) || "", todo: todo || null,
+      id: d.id, datei: d.name, quelle: "regel", datum, absender, art, person, betrag: kat ? kat.betrag : null, typ: kat ? kat.regel.id : "", typName: kat ? kat.regel.name : "", fachhinweis: (kat && kat.hinweis) || "",
+      dateiname, zielordner, zweitordner: (treffer && treffer.zweitordner) || "", todo: todo || null, gelernt: !!treffer, fristImText: !!(kat && kat.fristImText),
       sicherheit: treffer && kat ? "hoch" : "mittel", dringend: kat ? kat.dringend : false,
       empfehlung: teile.join(" "),
       hinweis: `Vorschlag aus ${[treffer && `euren Ablagen (${treffer.grund} „${treffer.absender}“)`, kat && `dem Stichwortkatalog (${kat.regel.name})`].filter(Boolean).join(" und ")}, ohne Claude. Claude kann bei Bedarf nachprüfen.`,
     };
+  }
+
+  /* C145: E-Mail nach denselben Regeln auswerten wie einen Scan. Gelesen werden der Mailtext (ohne zitierten Verlauf) und
+     die Textebene der PDF-Anhänge; Beipackzettel (AGB, Datenschutz …) zählen nicht. „holen(anhang)“ liefert den Blob.
+     Ergebnis: haupt = Vorschlag für Ordner und Aufgabe, namen = Dateiname je Anhang-ID. Nichts wird gespeichert. */
+  const ZITAT = /^\s*(?:-{2,}\s*(?:urspr|original|weitergeleitet)|_{10,}|am .{5,120} schrieb|von: .+|from: .+|on .{5,120} wrote:|>)/im;
+  const ohneZitat = (s) => { const t = String(s || ""), m = ZITAT.exec(t); return m && t.slice(0, m.index).trim().length > 20 ? t.slice(0, m.index) : t; };
+  const BEIPACK = /(\bagb\b|bedingungen|datenschutz|widerruf|merkblatt|informationsblatt|flyer|prospekt)/i;
+  async function mail(m, anhaenge, holen, gelernt, ordnerListe) {
+    const abs = (m.from && m.from.emailAddress) || {}, von = `${abs.name || ""} <${abs.address || ""}>`;
+    const basis = { von, betreff: m.subject || "", datum: m.receivedDateTime };
+    const tag = String(m.receivedDateTime || "").slice(0, 10);
+    // Bei der Mail selbst zählt der Empfangstag als Belegdatum, nicht das erste Datum im Text
+    const eigen = vorschlag({ id: m.id, name: "x.eml", createdDateTime: m.receivedDateTime }, { ...basis, text: ohneZitat(m.body && m.body.content).slice(0, MAX_TEXT), belegtag: tag }, gelernt, ordnerListe);
+    // Eine IBAN allein (Signatur) macht aus einer Mail noch keine Rechnung
+    const schwach = eigen && eigen.typ === "rechnung" && !eigen.gelernt && !/(rechnung|zahlbar|fällig|überweis)/i.test(`${m.subject || ""} ${ohneZitat(m.body && m.body.content)}`);
+    const namen = {}, belege = []; let ungelesen = 0;
+    const pdfs = (anhaenge || []).filter((a) => /\.pdf$/i.test(a.name) || /pdf/i.test(a.contentType || "")).filter((a) => !BEIPACK.test(String(a.name).replace(/_/g, " ")));
+    for (const [i, a] of pdfs.entries()) {
+      if (i >= 4 || (a.size || 0) > 10e6) { ungelesen++; continue; }
+      try {
+        const text = await pdfText(new Uint8Array(await (await holen(a)).arrayBuffer()));
+        if (text.trim().length < 20) { ungelesen++; continue; }   // Bild-PDF ohne Textebene
+        const v = vorschlag({ id: a.id, name: a.name, createdDateTime: m.receivedDateTime }, { ...basis, betreff: "", thema: m.subject || "", text }, gelernt, ordnerListe);
+        if (v) { belege.push({ ...v, anhang: a.name }); if (!Object.values(namen).includes(v.dateiname)) namen[a.id] = v.dateiname; }
+      } catch (e) { ungelesen++; console.warn("Regel Anhang", a.name, e); }
+    }
+    // Vorrang: Beleg mit echter Frist, dann Beleg mit Aufgabe, dann die Mail selbst
+    const wert = (v) => (v.todo ? 2 : 0) + (v.fristImText ? 2 : 0) + (v.betrag ? 1 : 0) + (v.anhang ? 0.5 : 0);
+    const haupt = [...belege, schwach ? null : eigen].filter(Boolean).sort((x, y) => wert(y) - wert(x))[0] || null;
+    return { haupt, namen, ungelesen };
   }
 
   // Für alle Scans ohne Claude-Vorschlag: Regelvorschläge erzeugen (nacheinander, damit das Handy nicht stockt)
@@ -265,5 +319,5 @@
     return erg;
   }
 
-  window.REGELN = { lernen, vorschlag, anwenden, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
+  window.REGELN = { lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
 })();
