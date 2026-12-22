@@ -112,6 +112,9 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 ## Dateiname vor dem Senden bestätigen (C158)
 - Wird eine gesendete E-Mail abgelegt, zeigt „Vor dem Senden“ neben dem Ordner auch den Dateinamen (Vorschlag: Datum + Betreff). Ohne Haken „Dateiname geprüft und richtig“ oder eigene Änderung wird nicht gesendet. Gilt für Antworten, Entwürfe und „Per E-Mail antworten“.
 
+## Vorhandene Dateien im gewählten Ordner (C160)
+- Unter dem Ordnerbaum stehen die Dateien des gewählten Ordners, neueste zuerst (höchstens 100), nur lesend. Antippen übernimmt den Namen als Vorlage ins Namensfeld; Datum und Endung des eigenen Dokuments bleiben. Beim Senden muss der übernommene Name noch bestätigt werden (C158).
+
 ## Datum in den Listen (C159)
 - Eingang, Entwürfe und Gesendet zeigen immer Wochentag und Datum („Mo 21.12.“), heute zusätzlich die Uhrzeit, ab etwa zehn Monaten mit Jahr.
 

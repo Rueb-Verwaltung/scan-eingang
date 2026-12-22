@@ -2,7 +2,8 @@
    MERK: gemerkte Ordner (je Absender, aus dem Protokoll, aus Claudes Vorschlägen) über ihre feste OneDrive-Kennung verfolgen.
          Wird ein Ordner verschoben oder umbenannt, zeigen Vorschläge auf den neuen Ort. Gibt es den alten Pfad noch
          (oder wieder), gilt er weiter. Die Kennungen stehen in status.json („ordnerIds“, Pfad klein → Kennung).
-   BAUM: die echte Ordnerstruktur als Baum, sofort offen. Antippen wählt und klappt auf, der Pfeil klappt nur. */
+   BAUM: die echte Ordnerstruktur als Baum, sofort offen. Antippen wählt und klappt auf, der Pfeil klappt nur.
+         Darunter die vorhandenen Dateien des gewählten Ordners als Namensvorlage (C160). */
 "use strict";
 const ordnerKlein = (p) => pfadSauber(p).toLowerCase();
 const gleicherOrdner = (a, b) => ordnerKlein(op(pfadSauber(a))) === ordnerKlein(op(pfadSauber(b)));
@@ -119,16 +120,57 @@ const BAUM = (() => {
     speicher.set(k, { zeit: Date.now(), liste });
     return liste;
   }
+  // C160: Dateien im gewählten Ordner, neueste zuerst (Datum im Namen geht vor)
+  const DATUM = /^\d{4}-\d{2}-\d{2}/, MAX_DATEIEN = 100;
+  const dateiZeit = (d) => (d.name.match(DATUM) || [String(d.createdDateTime || "").slice(0, 10)])[0];
+  // Name der vorhandenen Datei als Vorlage: Datum und Endung des eigenen Dokuments bleiben
+  function nachVorlage(vorlage, bisher) {
+    const endung = (String(bisher).match(/\.[a-z0-9]{2,5}$/i) || [""])[0], datum = (String(bisher).match(DATUM) || [""])[0];
+    const stamm = vorlage.replace(/\.[a-z0-9]{2,5}$/i, "");
+    return (datum ? stamm.replace(DATUM, datum) : stamm) + endung;
+  }
+  // Welches Namensfeld gehört zu diesem Ordnerfeld? Bei mehreren angehakten Teilen einer Mail keins
+  function namensFeld(inp) {
+    const form = inp.closest("form"); if (!form) return null;
+    if (inp.dataset.tf !== undefined) return $(`[data-tn="${inp.dataset.tf}"]`, form);
+    if (inp.id !== "a-ordner") return $(`#${inp.id.split("-")[0]}-name`, form);
+    const teile = $$("[data-teil]:checked", form).map((c) => c.dataset.teil).filter((i) => { const f = $(`[data-tf="${i}"]`, form); return !f || f.hidden || !f.value.trim(); });
+    return teile.length === 1 ? $(`[data-tn="${teile[0]}"]`, form) : null;
+  }
   // Baum unter ein Ordnerfeld hängen; offen = sofort zeigen, sonst hinter einem Knopf (z. B. zweiter Ordner)
   function anhaengen(inp, nach, offen = true) {
     const box = document.createElement("div"); box.className = "ordner-wahl";
     box.innerHTML = `${offen ? "" : `<button type="button" class="knopf-klein ob-auf" aria-expanded="false">Ordner auswählen ›</button>`}
-      <div class="ob"${offen ? "" : " hidden"}><p class="ob-info" role="status" hidden></p><div class="ob-baum" role="group" aria-label="Ordner im OneDrive"><p class="leise">Ordner werden gelesen …</p></div></div>`;
+      <div class="ob"${offen ? "" : " hidden"}><p class="ob-info" role="status" hidden></p><div class="ob-baum" role="group" aria-label="Ordner im OneDrive"><p class="leise">Ordner werden gelesen …</p></div><div class="ob-dateien" hidden></div></div>`;
     nach.after(box);
-    const feld = $(".ob", box), baum = $(".ob-baum", box), info = $(".ob-info", box), auf = $(".ob-auf", box);
+    const feld = $(".ob", box), baum = $(".ob-baum", box), info = $(".ob-info", box), dateien = $(".ob-dateien", box), auf = $(".ob-auf", box);
     const aufgeklappt = new Set();
     let gewaehlt = null, lauf = 0, gestartet = false;
     const sagen = (t) => { info.textContent = t || ""; info.hidden = !t; };
+    let dateiLauf = 0;
+    async function dateienZeigen(da = true) {
+      const nr = ++dateiLauf, pfad = pfadSauber(op(pfadSauber(inp.value)));
+      if (!da || !pfad) { dateien.hidden = true; dateien.innerHTML = ""; return; }
+      const kopf = `<p class="ob-dateien-kopf">Vorhandene Dateien in „${esc(pfad.split("/").pop())}“`;
+      dateien.hidden = false; dateien.innerHTML = `${kopf}</p><p class="leise">Dateien werden gelesen …</p>`;
+      let liste;
+      try { liste = await OD.dateien(pfad); } catch { if (nr === dateiLauf) dateien.innerHTML = `${kopf}</p><p class="leise">Dateien konnten nicht gelesen werden.</p>`; return; }
+      if (nr !== dateiLauf) return;
+      if (!liste.length) { dateien.innerHTML = `${kopf}</p><p class="leise">Noch keine Dateien.</p>`; return; }
+      liste = [...liste].sort((a, b) => dateiZeit(b).localeCompare(dateiZeit(a)) || a.name.localeCompare(b.name, "de", { numeric: true }));
+      dateien.innerHTML = `${kopf} (${liste.length}) <small>Antippen übernimmt den Namen als Vorlage</small></p>
+        <ul class="ob-dateiliste">${liste.slice(0, MAX_DATEIEN).map((d) => `<li><button type="button" class="ob-datei" data-ob-datei="${esc(d.name)}">${esc(d.name)}</button></li>`).join("")}</ul>${liste.length > MAX_DATEIEN ? `<p class="leise">Die neuesten ${MAX_DATEIEN} werden gezeigt.</p>` : ""}`;
+    }
+    dateien.addEventListener("click", (e) => {
+      const kn = e.target.closest("[data-ob-datei]"); if (!kn) return;
+      const ziel = namensFeld(inp);
+      if (!ziel) { status("Bitte genau einen Teil anhaken, dann lässt sich der Name übernehmen.", true); return; }
+      if (ziel.readOnly) return;
+      ziel.value = nachVorlage(kn.dataset.obDatei, ziel.value);
+      ziel.dispatchEvent(new Event("input", { bubbles: true }));
+      ziel.scrollIntoView({ block: "center" });
+      status("Name als Vorlage übernommen. Bitte prüfen und anpassen.");
+    });
     async function ebene(pfad, tiefe) {
       const liste = await kinder(pfad);
       if (!liste) { aufgeklappt.delete(ordnerKlein(pfad)); return tiefe ? "" : `<p class="leise">Keine Ordner gefunden.</p>`; }
@@ -156,16 +198,17 @@ const BAUM = (() => {
       if (feld.hidden) return;
       const ziel = pfadSauber(op(pfadSauber(inp.value)));
       if (gestartet && ordnerKlein(ziel) === (gewaehlt ?? "")) return;
-      gestartet = true; gewaehlt = ordnerKlein(ziel); sagen("");
+      gestartet = true; gewaehlt = ordnerKlein(ziel); sagen(""); let da = true;
       const teile = ziel.split("/").filter(Boolean);
       try {
         const ebenen = await Promise.all(teile.map((_, i) => kinder(teile.slice(0, i).join("/"))));
         if (gewaehlt !== ordnerKlein(ziel)) return;
         for (let i = 0; i < teile.length; i++) {
-          if (!ebenen[i]?.some((o) => o.name.toLowerCase() === teile[i].toLowerCase())) { sagen(`„${teile[i]}“ gibt es ${i ? `in „${teile[i - 1]}“` : "im OneDrive"} nicht.`); break; }
+          if (!ebenen[i]?.some((o) => o.name.toLowerCase() === teile[i].toLowerCase())) { sagen(`„${teile[i]}“ gibt es ${i ? `in „${teile[i - 1]}“` : "im OneDrive"} nicht.`); da = false; break; }
           if (i < teile.length - 1) aufgeklappt.add(ordnerKlein(teile.slice(0, i + 1).join("/")));
         }
       } catch { /* zeichnen meldet die Störung */ }
+      dateienZeigen(da);
       zeichnen(true);
     }
     const klappen = async (p) => {
@@ -184,12 +227,12 @@ const BAUM = (() => {
       if (inp.readOnly) return;
       const p = kn.dataset.ob, k = ordnerKlein(p), schon = k === gewaehlt;
       gewaehlt = k; sagen("");
-      if (!schon) { inp.value = p; inp.dispatchEvent(new Event("input", { bubbles: true })); }
+      if (!schon) { inp.value = p; inp.dispatchEvent(new Event("input", { bubbles: true })); dateienZeigen(); }
       if (schon || !aufgeklappt.has(k)) klappen(p); else zeichnen();
     });
     let uhr; inp.addEventListener("input", () => { clearTimeout(uhr); uhr = setTimeout(folgen, 500); });
     auf?.addEventListener("click", () => { feld.hidden = !feld.hidden; auf.setAttribute("aria-expanded", String(!feld.hidden)); auf.textContent = feld.hidden ? "Ordner auswählen ›" : "Ordner ausblenden"; folgen(); });
-    inp._baum = { folgen, auffrischen: () => { if (!feld.hidden) zeichnen(); }, box };
+    inp._baum = { folgen, auffrischen: () => { if (!feld.hidden) { zeichnen(); if (!dateien.hidden) dateienZeigen(); } }, box };
     offeneBaeume.add(inp);
     folgen();
     return inp._baum;
