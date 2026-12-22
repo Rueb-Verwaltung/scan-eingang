@@ -54,8 +54,9 @@ function render() {
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
+  if (zeigtPost() && S.post && S.postVon !== postOrdner()) S.post = null;   // anderer Outlook-Ordner als der geladene
   main.innerHTML = (b === "eingang" ? viewEingang : b === "post" ? viewPost : b === "steuer" ? viewSteuer : viewMehr)();
-  if (b === "post" && !S.post && !postLaedt) postLaden();
+  if (zeigtPost() && !S.post && !postLaedt && !S.postFehler) postLaden();
   binde(main);
   standAktuell();
   masse();
@@ -83,41 +84,54 @@ function abzulegenHtml() {
       ${ic("pfeil", "pfeil")}</button></li>`; }).join("")}</ul>
     <p class="hinweis">Die Aufgabe dazu steht im Kalender. Hier nur noch ablegen, wenn sie erledigt ist.</p></div>`;
 }
+/* C147: Eine Ansicht für Mails und Scans. Die Kennzeichnung kommt aus der Quelle, nie aus dem Dateinamen der Ablage:
+   Mail = Posteingang (Outlook), Mail-Anhang = aus einer E-Mail übernommen, Handy = mit der App fotografiert, sonst Scan.
+   Gespeichert wird weiter getrennt in Outlook und OneDrive. */
+const QUELLE = { mail: "Mail", anhang: "Mail-Anhang", handy: "Handy", scan: "Scan" };
+function quelleVon(d) {
+  if (/ Kamera-Scan \d{4}/.test(d.name)) return "handy";
+  if (/\.(eml|msg)$/i.test(d.name)) return "anhang";
+  const klein = d.name.toLowerCase();
+  const ausMail = (S.post || []).some((m) => (m.categories || []).includes(CFG.outlookKategorie) && (m.attachments || []).some((x) => !x.isInline && x.name && sichererName(x.name, x.name).toLowerCase() === klein));
+  return ausMail ? "anhang" : "scan";
+}
+const quelleChip = (q) => `<span class="post-marke q-${q}">${QUELLE[q]}</span>`;
+const EIN_FILTER = [["alle", "Alle"], ["mail", "Mails"], ["scan", "Scans"]];
+const einFilter = () => { const f = LS.get("einFilter", "alle"); return EIN_FILTER.some(([w]) => w === f) ? f : "alle"; };
+function scanZeile(d) {
+  const v = vorschlagFuer(d), q = quelleVon(d);
+  const such = `${v?.absender || ""} ${v?.dateiname || ""} ${d.name} ${QUELLE[q]}`.toLowerCase();
+  const marken = [quelleChip(q)];
+  if (v?.todo) marken.push(`<span class="post-marke ${fristKlasse(v.todo.frist)}">To-Do${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}</span>`);
+  if (v?.quelle === "regel") marken.push(`<span class="post-marke">Regel</span>`);
+  if (v?.sicherheit === "niedrig") marken.push(`<span class="post-marke chip-gelb">unsicher</span>`);
+  if (!v) marken.push(`<span class="post-marke">Wartet auf Claude</span>`);
+  if (imTestGeprueft(d.id)) marken.push(`<span class="post-marke">im Test geprüft</span>`);
+  return `<li data-art="scan" data-such="${esc(such)}"><button class="zeile post-zeile" ${v ? "data-pruefen" : "data-wartet"}="${esc(d.id)}"><span class="post-avatar q-icon" aria-hidden="true">${ic(v?.todo ? "frist" : "dokument")}</span><span class="zeile-haupt">
+      <span class="post-z1"><span class="zeile-titel">${esc(v?.absender || (v ? ordnerKurz(v.zielordner) : "") || "Noch nicht gelesen")}</span><span class="post-zeit">${esc(kurzDatum(d.createdDateTime))}</span></span>
+      <span class="post-betreff">${esc(v?.dateiname || d.name)}</span>
+      ${v ? `<span class="post-vorschau">${esc(empfehlungText(v).replace(/^(.+?\.)\s.*$/s, "$1"))}</span>` : ""}
+      <span class="post-marken">${marken.join("")}</span></span></button></li>`;
+}
 function viewEingang() {
-  const liste = S.eingang;
-  if (!liste.length) {
-    return testBanner() + HOCHLADEN + abzulegenHtml() + `<div class="karte"><p class="leer">Keine neuen Scans im Ordner „${esc(op(CFG.eingang))}“.</p>
-      <p class="hinweis">Neue Scans erscheinen hier, sobald der ScanSnap sie dort abgelegt hat.</p></div>`;
-  }
-  const mit = liste.filter((d) => vorschlagFuer(d)), ohne = liste.filter((d) => !vorschlagFuer(d));
-  let html = testBanner() + HOCHLADEN;
-  if (mit.length) {
-    html += `<div class="karte"><div class="karte-kopf"><h2>Bitte prüfen</h2><span class="neben">${mit.length}</span></div><ul class="liste">`;
-    for (const d of mit) {
-      const v = vorschlagFuer(d);
-      const unsicher = v.sicherheit === "niedrig";
-      html += `<li><button class="zeile" data-pruefen="${esc(d.id)}">
-        <span class="z-icon">${ic(v.todo ? "frist" : "dokument")}</span>
-        <span class="zeile-haupt">
-          <span class="zeile-titel">${esc(v.dateiname || d.name)}</span>
-          <span class="zeile-sub">${v.todo ? `<span class="${fristKlasse(v.todo.frist)}">To-Do${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}</span>` : `<span>${esc(ordnerKurz(v.zielordner))}${v.zweitordner ? " + Kopie" : ""}</span>`}
-            ${v.quelle === "regel" ? `<span class="chip-regel">Regel</span>` : ""}${unsicher ? `<span class="chip-gelb">unsicher</span>` : ""}</span>
-          <span class="zeile-empf">${esc(empfehlungText(v).replace(/^(.+?\.)\s.*$/s, "$1"))}${imTestGeprueft(d.id) ? `<span>im Test geprüft</span>` : ""}</span>
-        </span>${ic("pfeil", "pfeil")}</button></li>`;
-    }
-    html += `</ul></div>`;
-  }
-  if (ohne.length) {
-    html += `<div class="karte"><div class="karte-kopf"><h2>Wartet auf Claude</h2><span class="neben">${ohne.length}</span></div><ul class="liste">`;
-    for (const d of ohne) {
-      html += `<li><a class="zeile" href="${esc(d.webUrl)}" target="_blank" rel="noopener">
-        <span class="z-icon leise">${ic("warten")}</span>
-        <span class="zeile-haupt"><span class="zeile-titel">${esc(d.name)}</span>
-        <span class="zeile-sub"><span>eingegangen ${esc(zeitDe(d.createdDateTime))}</span></span></span>${ic("oeffnen", "pfeil")}</a></li>`;
-    }
-    html += `</ul><p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude: Mo–Fr stündlich 7–22 Uhr, Sa/So um 10 und 18 Uhr. ${esc(claudeStand())}</p></div>`;
-  }
-  return html + abzulegenHtml();
+  const f = einFilter(), scans = S.eingang, mails = S.post || [], neu = mails.filter((m) => !m.isRead).length;
+  const zahl = { alle: S.post ? mails.length + scans.length : "", mail: S.post ? mails.length : "", scan: scans.length };
+  const eintraege = [
+    ...(f === "scan" ? [] : mails.map((m) => ({ zeit: m.receivedDateTime, html: () => mailZeile(m, true) }))),
+    ...(f === "mail" ? [] : scans.map((d) => ({ zeit: d.createdDateTime, html: () => scanZeile(d) }))),
+  ].sort((x, y) => (Date.parse(y.zeit) || 0) - (Date.parse(x.zeit) || 0));
+  const wartend = f !== "mail" && scans.some((d) => !vorschlagFuer(d));
+  const mailStand = f === "scan" ? "" : S.postFehler ? `<p class="hinweis" id="ein-mailfehler">Die Mails konnten nicht gelesen werden, gezeigt werden nur die Scans. „Neu laden“ versucht es erneut.</p>` : !S.post ? `<p class="hinweis">Posteingang wird gelesen …</p>` : "";
+  const leer = f === "mail" ? "Der Posteingang ist leer." : f === "scan" ? `Keine neuen Scans im Ordner „${op(CFG.eingang)}“.` : "Alles erledigt: keine Mails und keine neuen Scans.";
+  return testBanner() + HOCHLADEN + `<div class="post-werkzeug ein-werkzeug">
+      <div class="segment" role="group" aria-label="Mails und Scans filtern">${EIN_FILTER.map(([w, t]) => `<button type="button" data-ein-filter="${w}" aria-pressed="${f === w}">${t}${zahl[w] === "" ? "" : ` ${zahl[w]}`}</button>`).join("")}</div>
+      <label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender, Betreff oder Datei suchen" aria-label="Eingang durchsuchen" autocomplete="off"></label></div>
+    <div class="karte post-karte"><div class="karte-kopf"><h2>${f === "mail" ? "Mails" : f === "scan" ? "Scans" : "Mails und Scans"}</h2><span class="neben">${f !== "scan" && neu ? `${neu} ungelesen · ` : ""}${eintraege.length}</span></div>
+    ${mailStand}${eintraege.length ? postListe(eintraege, "zeit", (e) => e.html()) : mailStand ? "" : `<p class="leer">${esc(leer)}</p>`}
+    <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
+    ${wartend ? `<p class="hinweis">${S.regelLaeuft ? "Regeln prüfen gerade bekannte Absender … " : ""}Bekannte Absender erkennt die App selbst (Regel). Den Rest liest Claude: Mo–Fr stündlich 7–22 Uhr, Sa/So um 10 und 18 Uhr. ${esc(claudeStand())}</p>` : ""}
+    ${f === "scan" ? "" : `<p class="hinweis" id="post-stand" style="margin:8px 0 0">${postStandText()}</p>`}
+    <button type="button" class="knopf" id="ein-neu" style="margin-top:8px">Neu laden</button></div>` + (f === "mail" ? "" : abzulegenHtml());
 }
 
 function todoDaten(d) {
@@ -316,8 +330,9 @@ function pruefen(d) {
   const html = blattHtml("Prüfen", `
     ${v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : ""}
     ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dazu ${d.fotos.length === 1 ? "das Originalfoto" : d.fotos.length + " Originalfotos"}. Noch nirgends gespeichert.</p>` : `<a class="knopf" href="${esc(d.webUrl)}" target="_blank" rel="noopener" style="margin:0 0 4px">${ic("oeffnen", "k-icon")}PDF ansehen</a>
+    <button type="button" class="knopf" id="p-mail" style="margin:4px 0">${ic("antworten", "k-icon")}Per E-Mail antworten</button>
     <p class="vorschau">Original: ${esc(d.name)}</p>`}
-    ${d.neu && !v.quelle ? "" : `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}`}
+    ${d.neu && !v.quelle ? "" : !vorschlagFuer(d) && !d.neu ? `<p class="hinweis">Claude hat dieses Dokument noch nicht gelesen. Sie können es trotzdem schon selbst ablegen.</p>` : `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}`}
     ${aktionenHtml(v, d)}
     <div class="gruppen-titel">Aufgabe im Kalender</div>
     <div class="feldgruppe">
@@ -349,6 +364,7 @@ function pruefen(d) {
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
   $("#p-hat").addEventListener("change", aktual);
+  $("#p-mail", dlg)?.addEventListener("click", () => scanAntworten(d, v));
   $("#p-eingang")?.addEventListener("click", (e) => scanInEingang(d, e.currentTarget));
   aktual();
   kalenderBereiche().then((l) => { const f = $("#p-bereich-feld", dlg); if (f) f.outerHTML = bereichWahl("p-bereich", l, bereichRaten(`${v.zielordner || ""} ${v.dateiname || d.name} ${v.absender || ""}`, l)); });
@@ -551,15 +567,16 @@ async function postLaden(still = false) {
   }
   catch (e) {
     fehlgeschlagen = true;
+    if (!still) S.postFehler = true;   // nicht endlos neu versuchen; „Neu laden“, Bereichswechsel und der Minutentakt setzen zurück
     if (!still) { S.post = null; if (/403|Access|denied/i.test(e.message)) fehler(new Error("Kein Zugriff auf Outlook. Bitte unter Mehr › „Neu anmelden“ tippen.")); else fehler(e); }
   }
   finally {
     postLaedt = false;
     if (!fehlgeschlagen && ordner === postOrdner()) {
       const geaendert = !S.post || postSpur(S.post) !== postSpur(neu);
-      S.post = neu; S.postStand = Date.now();
-      if (aktuellerBereich() === "post") { if (!still || geaendert) postNeuZeichnen(); else postStandZeigen(); }
-    } else if (!still && aktuellerBereich() === "post") render();
+      S.post = neu; S.postVon = ordner; S.postStand = Date.now(); S.postFehler = false;
+      if (zeigtPost()) { if (!still || geaendert) postNeuZeichnen(); else postStandZeigen(); }
+    } else if (zeigtPost() && (!still || !S.post)) postNeuZeichnen();
     auftragAusfuehren();
   }
 }
@@ -576,8 +593,8 @@ function postStandZeigen() {
   const el = $("#post-stand"); if (el && S.postStand) el.textContent = "Abgeglichen mit Outlook um " + new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 }
 function postAbgleich() {
-  if (document.hidden || !S.status || aktuellerBereich() !== "post" || blattOffen() || navigator.onLine === false) return;
-  postLaden(!!S.post);
+  if (document.hidden || !S.status || !zeigtPost() || blattOffen() || navigator.onLine === false) return;
+  postLaden(!!S.post || !!S.postFehler);
 }
 setInterval(postAbgleich, POST_TAKT);
 // Sprachbefehl (C60): „Post von Stadtwerke erledigt“ → passende E-Mail archivieren, nur nach Rückfrage.
@@ -604,7 +621,10 @@ function auftragAusfuehren() {
   });
 }
 document.addEventListener("rb-auftrag", () => setTimeout(auftragAusfuehren, 50));
-const postOrdner = () => LS.get("postOrdner", "eingang");
+// Im Bereich „Eingang“ ist immer der Posteingang gemeint, egal welcher Ordner unter „Post“ gewählt ist
+const postOrdner = () => (aktuellerBereich() === "eingang" ? "eingang" : LS.get("postOrdner", "eingang"));
+const zeigtPost = () => ["eingang", "post"].includes(aktuellerBereich());
+const postStandText = () => (S.postStand && S.post ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : "");
 // Post-Darstellung: Initialen-Kreis, kurzes Datum, Tagesgruppen
 const initialen = (name, adresse) => { const t = String(name || adresse || "?").replace(/["'(<].*$/, "").trim().split(/[\s.@_-]+/).filter(Boolean); return ((t[0]?.[0] || "?") + (t.length > 1 ? t[t.length - 1][0] : "")).toUpperCase(); };
 const farbton = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
@@ -875,20 +895,21 @@ function gesendetOeffnen(id) {
   $("#g-erledigt", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, "erledigt"); m.flag = { flagStatus: "complete" }; fertig("Erledigt"); } catch (e) { fehler(e); } });
   $("#g-weg", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, null); m.flag = { flagStatus: "notFlagged" }; fertig("Nachhaken entfernt"); } catch (e) { fehler(e); } });
 }
+function mailZeile(m, mitQuelle = false) { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
+    return `<li data-art="mail" data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${avatar(f.name, f.address)}<span class="zeile-haupt">
+      <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
+      <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
+      <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
+      ${scan || mitQuelle ? `<span class="post-marken">${mitQuelle ? quelleChip("mail") : ""}${scan ? `<span class="post-marke">im Scan-Eingang</span>` : ""}</span>` : ""}</span></button></li>`;
+}
 function viewPost() {
   if (postOrdner() === "gesendet") return viewGesendet();
   if (postOrdner() === "entwuerfe") return viewEntwuerfe();
   if (!S.post) return postSegment() + `<div class="karte"><p class="leer">Posteingang wird gelesen …</p></div>`;
   if (!S.post.length) return postSegment() + `<div class="karte"><p class="leer">Der Posteingang ist leer.</p></div>`;
   const neu = S.post.filter((m) => !m.isRead).length;
-  const zeile = (m) => { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
-    return `<li data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${avatar(f.name, f.address)}<span class="zeile-haupt">
-      <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
-      <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
-      <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
-      ${scan ? `<span class="post-marken"><span class="post-marke">im Scan-Eingang</span></span>` : ""}</span></button></li>`; };
   return postSegment() + postWerkzeug(neu, 1) + `<div class="karte post-karte"><div class="karte-kopf"><h2>Posteingang</h2><span class="neben">${neu ? `${neu} ungelesen · ${S.post.length}` : `${S.post.length}`}</span></div>
-    ${postListe(S.post, "receivedDateTime", zeile)}
+    ${postListe(S.post, "receivedDateTime", (m) => mailZeile(m))}
     <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
     <p class="hinweis" id="post-stand" style="margin:8px 0 0">${S.postStand ? `Abgeglichen mit Outlook um ${new Date(S.postStand).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>${S.post.gekuerzt ? `<p class="hinweis">Es werden die neuesten ${S.post.length} E-Mails gezeigt, ältere nur in Outlook.</p>` : ""}
     <button type="button" class="knopf" id="post-neu" style="margin-top:8px">Neu laden</button></div>`;
@@ -1247,7 +1268,10 @@ async function geteilteHochladen() {
 
 function binde(main) {
   $$("[data-mail]", main).forEach((b) => b.addEventListener("click", () => mailOeffnen(b.dataset.mail)));
-  $("#post-neu", main)?.addEventListener("click", () => { S.post = null; render(); });
+  $("#post-neu", main)?.addEventListener("click", () => { S.post = null; S.postFehler = false; render(); });
+  $("#ein-neu", main)?.addEventListener("click", () => { S.post = null; S.postFehler = false; neuLaden(); });
+  $$("[data-ein-filter]", main).forEach((b) => b.addEventListener("click", () => { if (einFilter() === b.dataset.einFilter) return; LS.set("einFilter", b.dataset.einFilter); postNeuZeichnen(); }));
+  $$("[data-wartet]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.wartet); if (d) pruefen(d); }));
   const postFiltern = () => {
     const q = ($("#post-suche", main)?.value || "").trim().toLowerCase(), f = $("[data-post-filter][aria-pressed=true]", main)?.dataset.postFilter || "alle";
     let sichtbar = 0;
@@ -1320,6 +1344,76 @@ function neuenScanPruefen(pdf, text, seiten, fertig, fotos = []) {
   try { d.vorschlag = REGELN.vorschlag(d, { text }, REGELN.lernen(S.status, S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
   pruefen(d);
 }
+/* C147: Aus einem Scan per E-Mail antworten. Empfänger aus dem Text ist nur ein Vorschlag; gesendet wird erst nach
+   dem Fenster „Vor dem Senden“ (Aufgabe, Ablage). Das Schreiben selbst bleibt im Eingang, bis es abgelegt ist. */
+const MAIL_ADR = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
+function scanAntworten(d, v) {
+  const andere = S.eingang.filter((x) => x.id !== d.id), betreff = (v.dateiname || d.name).replace(/\.[a-z0-9]{2,5}$/i, "").replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
+  const dlg = blattOeffnen(blattHtml("Per E-Mail antworten", `
+    <div class="feldgruppe">${feldText("s-an", "An", "", 'type="email" multiple inputmode="email" list="s-adr" placeholder="name@beispiel.de"')}${feldText("s-betreff", "Betreff", betreff)}</div><datalist id="s-adr"></datalist>
+    <p class="hinweis" id="s-hinweis">Adresse wird im Dokument gesucht …</p>
+    <textarea class="post-antwort" id="s-text" rows="9" aria-label="Text">${esc(`Sehr geehrte Damen und Herren,\n\n\n\nGruß\n${konto()?.name || ""}`)}</textarea>
+    <h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3>
+    <div class="an-liste">${[d, ...andere].map((x, i) => `<label class="an-zeile"${i > 5 ? " data-mehr hidden" : ""}><input type="checkbox" data-s-datei="${esc(x.id)}" ${i ? "" : "checked"}> <span>${esc(x.name)}</span> <small>${groesseText(x.size)}</small></label>`).join("")}</div>
+    ${andere.length > 5 ? `<button type="button" class="knopf-klein" id="s-mehr">Weitere ${andere.length - 5} Dateien zeigen</button>` : ""}`,
+    `<button type="button" class="knopf knopf-zu" id="s-zurueck" aria-label="Zurück">‹</button><button type="button" class="knopf" id="s-entwurf">Entwurf</button><button type="submit" class="knopf primaer" id="s-senden">Senden …</button>`, "sform"));
+  $("#s-zurueck", dlg).addEventListener("click", () => pruefen(d));
+  $("#s-mehr", dlg)?.addEventListener("click", (e) => { $$("[data-mehr]", dlg).forEach((x) => { x.hidden = false; }); e.currentTarget.remove(); });
+  REGELN.textVon(d).then((t) => {
+    const ich = String(konto()?.mail || "").toLowerCase(), adr = [...new Set((`${t?.von || ""} ${t?.text || ""}`.match(MAIL_ADR) || []).map((x) => x.toLowerCase()))].filter((x) => x !== ich);
+    const feld = $("#s-an", dlg), h = $("#s-hinweis", dlg); if (!feld || !h) return;
+    $("#s-adr", dlg).innerHTML = adr.map((x) => `<option value="${esc(x)}">`).join("");
+    if (adr.length && !feld.value) feld.value = adr[0];
+    h.textContent = !adr.length ? "Im Dokument wurde keine E-Mail-Adresse gefunden." : `Adresse aus dem Dokument gelesen – bitte prüfen.${adr.length > 1 ? ` Weitere: ${adr.slice(1, 4).join(", ")}` : ""}`;
+  }).catch(() => { const h = $("#s-hinweis", dlg); if (h) h.textContent = "Das Dokument konnte nicht nach einer Adresse durchsucht werden."; });
+  const lesen = () => {
+    const an = $("#s-an", dlg).value.split(/[;,\s]+/).filter(Boolean), text = $("#s-text", dlg).value.trim(), titel = $("#s-betreff", dlg).value.trim();
+    const falsch = an.find((x) => x.replace(MAIL_ADR, "") !== "");
+    if (!an.length || falsch) { status(falsch ? `„${falsch}“ ist keine gültige E-Mail-Adresse.` : "Bitte einen Empfänger eintragen.", true); $("#s-an", dlg).focus(); return null; }
+    if (!titel) { status("Bitte einen Betreff eintragen.", true); $("#s-betreff", dlg).focus(); return null; }
+    return { an, text, titel, dateien: $$("[data-s-datei]", dlg).filter((x) => x.checked).map((x) => S.eingang.find((y) => y.id === x.dataset.sDatei)).filter(Boolean) };
+  };
+  const knoepfe = (aus) => $$(".blatt-leiste button", dlg).forEach((b) => { b.disabled = aus; });
+  // Alle Dateien lesen, bevor in Outlook etwas entsteht; ein halber Entwurf wird benannt statt still liegen gelassen
+  const anlegen = async (e) => {
+    const teile = [];
+    for (const x of e.dateien) { status(`Datei wird gelesen: ${x.name}`); teile.push(await OD.inhalt(x)); }
+    status("Entwurf wird angelegt …");
+    const entwurf = await OUTLOOK.neuerEntwurf(e.an, e.titel, e.text);
+    try { for (const t of teile) { status(`Anhang: ${t.name}`); await OUTLOOK.anhangAnfuegen(entwurf.id, t, t.name, t.type); } }
+    catch (err) { throw new Error(`${err.message} Nicht gesendet; der unvollständige Entwurf liegt unter Post › Entwürfe.`); }
+    return entwurf;
+  };
+  $("#s-entwurf", dlg).addEventListener("click", async () => {
+    const e = lesen(); if (!e) return;
+    knoepfe(true);
+    try { await anlegen(e); if (S.postVon === "entwuerfe") S.post = null; dlg.close(); status("Entwurf gespeichert, siehe Post › Entwürfe"); } catch (err) { knoepfe(false); fehler(err); }
+  });
+  $("#sform", dlg).addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const e = lesen(); if (!e) return;
+    const an = e.an.join(", ");
+    const w = await sendenFragen({ betreff: e.titel, an, vorschlag: v.zielordner ? { pfad: v.zielordner, grund: "wie das Schreiben" } : mailOrdnerVorschlag(e.an[0], v.absender, e.titel) });
+    if (!w) { status("Nicht gesendet."); return; }
+    knoepfe(true);
+    let erg, entwurf;
+    try {
+      entwurf = await anlegen(e);
+      status("Wird gesendet …");
+      if (w.wahl !== "keine") await OUTLOOK.kennzeichnen(entwurf.id, w.wahl).catch(() => {});
+    } catch (err) { knoepfe(false); fehler(err); return; }
+    try { erg = await sendenUndAblegen(entwurf, w.ordner, e.an[0]); }
+    catch (err) { dlg.close(); fehler(new Error(`${err.message || err} – der Entwurf liegt unter Post › Entwürfe.`)); return; }
+    let ohneAufgabe = false;
+    if (w.wahl !== "keine") {
+      const bezug = gesendetBezug(erg, e.titel);
+      try { await kalenderSchreiben("Post", { titel: `Nachhaken: ${e.titel} (${an})`.slice(0, 140), datum: w.wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}`, ...(bezug ? { bezug } : {}) }); }
+      catch { ohneAufgabe = true; }
+    }
+    pruefen(d);   // Das Schreiben ist noch nicht abgelegt. Fenster offen lassen: Schließen und gleich wieder Öffnen löst die Zurück-Geste aus
+    status(ohneAufgabe ? "Gesendet, aber die Aufgabe konnte nicht angelegt werden." : `${sendText(w.wahl, erg, w.ordner)}. Jetzt noch das Schreiben ablegen.`, ohneAufgabe || !!(w.ordner && !erg.abgelegt));
+  });
+}
 // Unentschieden: erst auf ausdrücklichen Wunsch in den Eingang, dort greifen Regeln und Claude wie beim ScanSnap
 async function scanInEingang(d, knopf) {
   if (d.abgelegt) { status("Das PDF ist schon abgelegt. Bitte mit „Ablegen“ abschließen.", true); return; }
@@ -1386,7 +1480,7 @@ async function regelnAnwenden() {
   const offen = S.eingang.filter((d) => !istClaude(d) && !S.regel[d.id]);
   if (!offen.length) return;
   S.regelLaeuft = true;
-  const neuZeichnen = () => { if (aktuellerBereich() === "eingang" && !blattOffen()) render(); };
+  const neuZeichnen = () => { if (aktuellerBereich() === "eingang" && !blattOffen()) postNeuZeichnen(); };
   try { await REGELN.anwenden(offen, S.status, S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }, ordnerListe()); }
   catch (e) { console.warn("Regeln", e); }
   finally { S.regelLaeuft = false; neuZeichnen(); }
@@ -1415,7 +1509,7 @@ function ohneNetz() {
 }
 addEventListener("online", () => { if (!S.status) start(); });
 
-addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
+addEventListener("hashchange", () => { S.postFehler = false; render(); scrollTo(0, 0); auftragAusfuehren(); });
 // Beim Zurückkehren in die App frisch laden (nicht, solange ein Blatt offen ist)
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && S.status && !blattOffen() && Date.now() - S.geladenUm > 60 * 1000) neuLaden();

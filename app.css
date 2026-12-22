@@ -677,3 +677,15 @@ dialog.scanner[open] { display: flex; flex-direction: column; }
 .blatt-meldung { min-height: 20px; margin: 8px 4px 0; font-weight: 500; }
 @media (prefers-reduced-motion: reduce) { .sc-blitz.an { animation: none; } .sc-dreh { animation-duration: 3s; } }
 @media (orientation: landscape) and (max-height: 500px) { dialog.scanner[open]:has(.sc-bild) { display: grid; grid-template-columns: 1fr 260px; grid-template-rows: 1fr auto; } .sc-bild { grid-row: 1 / 3; } .sc-bild ~ .sc-unten .sc-reihe:not(.sc-haupt) { flex-wrap: wrap; } }
+
+/* C147: gemeinsame Ansicht Mails und Scans */
+.ein-werkzeug { margin-top: 12px; }
+.q-icon { background: var(--flaeche-2) !important; color: var(--text) !important; }
+.q-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.post-marke.q-mail, .post-marke.q-scan, .post-marke.q-handy, .post-marke.q-anhang { color: var(--text); font-weight: 600; }
+.post-marke.q-scan, .post-marke.q-handy { border-color: currentColor; }
+.post-marke.neg { color: var(--neg); }
+.post-marke.bald, .post-marke.chip-gelb { color: var(--schaetz); }
+#sform .blatt-leiste { display: flex; gap: 8px; }
+#sform .blatt-leiste .knopf:not(.knopf-zu) { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+#s-hinweis { margin: 8px 2px 10px; }

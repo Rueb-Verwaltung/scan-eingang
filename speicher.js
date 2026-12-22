@@ -172,6 +172,14 @@ const OD = {
     if (!this._driveId) this._driveId = (await graph(`${GRAPH}?$select=id`)).id;
     return this._driveId;
   },
+  // Inhalt einer Datei als File (für E-Mail-Anhänge)
+  async inhalt(d) {
+    const meta = await graph(`${GRAPH}/items/${encodeURIComponent(d.id)}?select=id,@microsoft.graph.downloadUrl`), url = meta?.["@microsoft.graph.downloadUrl"];
+    const res = url ? await fetch(url) : null;
+    if (!res?.ok) throw new Error(`„${d.name}“ konnte nicht gelesen werden.`);
+    const blob = await res.blob();
+    return new File([blob], d.name, { type: d.file?.mimeType || blob.type || "application/octet-stream" });
+  },
   // Datei in einen Ordner hochladen. Gleichnamige Dateien werden nicht überschrieben (OneDrive hängt eine Nummer an).
   // Bis 4 MB in einem Stück, größere in Teilen über eine Upload-Sitzung.
   async hochladen(ordner, datei, fortschritt = () => {}) {
@@ -285,17 +293,32 @@ const OUTLOOK = {
         continue;
       }
       const blob = await this.roh(`${MAIL}/messages/${q}/attachments/${encodeURIComponent(a.id)}/$value`);
-      const sitzung = await graph(`${MAIL}/messages/${z}/attachments/createUploadSession`, { method: "POST", body: { AttachmentItem: { attachmentType: "file", name: a.name, size: blob.size, contentType: a.contentType || blob.type || "application/octet-stream" } } });
-      if (!sitzung?.uploadUrl) throw new Error(`Anhang „${a.name}“ nicht übernommen.`);
-      const STUECK = 10 * 327680;  // Vielfaches von 320 KiB, unter 4 MB je Anfrage
-      for (let start = 0; start < blob.size; start += STUECK) {
-        const ende = Math.min(start + STUECK, blob.size);
-        // Upload-URL ist vorab berechtigt: ohne Authorization-Kopf senden
-        const res = await fetch(sitzung.uploadUrl, { method: "PUT", headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes ${start}-${ende - 1}/${blob.size}` }, body: blob.slice(start, ende) });
-        if (!res.ok) throw new Error(`Anhang „${a.name}“ nicht übernommen (${res.status})`);
-      }
+      await this.anhangHochladen(zielId, blob, a.name, a.contentType || blob.type);
     }
     return (liste || []).length;
+  },
+  async anhangHochladen(zielId, blob, name, typ) {
+    const sitzung = await graph(`${MAIL}/messages/${encodeURIComponent(zielId)}/attachments/createUploadSession`, { method: "POST", body: { AttachmentItem: { attachmentType: "file", name, size: blob.size, contentType: typ || "application/octet-stream" } } });
+    if (!sitzung?.uploadUrl) throw new Error(`Anhang „${name}“ nicht übernommen.`);
+    const STUECK = 10 * 327680;  // Vielfaches von 320 KiB, unter 4 MB je Anfrage
+    for (let start = 0; start < blob.size; start += STUECK) {
+      const ende = Math.min(start + STUECK, blob.size);
+      // Upload-URL ist vorab berechtigt: ohne Authorization-Kopf senden
+      const res = await fetch(sitzung.uploadUrl, { method: "PUT", headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes ${start}-${ende - 1}/${blob.size}` }, body: blob.slice(start, ende) });
+      if (!res.ok) throw new Error(`Anhang „${name}“ nicht übernommen (${res.status})`);
+    }
+  },
+  // C147: neue E-Mail als Entwurf und Dateien daran hängen (Antwort auf einen Scan)
+  async neuerEntwurf(an, betreff, text) {
+    const e = await graph(`${MAIL}/messages`, { method: "POST", body: { subject: betreff, body: { contentType: "Text", content: text }, toRecipients: an.map((address) => ({ emailAddress: { address } })) } });
+    if (!e?.id) throw new Error("Entwurf nicht angelegt.");
+    return e;
+  },
+  async anhangAnfuegen(zielId, blob, name, typ) {
+    if (blob.size >= 3000000) return this.anhangHochladen(zielId, blob, name, typ);
+    const daten = await new Promise((ok, nein) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1] || ""); l.onerror = () => nein(new Error(`„${name}“ konnte nicht gelesen werden.`)); l.readAsDataURL(blob); });
+    const res = await graph(`${MAIL}/messages/${encodeURIComponent(zielId)}/attachments`, { method: "POST", roh: true, body: { "@odata.type": "#microsoft.graph.fileAttachment", name, contentType: typ || "application/octet-stream", contentBytes: daten } });
+    if (!res.ok) throw new Error(`Anhang „${name}“ nicht übernommen (${res.status}).`);
   },
   // Gesendete Fassung in „Gesendet“ wiederfinden (gleiche Internet-Message-ID); Outlook braucht dafür ein paar Sekunden
   async gesendeteSuchen(internetMessageId, versuche = 6) {

@@ -96,3 +96,8 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 - Eingang und Mehr zeigen, wann Claude zuletzt nachgesehen hat. Die Angabe stammt aus `scan-laeufe.json`, die die App nur liest. Ruht die Automatik länger als zwei Tage, steht das dort.
 - Die leere To-Do-Liste erklärt, wie To-Dos entstehen.
 - Die Anleitung „E-Mails von Hand übernehmen“ ist eingeklappt.
+
+## Gemeinsame Ansicht „Eingang“ (C147)
+- „Eingang“ zeigt Mails (Outlook-Posteingang) und Scans (OneDrive) in einer Liste nach Zeit, mit Filter Alle/Mails/Scans und Suche. „Post“ bleibt für Entwürfe und Gesendet.
+- Die Kennzeichnung (Mail, Scan, Handy, Mail-Anhang) leitet die App aus der Quelle ab; sie steht nicht im Dateinamen und wird nicht gespeichert.
+- Scan öffnen › „Per E-Mail antworten“: Adresse aus dem Dokument als Vorschlag, Datei als Anhang, danach „Vor dem Senden“ (Aufgabe, Ablage).

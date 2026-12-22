@@ -320,5 +320,5 @@
     return erg;
   }
 
-  window.REGELN = { lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
+  window.REGELN = { textVon, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
 })();
