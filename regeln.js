@@ -82,7 +82,8 @@
 
   // erstes Datum im Text (TT.MM.JJJJ), sonst Datum der E-Mail bzw. der Datei
   function datumAus(info, d) {
-    const m = /\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/.exec(info.text || "");
+    // erstes Datum im Text, das keine Frist ist („bis zum …“, „fällig am …“); sonst das Datum der Mail oder Datei
+    const m = [...String(info.text || "").matchAll(/\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/g)].find((x) => !/(?:\bbis(?:\s+(?:spätestens|zum|am))*|fällig(?:\s+(?:am|zum))?|spätestens(?:\s+(?:am|zum|bis))*)\s*$/i.test(info.text.slice(Math.max(0, x.index - 40), x.index)));
     if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return `${m[3]}-${("0" + m[2]).slice(-2)}-${("0" + m[1]).slice(-2)}`;
     const md = info.datum && new Date(info.datum); if (md && !isNaN(md)) return md.toISOString().slice(0, 10);
     return String(d.createdDateTime || isoHeute()).slice(0, 10);
@@ -147,6 +148,9 @@
     const nach = (re) => { const m = re.exec(t); if (!m) return null; const d = daten.find((x) => x.pos >= m.index && x.pos - m.index < 60); return d ? d.iso : null; };
     const bis = nach(/(zahlbar bis|zahlbar am|fallig am|fallig zum|fallig bis|zahlungsziel|zahlungsfrist|spatestens (?:bis )?(?:zum|am)|bitte bis|gultig bis|bindefrist|abbuchung am|lastschrift am|wird am)/);
     if (bis) return { frist: bis, grund: "laut Schreiben" };
+    // C144: „Bitte überweisen Sie den Betrag bis zum 24.12.2026“ – nur im selben Satz mit dem Zahlen und nicht bei Zeiträumen („vom … bis zum …“)
+    const z = /(?:uberweis|begleich|bezahl|zahlen|zahlbar|zahlung|einzahl|entricht|betrag)((?:[^.!?]|\.(?=\d)){0,110}?) (?:bis (?:spatestens )?zum|bis spatestens(?: am)?|spatestens bis(?: zum)?)(?= \d)/.exec(t);
+    if (z && !/\b(?:vom|von|ab|zeitraum)\b.{0,12}?\b\d{1,2}\.(?:\d{1,2}\.| ?[a-z])/.test(z[1])) { const ende = z.index + z[0].length, d = daten.find((x) => x.pos >= ende && x.pos - ende < 3); if (d) return { frist: d.iso, grund: "laut Schreiben" }; }
     const n = /(?:innerhalb (?:von )?|binnen )(\d{1,3}) tag/.exec(t) || /zahlbar (?:in|nach) (\d{1,3}) tag/.exec(t) || /(\d{1,3}) tage netto/.exec(t);
     if (n && belegDatum) return { frist: plusTage(belegDatum, +n[1]), grund: `${n[1]} Tage ab Belegdatum` };
     if (/sofort (?:fallig|zahlbar)|ohne abzug sofort/.test(t) && belegDatum) return { frist: plusTage(belegDatum, 7), grund: "sofort fällig" };
