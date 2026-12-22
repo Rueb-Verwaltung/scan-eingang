@@ -99,5 +99,5 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 
 ## Gemeinsame Ansicht „Eingang“ (C147)
 - „Eingang“ zeigt Mails (Outlook-Posteingang) und Scans (OneDrive) in einer Liste nach Zeit, mit Filter Alle/Mails/Scans und Suche. „Post“ bleibt für Entwürfe und Gesendet.
-- Die Kennzeichnung (Mail, Scan, Handy, Mail-Anhang) leitet die App aus der Quelle ab; sie steht nicht im Dateinamen und wird nicht gespeichert.
+- Unter dem Symbol steht die Kategorie: „Mail“ (Outlook-Posteingang) oder „Scan“ (alles aus dem Scan-Ordner). Scans tragen ein schwarzes Dokumentsymbol. Beides steht nicht im Dateinamen.
 - Scan öffnen › „Per E-Mail antworten“: Adresse aus dem Dokument als Vorschlag, Datei als Anhang, danach „Vor dem Senden“ (Aufgabe, Ablage).

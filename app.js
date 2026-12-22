@@ -78,40 +78,33 @@ const HOCHLADEN = `<div class="ablage" id="ablage">
 function abzulegenHtml() {
   if (!S.offen.length) return "";
   return `<div class="karte"><div class="karte-kopf"><h2>Noch abzulegen</h2><span class="neben">${S.offen.length}</span></div><ul class="liste">${S.offen.map((d) => { const t = todoDaten(d); return `<li><button class="zeile" data-todo="${esc(d.id)}">
-      <span class="z-icon">${ic("dokument")}</span>
+      ${mitKategorie(SCAN_SYMBOL, "Scan")}
       <span class="zeile-haupt"><span class="zeile-titel">${esc(t.dateiname || d.name)}</span>
       <span class="zeile-sub"><span>Aufgabe im Kalender</span>${t.zielordner ? `<span>→ ${esc(ordnerKurz(t.zielordner))}</span>` : ""}</span></span>
       ${ic("pfeil", "pfeil")}</button></li>`; }).join("")}</ul>
     <p class="hinweis">Die Aufgabe dazu steht im Kalender. Hier nur noch ablegen, wenn sie erledigt ist.</p></div>`;
 }
-/* C147: Eine Ansicht für Mails und Scans. Die Kennzeichnung kommt aus der Quelle, nie aus dem Dateinamen der Ablage:
-   Mail = Posteingang (Outlook), Mail-Anhang = aus einer E-Mail übernommen, Handy = mit der App fotografiert, sonst Scan.
+/* C147: Eine Ansicht für Mails und Scans. Unter dem Symbol steht die Kategorie: Mail = Posteingang (Outlook),
+   Scan = alles aus dem Scan-Ordner (OneDrive), egal ob Scanner, Handy oder Datei. Passt damit genau zum Filter.
    Gespeichert wird weiter getrennt in Outlook und OneDrive. */
-const QUELLE = { mail: "Mail", anhang: "Mail-Anhang", handy: "Handy", scan: "Scan" };
-function quelleVon(d) {
-  if (/ Kamera-Scan \d{4}/.test(d.name)) return "handy";
-  if (/\.(eml|msg)$/i.test(d.name)) return "anhang";
-  const klein = d.name.toLowerCase();
-  const ausMail = (S.post || []).some((m) => (m.categories || []).includes(CFG.outlookKategorie) && (m.attachments || []).some((x) => !x.isInline && x.name && sichererName(x.name, x.name).toLowerCase() === klein));
-  return ausMail ? "anhang" : "scan";
-}
-const quelleChip = (q) => `<span class="post-marke q-${q}">${QUELLE[q]}</span>`;
+const mitKategorie = (symbol, art) => `<span class="ein-symbol">${symbol}<span class="ein-kat">${art}</span></span>`;
+const SCAN_SYMBOL = `<span class="post-avatar scan-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="blatt-f" d="M6 2.5h8.5L19 7v14.5H6z"/><path class="linien" d="M14 3v4.5h4.5M9 12h7M9 15h7M9 18h4.5"/></svg></span>`;
 const EIN_FILTER = [["alle", "Alle"], ["mail", "Mails"], ["scan", "Scans"]];
 const einFilter = () => { const f = LS.get("einFilter", "alle"); return EIN_FILTER.some(([w]) => w === f) ? f : "alle"; };
 function scanZeile(d) {
-  const v = vorschlagFuer(d), q = quelleVon(d);
-  const such = `${v?.absender || ""} ${v?.dateiname || ""} ${d.name} ${QUELLE[q]}`.toLowerCase();
-  const marken = [quelleChip(q)];
+  const v = vorschlagFuer(d);
+  const such = `${v?.absender || ""} ${v?.dateiname || ""} ${d.name} scan`.toLowerCase();
+  const marken = [];
   if (v?.todo) marken.push(`<span class="post-marke ${fristKlasse(v.todo.frist)}">To-Do${v.todo.frist ? " bis " + datumDe(v.todo.frist) : ""}</span>`);
   if (v?.quelle === "regel") marken.push(`<span class="post-marke">Regel</span>`);
   if (v?.sicherheit === "niedrig") marken.push(`<span class="post-marke chip-gelb">unsicher</span>`);
   if (!v) marken.push(`<span class="post-marke">Wartet auf Claude</span>`);
   if (imTestGeprueft(d.id)) marken.push(`<span class="post-marke">im Test geprüft</span>`);
-  return `<li data-art="scan" data-such="${esc(such)}"><button class="zeile post-zeile" ${v ? "data-pruefen" : "data-wartet"}="${esc(d.id)}"><span class="post-avatar q-icon" aria-hidden="true">${ic(v?.todo ? "frist" : "dokument")}</span><span class="zeile-haupt">
+  return `<li data-art="scan" data-such="${esc(such)}"><button class="zeile post-zeile" ${v ? "data-pruefen" : "data-wartet"}="${esc(d.id)}">${mitKategorie(SCAN_SYMBOL, "Scan")}<span class="zeile-haupt">
       <span class="post-z1"><span class="zeile-titel">${esc(v?.absender || (v ? ordnerKurz(v.zielordner) : "") || "Noch nicht gelesen")}</span><span class="post-zeit">${esc(kurzDatum(d.createdDateTime))}</span></span>
       <span class="post-betreff">${esc(v?.dateiname || d.name)}</span>
       ${v ? `<span class="post-vorschau">${esc(empfehlungText(v).replace(/^(.+?\.)\s.*$/s, "$1"))}</span>` : ""}
-      <span class="post-marken">${marken.join("")}</span></span></button></li>`;
+      ${marken.length ? `<span class="post-marken">${marken.join("")}</span>` : ""}</span></button></li>`;
 }
 function viewEingang() {
   const f = einFilter(), scans = S.eingang, mails = S.post || [], neu = mails.filter((m) => !m.isRead).length;
@@ -896,11 +889,11 @@ function gesendetOeffnen(id) {
   $("#g-weg", dlg)?.addEventListener("click", async () => { try { await OUTLOOK.kennzeichnen(m.id, null); m.flag = { flagStatus: "notFlagged" }; fertig("Nachhaken entfernt"); } catch (e) { fehler(e); } });
 }
 function mailZeile(m, mitQuelle = false) { const f = m.from?.emailAddress || {}, scan = (m.categories || []).includes(CFG.outlookKategorie);
-    return `<li data-art="mail" data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${avatar(f.name, f.address)}<span class="zeile-haupt">
+    return `<li data-art="mail" data-such="${esc(`${f.name || ""} ${f.address || ""} ${m.subject || ""}`.toLowerCase())}" data-ungelesen="${m.isRead ? 0 : 1}" data-anhang="${m.hasAttachments ? 1 : 0}"><button class="zeile post-zeile${m.isRead ? "" : " ungelesen"}" data-mail="${esc(m.id)}">${mitQuelle ? mitKategorie(avatar(f.name, f.address), "Mail") : avatar(f.name, f.address)}<span class="zeile-haupt">
       <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
       <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
       <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
-      ${scan || mitQuelle ? `<span class="post-marken">${mitQuelle ? quelleChip("mail") : ""}${scan ? `<span class="post-marke">im Scan-Eingang</span>` : ""}</span>` : ""}</span></button></li>`;
+      ${scan ? `<span class="post-marken"><span class="post-marke">im Scan-Eingang</span></span>` : ""}</span></button></li>`;
 }
 function viewPost() {
   if (postOrdner() === "gesendet") return viewGesendet();
