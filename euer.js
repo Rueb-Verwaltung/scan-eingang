@@ -4,11 +4,11 @@
    EÜR-Felder im selben Ablage-Fenster. Privates bleibt unberührt. Ohne Bestätigung wird nichts gebucht. */
 "use strict";
 
-const EUER_TAB = { aus: "Tabelle_Ausgaben", ein: "Tabelle_Einnahmen", kst: "Tabelle_Kostenstellen", art: "Tabelle_Kostenarten" };
+const EUER_TAB = { aus: "Tabelle_Ausgaben", ein: "Tabelle_Einnahmen", kst: "Tabelle_Kostenstellen", art: "Tabelle_Kostenarten", schl: "Tabelle_Steuerschlüssel" };
 // Spaltennamen je Richtung; Einnahmen haben weder Kostenart noch Anteil
 const EUER_SP = {
-  aus: { nr: "Belegnummer", datum: "Belegdatum", zahl: "Zahldatum", name: "Lieferant", text: "Buchungstext", kst: "Kostenstelle", art: "Kostenart", betrag: "Betrag brutto", satz: "Steuersatz", anteil: "Anteil betrieblich", beleg: "Beleg", bem: "Bemerkung" },
-  ein: { nr: "Rechnungsnummer", datum: "Rechnungsdatum", zahl: "Zahldatum", name: "Kunde", text: "Buchungstext", kst: "Kostenstelle", betrag: "Betrag brutto", satz: "Steuersatz", beleg: "Beleg", bem: "Bemerkung" },
+  aus: { nr: "Belegnummer", datum: "Belegdatum", zahl: "Zahldatum", name: "Lieferant", text: "Buchungstext", kst: "Kostenstelle", art: "Kostenart", betrag: "Betrag brutto", satz: "Steuersatz", schl: "Steuerschlüssel", leist: "Leistungsdatum", anteil: "Anteil betrieblich", beleg: "Beleg", bem: "Bemerkung" },
+  ein: { nr: "Rechnungsnummer", datum: "Rechnungsdatum", zahl: "Zahldatum", name: "Kunde", text: "Buchungstext", kst: "Kostenstelle", betrag: "Betrag brutto", satz: "Steuersatz", schl: "Steuerschlüssel", leist: "Leistungsdatum", beleg: "Beleg", bem: "Bemerkung" },
 };
 const EUER_ERGEBNIS = { aus: "Betriebsausgabe", ein: "Betriebseinnahme" };
 const isoAusExcel = (n) => (typeof n === "number" && n > 0 ? new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 864e5).toISOString().slice(0, 10) : "");
@@ -53,10 +53,13 @@ const EUER = {
   belegt: (t) => t.zeilen.filter((z) => (t.name === EUER_TAB.kst ? z.werte.Kostenstelle : z.werte["Betrag brutto"]) !== "" ),
   async laden(jahr) {
     const m = await EUER.mappe(jahr);
-    const [aus, ein, kst, art, ueb] = await Promise.all([EUER.tabelle(m, EUER_TAB.aus), EUER.tabelle(m, EUER_TAB.ein), EUER.tabelle(m, EUER_TAB.kst), EUER.tabelle(m, EUER_TAB.art),
+    const [aus, ein, kst, art, schl, ueb] = await Promise.all([EUER.tabelle(m, EUER_TAB.aus), EUER.tabelle(m, EUER_TAB.ein), EUER.tabelle(m, EUER_TAB.kst), EUER.tabelle(m, EUER_TAB.art), EUER.tabelle(m, EUER_TAB.schl).catch((e) => ({ fehler: e })),
       graph(`${m.url}/worksheets/${encodeURIComponent("Übersicht")}/range(address='A1:B40')?$select=values`)]);
     const u = {}; for (const [a, b] of ueb?.values || []) if (a) u[String(a).replace(/:\s*$/, "")] = b;
-    return { jahr, m, aus, ein, kst, art, u };
+    // Dateien mit Steuerschlüssel: Satz und Kennzahlen rechnet Excel, die App trägt nur den Schlüssel ein
+    const mitSchl = aus.spalten.includes("Steuerschlüssel");
+    if (mitSchl && schl.fehler) throw schl.fehler;
+    return { jahr, m, aus, ein, kst, art, schl: mitSchl ? schl : null, u };
   },
   // Neue Zeile anhängen. Rechenspalten übernehmen die Formel der ersten Zeile, damit nur Excel rechnet.
   async anhaengen(m, name, werte) {
@@ -75,8 +78,8 @@ const EUER = {
   zellen(b) {
     const sp = EUER_SP[b.richtung], z = {};
     const text = (s) => { const x = String(s || "").trim(); return /^[=+\-@]/.test(x) || /^\d+$/.test(x) ? "'" + x : x; };
-    for (const k of ["nr", "name", "text", "kst", "art", "beleg", "bem"]) if (sp[k] && b[k] !== undefined) z[sp[k]] = text(b[k]);
-    for (const k of ["datum", "zahl"]) if (b[k] !== undefined) z[sp[k]] = b[k] ? excelDatum(b[k]) : "";
+    for (const k of ["nr", "name", "text", "kst", "art", "schl", "beleg", "bem"]) if (sp[k] && b[k] !== undefined) z[sp[k]] = text(b[k]);
+    for (const k of ["datum", "zahl", "leist"]) if (b[k] !== undefined) z[sp[k]] = b[k] ? excelDatum(b[k]) : "";
     if (b.betrag !== undefined) z[sp.betrag] = b.betrag;
     if (b.satz !== undefined) z[sp.satz] = b.satz;
     // Anteil leer = der Anteil der Kostenstelle gilt, auch wenn er später geändert wird
@@ -128,7 +131,9 @@ const euerFelderHtml = (id) => `
     <div class="feld"><label for="${id}-kst">Kostenstelle</label><select id="${id}-kst" data-eu="kst"><option value="">bitte wählen</option></select></div>
     <div class="feld block" data-eu-f="neu" hidden><label for="${id}-neu">Name der neuen Kostenstelle</label><input id="${id}-neu" data-eu="neu" autocomplete="off"></div>
     <div class="feld" data-eu-f="art"><label for="${id}-art">Kostenart</label><select id="${id}-art" data-eu="art"><option value="">bitte wählen</option></select></div>
-    <div class="feld"><label for="${id}-satz">Umsatzsteuer</label><select id="${id}-satz" data-eu="satz"><option value="0.19">19 %</option><option value="0.07">7 %</option><option value="0">0 %</option></select></div>
+    <div class="feld block" data-eu-f="schl" hidden><label for="${id}-schl">Steuerschlüssel</label><select id="${id}-schl" data-eu="schl"><option value="">bitte wählen</option></select></div>
+    <div class="feld" data-eu-f="leist" hidden><label for="${id}-leist">Leistung am, falls anderer Monat</label><input type="date" id="${id}-leist" data-eu="leist"></div>
+    <div class="feld" data-eu-f="satz"><label for="${id}-satz">Umsatzsteuer</label><select id="${id}-satz" data-eu="satz"><option value="0.19">19 %</option><option value="0.07">7 %</option><option value="0">0 %</option></select></div>
     <div class="feld" data-eu-f="anteil"><label for="${id}-anteil">Betrieblicher Anteil in %</label><input id="${id}-anteil" data-eu="anteil" inputmode="decimal" placeholder="wie Kostenstelle" autocomplete="off" data-kein-diktat></div>
   </div>
   <p class="hinweis" data-eu-hinweis></p>`;
@@ -142,13 +147,26 @@ function euerFelder(el, { werte = {}, richtung = "aus" } = {}) {
     $('[data-eu-f="neu"]', el).hidden = kst !== "+";
     for (const x of ["art", "anteil"]) $(`[data-eu-f="${x}"]`, el).hidden = r === "ein";
     f("anteil").placeholder = kst === "+" ? "100" : k && !leer ? `${String(Math.round(k.werte["Standard-Anteil"] * 1000) / 10).replace(".", ",")} (Kostenstelle)` : "wie Kostenstelle";
-    const t = [];
+    const t = [], s = daten?.schl?.zeilen.find((z) => z.werte.Schlüssel === f("schl").value)?.werte;
+    for (const x of ["schl", "leist"]) $(`[data-eu-f="${x}"]`, el).hidden = !daten?.schl;
+    $('[data-eu-f="satz"]', el).hidden = !!daten?.schl;
+    if (s?.["Steuer im Betrag"] === "geschuldet") {
+      const st = Math.round((zahlEu(f("betrag").value) || 0) * s.Satz * 100) / 100;
+      t.push(`Rechnungsbetrag ohne Steuer eintragen. ${st ? eurEu(st) : "Die"} Umsatzsteuer meldest du selbst${daten.u.Kleinunternehmer === "ja" ? ", als Kleinunternehmer ohne Vorsteuerabzug" : ""}.`);
+    }
     if (!f("zahl").value) t.push("Ohne Zahldatum zählt die Buchung noch nicht (§ 11 EStG).");
     if (r === "aus" && leer && !f("anteil").value.trim()) t.push(`Für „${kst}“ ist noch kein betrieblicher Anteil festgelegt, die Buchung bleibt offen.`);
     if (r === "aus" && (zahlEu(f("betrag").value) || 0) < 0) t.push("Minusbetrag: Gutschrift, mindert die Ausgaben.");
     $("[data-eu-hinweis]", el).textContent = t.join(" ");
   };
+  // Nur Schlüssel der gewählten Richtung; ein unpassender wird beim Wechsel geleert
+  const schluessel = () => {
+    if (!daten?.schl) return; const x = f("schl"), vor = x.value;
+    x.innerHTML = `<option value="">bitte wählen</option>` + daten.schl.zeilen.map((z) => z.werte).filter((w) => w.Schlüssel && w["Für"] === (r === "ein" ? "Einnahme" : "Ausgabe")).map((w) => `<option value="${esc(w.Schlüssel)}">${esc(w.Schlüssel)}: ${esc(w.Bezeichnung)}</option>`).join("");
+    x.value = vor; if (x.selectedIndex < 0) x.value = "";
+  };
   const zeigen = () => {
+    schluessel();
     $$("[data-eu-r]", el).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.euR === r)));
     $('[data-eu-l="datum"]', el).textContent = EUER_SP[r].datum; $('[data-eu-l="name"]', el).textContent = EUER_SP[r].name; $('[data-eu-l="nr"]', el).textContent = EUER_SP[r].nr;
     hinweis();
@@ -159,15 +177,16 @@ function euerFelder(el, { werte = {}, richtung = "aus" } = {}) {
   const wieZuletzt = () => {
     const n = f("name").value.trim().toLowerCase().split(/\s+/)[0]; if (!daten || n.length < 3) return;
     const sp = EUER_SP[r], z = EUER.belegt(daten[r]).reverse().find((x) => String(x.werte[sp.name]).toLowerCase().split(/\s+/)[0] === n); if (!z) return;
-    setzen("kst", z.werte[sp.kst]); if (sp.art) setzen("art", z.werte[sp.art]); setzen("satz", String(z.werte[sp.satz]));
+    setzen("kst", z.werte[sp.kst]); if (sp.art) setzen("art", z.werte[sp.art]); setzen("satz", String(z.werte[sp.satz])); setzen("schl", z.werte[sp.schl]);
   };
-  const vorgeben = (w) => { if (w.richtung && !beruehrt.has("r")) r = w.richtung; for (const k of Object.keys(w)) if (k !== "richtung") setzen(k, w[k]); wieZuletzt(); zeigen(); };
+  const vorgeben = (w) => { if (w.richtung && !beruehrt.has("r")) r = w.richtung; schluessel(); for (const k of Object.keys(w)) if (k !== "richtung") setzen(k, w[k]); wieZuletzt(); zeigen(); };
   const listen = (d) => {
     daten = d; const kst = f("kst"), art = f("art"), vor = [kst.value, art.value];
     const opt = (liste) => `<option value="">bitte wählen</option>` + liste.map((x) => `<option>${esc(x)}</option>`).join("");
     kst.innerHTML = opt(EUER.belegt(d.kst).map((z) => z.werte.Kostenstelle)) + `<option value="+">+ Neue Kostenstelle …</option>`;
     art.innerHTML = opt(d.art.zeilen.map((z) => z.werte.Kostenart).filter(Boolean));
     if (vor[0]) kst.value = vor[0]; if (vor[1]) art.value = vor[1];
+    zeigen();
   };
   zeigen();
   return {
@@ -186,9 +205,11 @@ function euerFelder(el, { werte = {}, richtung = "aus" } = {}) {
       if (!w("kst")) nein("kst", "Bitte eine Kostenstelle wählen.");
       if (w("kst") === "+" && !w("neu")) nein("neu", "Bitte den Namen der neuen Kostenstelle eintragen.");
       if (r === "aus" && !w("art")) nein("art", "Bitte eine Kostenart wählen.");
+      if (daten.schl && !w("schl")) nein("schl", "Bitte einen Steuerschlüssel wählen.");
+      if (w("leist") > heuteIso()) nein("leist", "Das Leistungsdatum liegt in der Zukunft.");
       if (Number.isNaN(anteil) || anteil < 0 || anteil > 100) nein("anteil", "Der Anteil muss zwischen 0 und 100 liegen.");
       return { richtung: r, betrag, datum: w("datum"), zahl: w("zahl"), name: w("name"), text: w("text"), nr: w("nr"), kst: w("kst") === "+" ? w("neu") : w("kst"), neueKst: w("kst") === "+",
-        art: r === "aus" ? w("art") : undefined, satz: Number(w("satz")), anteil: anteil === undefined || anteil === null ? anteil : anteil / 100 };
+        art: r === "aus" ? w("art") : undefined, ...(daten.schl ? { schl: w("schl"), leist: w("leist") } : { satz: Number(w("satz")) }), anteil: anteil === undefined || anteil === null ? anteil : anteil / 100 };
     },
   };
 }
@@ -287,7 +308,7 @@ function euerBuchungOeffnen(r, nr) {
   felder.listen(e);
   if (z) {
     const fest = typeof z.formeln[sp.anteil] === "string" && z.formeln[sp.anteil].startsWith("=");
-    const setz = { betrag: String(w[sp.betrag]).replace(".", ","), datum: isoAusExcel(w[sp.datum]), zahl: isoAusExcel(w[sp.zahl]), name: w[sp.name], text: w[sp.text], nr: String(w[sp.nr]), kst: w[sp.kst], art: sp.art ? w[sp.art] : "", satz: String(w[sp.satz]), anteil: sp.anteil && !fest && w[sp.anteil] !== "" ? String(Math.round(w[sp.anteil] * 1000) / 10).replace(".", ",") : "" };
+    const setz = { betrag: String(w[sp.betrag]).replace(".", ","), datum: isoAusExcel(w[sp.datum]), zahl: isoAusExcel(w[sp.zahl]), name: w[sp.name], text: w[sp.text], nr: String(w[sp.nr]), kst: w[sp.kst], art: sp.art ? w[sp.art] : "", satz: String(w[sp.satz]), schl: w[sp.schl], leist: isoAusExcel(w[sp.leist]), anteil: sp.anteil && !fest && w[sp.anteil] !== "" ? String(Math.round(w[sp.anteil] * 1000) / 10).replace(".", ",") : "" };
     felder.vorgeben(setz);
     $(".eu-richtung", form).hidden = true;
     $("#eb-beleg", dlg)?.addEventListener("click", async () => { try { const el = await graph(`${pfadUrl(w[sp.beleg])}?$select=webUrl`); if (!el?.webUrl) throw new Error("Beleg nicht gefunden, verschoben oder umbenannt?"); window.open(el.webUrl, "_blank", "noopener"); } catch (x) { fehler(x); } });
