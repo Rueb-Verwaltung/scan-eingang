@@ -1127,7 +1127,9 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         let eml = abgelegt.find((x) => x.art === "mail");
         if (!eml) { await OD.ordnerSicher(CFG.kalenderAnhaenge); const erg = await OD.hochladen(CFG.kalenderAnhaenge, await OUTLOOK.emlDatei(m, emlName)); eml = { id: erg?.id || "", name: erg?.name || emlName, ordner: CFG.kalenderAnhaenge }; }
         await kalenderSchreiben("Post", { titel: auf.titel.slice(0, 140), datum: auf.frist, bereich: auf.bereich, notiz: `E-Mail von ${absText} vom ${mailDatum(m.receivedDateTime)}${abgelegt.length ? `\nAbgelegt: ${abgelegt.map((x) => `${x.name} → ${x.ordner}`).join("; ")}` : ""}`,
-          bezug: { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" } });
+          bezug: { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" },
+          // C157: einzeln abgelegte Anhänge hängen ebenfalls an der Aufgabe
+          anlagen: abgelegt.filter((x) => x.art !== "mail" && x.id).map((x) => ({ art: "datei", id: x.id, name: x.name, ordner: x.ordner })) });
       }
       const adr = String(absender.address || "").toLowerCase(), dom = adr.includes("@") && !FREEMAIL.test(adr) ? "@" + adr.split("@")[1] : "";
       const haupt = abgelegt.length ? pfadSauber(feld.value) || abgelegt[0].ordner : "";

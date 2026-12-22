@@ -1,6 +1,6 @@
 // App-Dateien immer zuerst frisch aus dem Netz, nur offline aus dem Cache.
 // OneDrive-Inhalte und Anmeldung werden NIE zwischengespeichert (andere Herkunft).
-const CACHE = "scan-eingang-v56";
+const CACHE = "scan-eingang-v58";
 importScripts("teilen-sw.js");
 const DATEIEN = ["./", "teilen-sw.js", "index.html", "app.css", "config.js", "speicher.js", "verbund.js", "steuer.js", "euer.js", "regeln.js", "anzeige.js", "ordnerbaum.js", "entwurf.js", "kamera.js", "scan-rechnen.js", "scan-seite.js", "scan-live.js", "scan-werker.js", "app.js", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "manifest.webmanifest", "icons/icon-192.png", "icons/logo.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting())); });
