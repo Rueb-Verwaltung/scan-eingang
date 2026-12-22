@@ -747,7 +747,7 @@ const emlNameFuer = (betreff) => sichererName(`${plusTageIso(0)} ${betreff || "E
 async function gesendetAblegen(ordner, datei, adresse) {
   await OD.ordnerSicher(ordner);
   const erg = await OD.hochladen(ordner, datei);
-  const adr = String(adresse || "").toLowerCase(), dom = adr.includes("@") ? "@" + adr.split("@")[1] : "";
+  const adr = String(adresse || "").toLowerCase(), dom = adr.includes("@") && !FREEMAIL.test(adr) ? "@" + adr.split("@")[1] : "";
   await statusAendern((s) => {
     s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: ordner } : {}), ...(dom ? { [dom]: ordner } : {}) };
     s.protokoll.push({ zeit: new Date().toISOString(), id: "gesendet:" + (erg?.id || datei.name), von: datei.name, nach: erg?.name || datei.name, ordner, todo: false, test: false, wer: konto()?.name || "", mail: true });
@@ -977,7 +977,7 @@ function mailOrdnerVorschlag(adresse, name, betreff) {
   const a = String(adresse || "").toLowerCase(), map = S.status?.mailOrdner || {};
   if (map[a]) return { pfad: map[a], grund: "zuletzt für diesen Absender" };
   const dom = a.includes("@") ? "@" + a.split("@")[1] : "";
-  if (dom && map[dom]) return { pfad: map[dom], grund: `zuletzt für ${dom.slice(1)}` };
+  if (dom && !FREEMAIL.test(dom) && map[dom]) return { pfad: map[dom], grund: `zuletzt für ${dom.slice(1)}` };
   // sonst: bekannter Ordner, dessen Name in Absender oder Betreff vorkommt (z. B. „Stadtwerke“, „Hausrat“)
   const text = ` ${String(name || "")} ${a.split("@")[1] || ""} ${String(betreff || "")} `.toLowerCase();
   const treffer = ordnerListe().map((o) => ({ o, w: o.split("/").filter(Boolean).pop().toLowerCase() }))
@@ -1032,15 +1032,29 @@ function bereichRaten(text, liste) {
 }
 const bereichWahl = (id, liste, wert) => `<div class="feld"><label for="${id}">Bereich</label><select id="${id}"><option value="">ohne Bereich</option>${liste.map((b) => `<option ${b.name === wert ? "selected" : ""}>${esc(b.name)}</option>`).join("")}${wert && !liste.some((b) => b.name === wert) ? `<option selected>${esc(wert)}</option>` : ""}</select></div>`;
 
-// C145: Mail und PDF-Anhänge nach denselben Regeln lesen wie Scans (ohne Claude, nur lesend)
+/* C145: An sich selbst weitergeleitete Mails („WG: …“): Es zählt der ursprüngliche Absender aus dem Text.
+   Eigene Mails ohne Original haben keine Adresse – sonst würde ein Ordner für alles Weitergeleitete gelernt. */
+const FREEMAIL = /@(?:outlook|hotmail|live|msn|gmail|googlemail|gmx|web|t-online|icloud|me|yahoo|freenet|aol|posteo|mailbox)\.[a-z.]+$/i;
+function echterAbsender(m, absender) {
+  const k = konto() || {}, klein = (x) => String(x || "").trim().toLowerCase();
+  const eigen = (klein(k.mail) && klein(absender.address) === klein(k.mail)) || (klein(k.name) && klein(absender.name) === klein(k.name));
+  if (/^\s*(?:wg|fw|fwd)\s*:/i.test(m.subject || "")) {
+    const v = /^[ \t>*]*(?:von|from):[* \t]*(.*?)[ \t]*[<\[](?:mailto:)?([^<>\[\]\s]+@[^<>\[\]\s]+)[>\]]/im.exec(m.body?.content || "");
+    if (v) return { name: v[1].replace(/["']/g, "").trim() || v[2], address: v[2] };
+  }
+  return eigen ? { name: absender.name, address: "" } : absender;
+}
+// Mail und PDF-Anhänge nach denselben Regeln lesen wie Scans (ohne Claude, nur lesend)
+const mailGelernt = () => { const g = REGELN.lernen(S.status, S.vorschlaege); return { ...g, adressen: Object.fromEntries(Object.entries(g.adressen).filter(([x]) => !(x.startsWith("@") && FREEMAIL.test(x)))) }; };
 async function mailAuswerten(m, anh) {
   if (!window.REGELN?.mail) return null;
-  if (!m._regel) m._regel = await REGELN.mail(m, anh, (a) => OUTLOOK.anhang(m.id, a.id), REGELN.lernen(S.status, S.vorschlaege), ordnerListe());
+  if (!m._regel) m._regel = await REGELN.mail({ ...m, from: { emailAddress: echterAbsender(m, m.from?.emailAddress || {}) } }, anh, (a) => OUTLOOK.anhang(m.id, a.id), mailGelernt(), ordnerListe());
   return m._regel;
 }
 /* C121: Eine E-Mail erledigen – in einem Ablauf: Teile einzeln ablegen (E-Mail, jeder Anhang, je eigener Ordner möglich),
    Aufgabe im Kalender (die E-Mail hängt als .eml an), in Outlook archivieren. modus: "ablage" | "aufgabe" | "archiv" */
 async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
+  absender = echterAbsender(m, absender);
   const v = mailOrdnerVorschlag(absender.address, absender.name, m.subject);
   const dlg = $("#dlg2");
   let anh = m._anh;
@@ -1168,7 +1182,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         await kalenderSchreiben("Post", { titel: auf.titel.slice(0, 140), datum: auf.frist, bereich: auf.bereich, notiz: `E-Mail von ${absText} vom ${mailDatum(m.receivedDateTime)}${abgelegt.length ? `\nAbgelegt: ${abgelegt.map((x) => `${x.name} → ${x.ordner}`).join("; ")}` : ""}`,
           bezug: { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" } });
       }
-      const adr = String(absender.address || "").toLowerCase(), dom = adr.includes("@") ? "@" + adr.split("@")[1] : "";
+      const adr = String(absender.address || "").toLowerCase(), dom = adr.includes("@") && !FREEMAIL.test(adr) ? "@" + adr.split("@")[1] : "";
       const haupt = abgelegt.length ? pfadSauber(feld.value) || abgelegt[0].ordner : "";
       if (abgelegt.length || auf) await statusAendern((s) => {
         if (haupt) s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: haupt } : {}), ...(dom ? { [dom]: haupt } : {}) };

@@ -287,9 +287,10 @@
     const basis = { von, betreff: m.subject || "", datum: m.receivedDateTime };
     const tag = String(m.receivedDateTime || "").slice(0, 10);
     // Bei der Mail selbst zählt der Empfangstag als Belegdatum, nicht das erste Datum im Text
-    const eigen = vorschlag({ id: m.id, name: "x.eml", createdDateTime: m.receivedDateTime }, { ...basis, text: ohneZitat(m.body && m.body.content).slice(0, MAX_TEXT), belegtag: tag }, gelernt, ordnerListe);
+    const text = /^\s*(?:wg|fw|fwd)\s*:/i.test(m.subject || "") ? String((m.body && m.body.content) || "") : ohneZitat(m.body && m.body.content);   // Weitergeleitet: das Zitat ist der Inhalt
+    const eigen = vorschlag({ id: m.id, name: "x.eml", createdDateTime: m.receivedDateTime }, { ...basis, text: text.slice(0, MAX_TEXT), belegtag: tag }, gelernt, ordnerListe);
     // Eine IBAN allein (Signatur) macht aus einer Mail noch keine Rechnung
-    const schwach = eigen && eigen.typ === "rechnung" && !eigen.gelernt && !/(rechnung|zahlbar|fällig|überweis)/i.test(`${m.subject || ""} ${ohneZitat(m.body && m.body.content)}`);
+    const schwach = eigen && eigen.typ === "rechnung" && !eigen.gelernt && !/(rechnung|zahlbar|fällig|überweis)/i.test(`${m.subject || ""} ${text}`);
     const namen = {}, belege = []; let ungelesen = 0;
     const pdfs = (anhaenge || []).filter((a) => /\.pdf$/i.test(a.name) || /pdf/i.test(a.contentType || "")).filter((a) => !BEIPACK.test(String(a.name).replace(/_/g, " ")));
     for (const [i, a] of pdfs.entries()) {
