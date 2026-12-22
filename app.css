@@ -762,3 +762,12 @@ html.touch .ablage { display: none; }
 .eu-richtung[hidden] { display: none; }
 .eu-knoepfe { display: grid; gap: 8px; }
 .eu-knoepfe .knopf-reihe { margin: 0; }
+
+/* C161: Name und Ordner über dem OK-Knopf im Ablagefenster */
+.a-ziel { flex: none; padding: 8px 16px 4px; border-top: 1px solid var(--linie); background: var(--flaeche); font-size: 13px; color: var(--text-2); }
+.a-ziel[hidden] { display: none; }
+.a-ziel-kopf, .a-ziel-ort { display: block; }
+.a-ziel button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 44px; padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.a-ziel button b { font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--linie); text-underline-offset: 3px; }
+.a-ziel button small { font-size: 12px; color: var(--text-2); }
+.a-ziel button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }

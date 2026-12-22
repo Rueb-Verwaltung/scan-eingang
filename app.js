@@ -1062,7 +1062,22 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const gewaehlt = () => teile.map((t, i) => ({ ...t, name: nameVon(t, i), i })).filter((t) => $(`[data-teil="${t.i}"]`, dlg).checked);
   const ordnerVon = (t) => { const f = $(`[data-tf="${t.i}"]`, dlg); return pfadSauber(!f.hidden && f.value.trim() ? f.value : feld.value); };
   let stand = null, lauf = 0;
-  let euer = null;
+  let euer = null, liest = anh.length > 0;
+  // C161: Name und Ordner stehen fest über dem OK-Knopf, so wie gespeichert wird; Antippen führt zum Namensfeld
+  const zielBox = document.createElement("div"); zielBox.className = "a-ziel"; zielBox.id = "a-ziel"; zielBox.hidden = true;
+  $("#aform .blatt-leiste", dlg).before(zielBox);
+  const zielZeigen = () => {
+    const g = gewaehlt(), MAX = 2, ordner = [...new Set(g.map(ordnerVon))], kurz = (o) => o ? `in „${ordnerKurz(o)}“` : "Ordner fehlt noch";
+    zielBox.hidden = !g.length;
+    const html = !g.length ? "" : `<span class="a-ziel-kopf">Wird gespeichert als${liest ? " <small>· Anhänge werden noch gelesen</small>" : ""}</span>
+      ${g.slice(0, MAX).map((t) => `<button type="button" data-ziel="${t.i}"><b>${esc(t.name)}</b>${ordner.length > 1 ? `<small>${esc(kurz(ordnerVon(t)))}</small>` : ""}</button>`).join("")}
+      <span class="a-ziel-ort">${esc([g.length > MAX ? `und ${g.length - MAX} weitere` : "", ordner.length === 1 ? kurz(ordner[0]) : ""].filter(Boolean).join(" · "))}</span>`;
+    if (zielBox._html !== html) { zielBox._html = html; zielBox.innerHTML = html; }
+  };
+  zielBox.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ziel]"); if (!b) return;
+    const f = $(`[data-tn="${b.dataset.ziel}"]`, dlg); f.scrollIntoView({ block: "center" }); f.focus({ preventScroll: true });
+  });
   const pruefen = async () => {
     const pfad = pfadSauber(feld.value), nr = ++lauf;
     stand = null; feld._baum?.folgen(); euer?.folgen();
@@ -1070,7 +1085,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     pruef.textContent = "Ordner wird geprüft …";
     const r = await MERK.nachsehen(pfad);
     if (nr !== lauf) return;
-    if (r.verschoben) { feld.value = r.pfad; feld._baum?.folgen(); pruef.textContent = `Der Ordner wurde verschoben oder umbenannt, jetzt: ${r.pfad}`; stand = { pfad: r.pfad, da: true }; return; }
+    if (r.verschoben) { feld.value = r.pfad; feld._baum?.folgen(); zielZeigen(); pruef.textContent = `Der Ordner wurde verschoben oder umbenannt, jetzt: ${r.pfad}`; stand = { pfad: r.pfad, da: true }; return; }
     stand = { pfad, da: r.da };
     pruef.textContent = (v.pfad && v.grund && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (stand.da ? `Ordner vorhanden: ${pfad}` : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
   };
@@ -1082,6 +1097,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const teileText = [g.length ? `${g.length === 1 ? "1 Teil" : g.length + " Teile"} ablegen` : "", euer?.aktiv() ? "EÜR" : "", auf ? "Aufgabe" : "", arch ? "archivieren" : ""].filter(Boolean);
     ok.textContent = teileText.length ? teileText.join(" + ").replace(/^./, (c) => c.toUpperCase()) : "Bitte etwas wählen";
     ok.disabled = !teileText.length;
+    zielZeigen();
   };
   $$("[data-teil]", dlg).forEach((c) => c.addEventListener("change", aktual));
   $$("[data-anders]", dlg).forEach((b) => b.addEventListener("click", () => { const f = $(`[data-tf="${b.dataset.anders}"]`, dlg); f.hidden = false; b.hidden = true; BAUM.anhaengen(f, f); }));
@@ -1093,13 +1109,14 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const gesagt = await window.RB_SPRACHE.diktat({ titel: "Ordner sagen", hinweis: "z. B. „Gebäudeversicherung“ oder „Steuer 2026“", sofort: true });
     if (!gesagt) return;
     const treffer = ordnerAusSprache(gesagt);
-    feld.value = treffer || gesagt; beruehrt.add(feld); pruefen();
+    feld.value = treffer || gesagt; beruehrt.add(feld); pruefen(); zielZeigen();
     if (!treffer) status(`Kein bekannter Ordner zu „${gesagt}“ – bitte prüfen`, true);
   });
   // C145: Was schon von Hand geändert wurde, überschreibt die Auswertung nicht
   const beruehrt = new Set();
   $("#aform", dlg).addEventListener("input", (e) => beruehrt.add(e.target));
   $("#aform", dlg).addEventListener("change", (e) => beruehrt.add(e.target));
+  for (const ev of ["input", "change"]) $("#aform", dlg).addEventListener(ev, zielZeigen);
   const setzen = (el, wert) => { if (el && wert && !beruehrt.has(el)) { el.value = wert; return true; } return false; };
   pruefen(); aktual();
   euer = euerBlock($("#aform", dlg), () => gewaehlt().map(ordnerVon), aktual);
@@ -1126,7 +1143,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       h.todo ? `To-Do: ${h.todo.text}${h.todo.frist ? " bis " + h.todo.frist.split("-").reverse().join(".") : ""}.` : "", h.fachhinweis || ""].filter(Boolean).join(" ");
     box.innerHTML = `<span class="lbl">Empfehlung (Regel, ohne Claude)</span><p>${esc(satz + rest)}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span>`;
     aktual();
-  }).catch((e) => { console.warn("Regel Mail", e); $("#a-empf", dlg)?.remove(); });
+  }).catch((e) => { console.warn("Regel Mail", e); $("#a-empf", dlg)?.remove(); }).finally(() => { liest = false; if (zielBox.isConnected) zielZeigen(); });
   $("#aform", dlg).addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const g = gewaehlt().map((t) => ({ ...t, ordner: ordnerVon(t) }));
