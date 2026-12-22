@@ -164,6 +164,7 @@ function viewMehr() {
     <div class="eintrag"><span class="e-text">Handy<span class="e-sub">Anhang öffnen → Teilen → In Dateien sichern, dann hier „Auswählen“. Ganze E-Mail: Drucken → mit zwei Fingern aufziehen → als PDF teilen.</span></span></div>
     </details>
   </div>
+  ${LERNEN.mehrHtml()}
   <div class="gruppe"><h2>Ordner im OneDrive</h2>
     <div class="eintrag"><span class="e-text">Eingang (Zielordner ScanSnap)<span class="e-sub">${esc(op(CFG.eingang))}</span></span></div>
     <div class="eintrag"><span class="e-text">Aufgaben<span class="e-sub">stehen im Kalender, mit Verweis auf die abgelegte Datei</span></span></div>
@@ -540,6 +541,7 @@ async function postLaden(still = false) {
       const geaendert = !S.post || postSpur(S.post) !== postSpur(neu);
       S.post = neu; S.postVon = ordner; S.postStand = Date.now(); S.postFehler = false;
       if (zeigtPost()) { if (!still || geaendert) postNeuZeichnen(); else postStandZeigen(); }
+      if (ordner === "eingang") LERNEN.nachschlagen(neu).then((da) => { if (da && zeigtPost() && postOrdner() === "eingang" && !blattOffen()) postNeuZeichnen(); });   // C154
     } else if (zeigtPost() && (!still || !S.post)) postNeuZeichnen();
     auftragAusfuehren();
   }
@@ -817,7 +819,7 @@ function mailZeile(m) { const f = m.from?.emailAddress || {}, scan = (m.categori
       <span class="post-z1"><span class="zeile-titel">${esc(f.name || f.address || "")}</span><span class="post-zeit">${esc(kurzDatum(m.receivedDateTime))}</span></span>
       <span class="post-betreff">${m.hasAttachments ? `<span class="post-klammer" title="Mit Anhang">${ic("anhang")}</span>` : ""}${esc(m.subject || "(ohne Betreff)")}</span>
       <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
-      ${scan ? `<span class="post-marken"><span class="post-marke">im Scan-Eingang</span></span>` : ""}</span></button></li>`;
+      ${scan ? `<span class="post-marken"><span class="post-marke">im Scan-Eingang</span></span>` : ""}</span></button>${LERNEN.knopf(m)}</li>`;
 }
 function viewPost() {
   if (postOrdner() === "gesendet") return viewGesendet();
@@ -848,7 +850,7 @@ async function mailOeffnen(id) {
      <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
      ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
      <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden …</button></div>
-     <div class="post-nebenaktionen"><span></span><button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button></div>`,
+     <div class="post-nebenaktionen"><button type="button" class="knopf-text" id="p-weiter">Weiterleiten</button><button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button></div>`,
     // C124: Hauptaktionen unten in Daumennähe – immer sichtbar
     `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
      <button type="button" class="knopf post-fuss" id="p-ablage">${ic("ordner")}Ablegen / Archivieren</button>
@@ -859,9 +861,10 @@ async function mailOeffnen(id) {
   const erledigt = (text) => { S.post = S.post.filter((x) => x.id !== m.id); fertig(text); };
   const nurAblage = (text) => fertig(text);
   $("#p-aufgabe", dlg).addEventListener("click", () => mailErledigen(m, absender, "aufgabe", erledigt, nurAblage));
+  $("#p-weiter", dlg).addEventListener("click", async () => { dlg.close(); try { await LERNEN.weiterleiten(m); } catch (e) { fehler(e); } });
   $("#p-loeschen", dlg).addEventListener("click", async () => {
     if (!(await frage("E-Mail löschen?", `„${m.subject || "(ohne Betreff)"}“ kommt in „Gelöschte Elemente“ und lässt sich dort in Outlook wiederherstellen.`, { ja: "Löschen" }))) return;
-    try { await OUTLOOK.loeschen(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Gelöscht"); } catch (e) { fehler(e); }
+    try { await OUTLOOK.loeschen(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Gelöscht"); LERNEN.merken(m, undefined, { tu: "loeschen" }); } catch (e) { fehler(e); }
   });
   $("#p-ablage", dlg).addEventListener("click", () => mailErledigen(m, absender, "ablage", erledigt, nurAblage));
   $("#pform").addEventListener("submit", async (e) => {
@@ -986,7 +989,8 @@ async function mailAuswerten(m, anh) {
    Aufgabe im Kalender (die E-Mail hängt als .eml an), in Outlook archivieren. modus: "ablage" | "aufgabe" | "archiv" */
 async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   absender = echterAbsender(m, absender);
-  const v = mailOrdnerVorschlag(absender.address, absender.name, m.subject);
+  // C154: Was bei diesem Absender und dieser Art zuletzt getan wurde, geht dem allgemeinen Ordner je Absender vor
+  const g0 = LERNEN.fuer(m, absender), v = g0?.ordner ? { pfad: g0.ordner, grund: LERNEN.grund(g0) } : mailOrdnerVorschlag(absender.address, absender.name, m.subject);
   const dlg = $("#dlg2");
   let anh = m._anh;
   if (!anh && m.hasAttachments) { try { anh = m._anh = await OUTLOOK.anhaenge(m.id); } catch { anh = []; } }
@@ -996,6 +1000,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const emlName = sichererName(`${datum} ${m.subject || "E-Mail"}`.slice(0, 120), "x.eml").replace(/(\.[a-z0-9]{1,5})?$/i, ".eml");
   const teile = [{ art: "mail", name: emlName, groesse: 0 }, ...anh.map((x) => ({ art: "anhang", anh: x, name: sichererName(`${datum} ${x.name}`.slice(0, 150), x.name), groesse: x.size }))];
   const ablage = modus === "ablage";
+  const vorab = (t) => ablage && !(g0?.tu === "ablage" && anh.length && (g0.teile === "anhang" ? t.art === "mail" : g0.teile === "mail" ? t.art === "anhang" : false));
+  const aufVorab = modus === "aufgabe" || (ablage && !!g0?.aufgabe);
   const titel = modus === "aufgabe" ? "Als Aufgabe" : "Ablegen / Archivieren";
   const absText = absender.name || absender.address || "";
   blattOeffnen(blattHtml(titel, `
@@ -1007,19 +1013,19 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       <p class="hinweis" id="a-pruef" style="margin:4px 12px 8px"></p>
     </div>
     <ul class="ablage-teile">${teile.map((t, i) => `<li class="ablage-teil">
-      <label class="teil-kopf"><input type="checkbox" data-teil="${i}" ${ablage ? "checked" : ""}>${anhangBild(t.art === "mail" ? "x.eml" : t.anh.name, t.anh?.contentType)}
+      <label class="teil-kopf"><input type="checkbox" data-teil="${i}" ${vorab(t) ? "checked" : ""}>${anhangBild(t.art === "mail" ? "x.eml" : t.anh.name, t.anh?.contentType)}
         <span class="teil-text"><b>${t.art === "mail" ? "E-Mail selbst" : esc(t.anh.name)}</b><small>${t.art === "mail" ? "als .eml, mit allen Anhängen" : groesseText(t.groesse)}</small></span></label>
       <div class="teil-ordner" data-to="${i}"><input type="text" class="teil-feld teil-name" data-tn="${i}" aria-label="Dateiname" data-kein-diktat value="${esc(t.name)}"><button type="button" class="knopf-text klein" data-anders="${i}">Anderer Ordner</button><input type="text" class="teil-feld" data-tf="${i}" list="ordnerliste" placeholder="Ordner für diesen Teil" hidden></div>
     </li>`).join("")}</ul>
     <h3 class="post-abschnitt">${ic("todos")}Aufgabe im Kalender</h3>
-    <label class="post-alle"><input type="checkbox" id="a-auf" ${modus === "aufgabe" ? "checked" : ""}> Aufgabe daraus machen – die E-Mail hängt an</label>
-    <div class="feldgruppe" id="a-auf-felder" ${modus === "aufgabe" ? "" : "hidden"}>
+    <label class="post-alle"><input type="checkbox" id="a-auf" ${aufVorab ? "checked" : ""}> Aufgabe daraus machen – die E-Mail hängt an</label>
+    <div class="feldgruppe" id="a-auf-felder" ${aufVorab ? "" : "hidden"}>
       ${feldText("a-titel", "Was ist zu tun?", `${m.subject || "E-Mail"}${absText ? ` (${absText})` : ""}`.slice(0, 140))}
       <div class="feld"><label for="a-frist">Frist</label><input type="date" id="a-frist"></div>
-      ${bereichWahl("a-bereich", bereiche, bereichRaten(`${v.pfad} ${m.subject || ""} ${absText}`, bereiche))}
+      ${bereichWahl("a-bereich", bereiche, g0?.bereich || bereichRaten(`${v.pfad} ${m.subject || ""} ${absText}`, bereiche))}
     </div>
     <h3 class="post-abschnitt">${ic("archiv")}Outlook</h3>
-    <label class="post-alle"><input type="checkbox" id="a-archiv" checked> In Outlook archivieren (aus dem Posteingang)</label>`,
+    <label class="post-alle"><input type="checkbox" id="a-archiv" ${g0?.quelle === "gelernt" && g0.archiv === false ? "" : "checked"}> In Outlook archivieren (aus dem Posteingang)</label>`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="a-ok">OK</button>`, "aform"), { dlg });
   const feld = $("#a-ordner", dlg), ok = $("#a-ok", dlg), pruef = $("#a-pruef", dlg);
   const nameVon = (t, i) => sichererName($(`[data-tn="${i}"]`, dlg).value.trim() || t.name, t.name);
@@ -1069,16 +1075,18 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const form = $("#aform", dlg), box = form && $("#a-empf", form);
     if (!box || !box.isConnected || !dlg.contains(feld)) return;   // Fenster inzwischen zu oder anderes offen
     const h = erg?.haupt, rest = erg?.ungelesen ? ` ${erg.ungelesen === 1 ? "1 PDF-Anhang" : erg.ungelesen + " PDF-Anhänge"} nicht auswertbar (z. B. Scan ohne Texterkennung) – bitte selbst ansehen.` : "";
+    const belegNamen = LERNEN.belegNamen(m, anh, erg?.texte, g0, LERNEN.anbieter(absender));
+    teile.forEach((t, i) => { if (t.anh && belegNamen[t.anh.id]) setzen($(`[data-tn="${i}"]`, dlg), belegNamen[t.anh.id]); });
     if (!h) { $("p", box).textContent = "Nichts Bekanntes erkannt – bitte selbst einordnen." + rest; return; }
     // Ordner: gelernte Adresse geht vor, dann gelernter Absender, dann Ordnername, dann Stichwort
-    if (h.zielordner && (!v.pfad || (h.gelernt && /^weil/.test(v.grund))) && setzen(feld, h.zielordner)) { v.pfad = h.zielordner; v.grund = h.gelernt ? `wie zuletzt bei ${h.absender}` : "nach Stichwort"; pruefen(); }
-    teile.forEach((t, i) => { if (t.anh && erg.namen[t.anh.id]) setzen($(`[data-tn="${i}"]`, dlg), sichererName(erg.namen[t.anh.id], t.anh.name)); });
+    if (h.zielordner && !g0?.ordner && (!v.pfad || (h.gelernt && /^weil/.test(v.grund))) && setzen(feld, h.zielordner)) { v.pfad = h.zielordner; v.grund = h.gelernt ? `wie zuletzt bei ${h.absender}` : "nach Stichwort"; pruefen(); }
+    teile.forEach((t, i) => { if (t.anh && erg.namen[t.anh.id] && !belegNamen[t.anh.id]) setzen($(`[data-tn="${i}"]`, dlg), sichererName(erg.namen[t.anh.id], t.anh.name)); });
     if (h.todo) {
       setzen($("#a-titel", dlg), `${h.todo.text}${absText ? ` – ${absText}` : ""}`.slice(0, 140));
       setzen($("#a-frist", dlg), h.todo.frist);
       // Aufgabe nur vorwählen, wenn Frist oder Betrag wirklich im Text stehen – sonst nur vorbereitet (Werbung nennt oft „Angebot“)
       const auf = $("#a-auf", dlg);
-      if ((h.fristImText || h.betrag) && (h.anhang || h.typ !== "angebot") && !beruehrt.has(auf)) auf.checked = true;
+      if ((h.fristImText || h.betrag) && (h.anhang || h.typ !== "angebot") && !beruehrt.has(auf) && !(g0?.art === "beleg" && !g0.aufgabe && (g0.quelle === "gelernt" || !h.fristImText))) auf.checked = true;
     }
     const satz = [`Erkannt: ${h.typName || "bekannter Absender"}${h.betrag ? `, ${h.betrag.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : ""}${h.anhang ? ` (aus „${h.anhang}“)` : ""}.`,
       h.todo ? `To-Do: ${h.todo.text}${h.todo.frist ? " bis " + h.todo.frist.split("-").reverse().join(".") : ""}.` : "", h.fachhinweis || ""].filter(Boolean).join(" ");
@@ -1117,12 +1125,16 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       }
       const adr = String(absender.address || "").toLowerCase(), dom = adr.includes("@") && !FREEMAIL.test(adr) ? "@" + adr.split("@")[1] : "";
       const haupt = abgelegt.length ? pfadSauber(feld.value) || abgelegt[0].ordner : "";
+      const mitMail = abgelegt.some((x) => x.art === "mail"), mitAnh = abgelegt.some((x) => x.art === "anhang");
+      const tat = abgelegt.length ? { tu: "ablage", ordner: haupt, teile: mitMail && mitAnh ? "alles" : mitAnh ? "anhang" : "mail", aufgabe: !!auf, bereich: auf?.bereich || "", archiv, namen: abgelegt.filter((x) => x.art === "anhang").map((x) => x.name) }
+        : auf ? { tu: "aufgabe", aufgabe: true, bereich: auf.bereich, archiv } : { tu: "archiv" };
       if (abgelegt.length || auf) await statusAendern((s) => {
         if (haupt) s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: haupt } : {}), ...(dom ? { [dom]: haupt } : {}) };
         s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: abgelegt.map((x) => x.name).join(", "), ordner: haupt || undefined, teile: abgelegt.length ? abgelegt.map((x) => ({ name: x.name, ordner: x.ordner })) : undefined, kalender: auf ? true : undefined, archiviert: archiv || undefined, todo: false, test: false, wer: konto()?.name || "", mail: true });
+        LERNEN.eintragen(s, m, absender, tat);
       }).then(() => { MERK.abgleich(); });
       const text = [abgelegt.length ? `${abgelegt.length === 1 ? "1 Teil" : abgelegt.length + " Teile"} abgelegt` : "", auf ? "Aufgabe im Kalender" : "", archiv ? "archiviert" : ""].filter(Boolean).join(", ");
-      if (archiv) { await OUTLOOK.archivieren(m.id); nachArchiv(text); } else nachOhneArchiv(text);
+      if (archiv) { await OUTLOOK.archivieren(m.id); if (tat.tu === "archiv") LERNEN.merken(m, absender, tat); nachArchiv(text); } else nachOhneArchiv(text);
     } catch (e) { fehler(e); }
   });
 }
@@ -1177,6 +1189,7 @@ async function geteilteHochladen() {
 }
 
 function binde(main) {
+  LERNEN.binden(main);
   $$("[data-mail]", main).forEach((b) => b.addEventListener("click", () => mailOeffnen(b.dataset.mail)));
   $("#post-neu", main)?.addEventListener("click", () => { S.post = null; S.postFehler = false; render(); });
   $("#ein-neu", main)?.addEventListener("click", () => { S.post = null; S.postFehler = false; neuLaden(); });

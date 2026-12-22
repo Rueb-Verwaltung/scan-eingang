@@ -111,3 +111,6 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 ## Entwürfe bearbeiten (C153, `entwurf.js`)
 - Liste mit Suche, Filter „Mit Anhang“ und Dateinamen. Im Entwurf: An, Cc, Betreff, Text, Anhänge ansehen, anfügen (Gerät oder Scan) und entfernen, löschen, senden.
 - Schließen speichert Änderungen in den Outlook-Entwurf, wie in Outlook. Es werden nur geänderte Felder geschrieben. Der zitierte Verlauf bleibt im Original; formatierter Text ist bis zur Bestätigung gesperrt.
+
+## Aus der Bearbeitung lernen (C154, `lernen.js`)
+Ohne KI. Je Absender und Art (Beleg, Mahnung, Sonstiges) merkt sich die App in `status.json › gewohnheiten` die letzten fünf Bearbeitungen und zeigt daraus einen Vorschlag als Knopf an der E-Mail: ablegen, Aufgabe, weiterleiten, archivieren, löschen. Archivieren und Löschen erst nach zwei gleichen Bearbeitungen in Folge. Bei Belegen neuer Anbieter wird im OneDrive der neueste Beleg desselben Anbieters gesucht (nur lesend) und dessen Ordner und Namensformat vorgeschlagen. Ablegen, Löschen und Weiterleiten werden immer bestätigt. Abschalten je Absender unter Mehr › Gelernte Vorschläge.

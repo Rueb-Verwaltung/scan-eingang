@@ -196,6 +196,7 @@ const ENTWURF = (() => {
         if (wahl !== "keine") await OUTLOOK.kennzeichnen(m.id, wahl).catch(() => {});
         status("Wird gesendet …");
         const erg = await sendenUndAblegen(m, ordner, erster.address);
+        LERNEN.gesendet(m.id, an);
         raus = fertig = true; S.post = (S.post || []).filter((x) => x.id !== m.id);
         if (wahl !== "keine") await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"} (${an})`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}${erg.abgelegt ? `\nAbgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : ""}`, ...(gesendetBezug(erg, m.subject) ? { bezug: gesendetBezug(erg, m.subject) } : {}) });
         dlg.close(); status(sendText(wahl, erg, ordner), !!(ordner && !erg.abgelegt)); render();

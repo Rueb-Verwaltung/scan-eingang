@@ -28,6 +28,7 @@ const MERK = (() => {
     };
     const s = S.status || {}, v = S.vorschlaege || {};
     Object.values(s.mailOrdner || {}).forEach(dazu);
+    Object.values(s.gewohnheiten || {}).forEach((g) => (g.letzte || []).forEach((x) => dazu(x.ordner)));   // C154
     for (const x of [...(s.protokoll || []).slice().reverse(), ...Object.values(s.todos || {}), ...(v.vorschlaege || [])]) { dazu(x.ordner); dazu(x.zielordner); dazu(x.zweitordner); (x.teile || []).forEach((t) => dazu(t.ordner)); }
     (v.ordner || []).forEach(dazu);
     return [...m].slice(0, MAX);
@@ -107,7 +108,7 @@ const MERK = (() => {
   // Status, wie ihn die Regeln zum Lernen brauchen: mit den heutigen Orten
   const statusHeute = () => ({ ...S.status, protokoll: (S.status?.protokoll || []).map((e) => ({ ...e, ordner: e.ordner && neu(e.ordner), zweitordner: e.zweitordner && neu(e.zweitordner) })),
     mailOrdner: Object.fromEntries(Object.entries(S.status?.mailOrdner || {}).map(([a, p]) => [a, neu(p)])) });
-  return { neu, abgleich, nachsehen, feldStimmt, vorschlag, statusHeute };
+  return { neu, abgleich, nachsehen, feldStimmt, vorschlag, statusHeute, ortVon };
 })();
 
 const BAUM = (() => {

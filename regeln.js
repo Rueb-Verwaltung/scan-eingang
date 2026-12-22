@@ -295,13 +295,14 @@
     const eigen = vorschlag({ id: m.id, name: "x.eml", createdDateTime: m.receivedDateTime }, { ...basis, text: text.slice(0, MAX_TEXT), belegtag: tag }, gelernt, ordnerListe);
     // Eine IBAN allein (Signatur) macht aus einer Mail noch keine Rechnung
     const schwach = eigen && eigen.typ === "rechnung" && !eigen.gelernt && !/(rechnung|zahlbar|fällig|überweis)/i.test(`${m.subject || ""} ${text}`);
-    const namen = {}, belege = []; let ungelesen = 0;
+    const namen = {}, belege = [], texte = {}; let ungelesen = 0;
     const pdfs = (anhaenge || []).filter((a) => /\.pdf$/i.test(a.name) || /pdf/i.test(a.contentType || "")).filter((a) => !BEIPACK.test(String(a.name).replace(/_/g, " ")));
     for (const [i, a] of pdfs.entries()) {
       if (i >= 4 || (a.size || 0) > 10e6) { ungelesen++; continue; }
       try {
         const text = await pdfText(new Uint8Array(await (await holen(a)).arrayBuffer()));
         if (text.trim().length < 20) { ungelesen++; continue; }   // Bild-PDF ohne Textebene
+        texte[a.id] = text;
         const v = vorschlag({ id: a.id, name: a.name, createdDateTime: m.receivedDateTime }, { ...basis, betreff: "", thema: m.subject || "", text }, gelernt, ordnerListe);
         if (v) { belege.push({ ...v, anhang: a.name }); if (!Object.values(namen).includes(v.dateiname)) namen[a.id] = v.dateiname; }
       } catch (e) { ungelesen++; console.warn("Regel Anhang", a.name, e); }
@@ -309,7 +310,7 @@
     // Vorrang: Beleg mit echter Frist, dann Beleg mit Aufgabe, dann die Mail selbst
     const wert = (v) => (v.todo ? 2 : 0) + (v.fristImText ? 2 : 0) + (v.betrag ? 1 : 0) + (v.anhang ? 0.5 : 0);
     const haupt = [...belege, schwach ? null : eigen].filter(Boolean).sort((x, y) => wert(y) - wert(x))[0] || null;
-    return { haupt, namen, ungelesen };
+    return { haupt, namen, ungelesen, texte };
   }
 
   // Für alle Scans ohne Claude-Vorschlag: Regelvorschläge erzeugen (nacheinander, damit das Handy nicht stockt)
