@@ -737,3 +737,12 @@ html.touch .ablage { display: none; }
 .anh-huelle { position: relative; display: grid; }
 .anh-weg { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: var(--text); font-size: 14px; cursor: pointer; }
 .anh-weg:focus-visible { outline: 2px solid var(--akzent); outline-offset: -4px; }
+
+/* EÜR (C105) */
+.eu-kacheln { grid-template-columns: repeat(3, 1fr); }
+.eu-kacheln b { font-size: 15px; }
+.eu-offen { margin-top: 8px; }
+.eu-richtung { margin: 8px 0 10px; }
+.eu-richtung[hidden] { display: none; }
+.eu-knoepfe { display: grid; gap: 8px; }
+.eu-knoepfe .knopf-reihe { margin: 0; }

@@ -12,6 +12,7 @@ window.SCAN_CONFIG = {
   kalenderDatei: "Kalender App/kalender-daten.json",     // nur gelesen: Bereiche und Farben
   daten: "Scans/_Scan-Eingang",
   steuer: "Steuer App",                                  // Steuerakte je Jahr: <Jahr>/steuerakte.json (Claude), antworten.json (App)                          // Vorschläge von Claude und Status der App
+  eurOrdner: "Rüb/Business/Buchhaltung",                 // EÜR je Jahr: „<Jahr> Business Buchhaltung.xlsx“ (führend, App liest und trägt ein)
   outlookOrdner: "Scan-Eingang",
   outlookKategorie: "Scan-Eingang",                      // Merker an übernommenen E-Mails im Posteingang                         // Outlook-Ordner, aus dem die App E-Mails abholt
 };
