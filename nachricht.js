@@ -67,6 +67,33 @@ const NACHRICHT = (() => {
     const w = new ResizeObserver(gleich); w.observe(rahmen.parentElement); w.observe(b);
     rahmen.closest("dialog")?.addEventListener("close", () => w.disconnect(), { once: true });
   }
+  // Dunkles Design wie in Outlook: helle, farblose Flächen werden dunkel, zu dunkle Schrift wird hell; Knöpfe und Bilder bleiben
+  const rgb = (c) => { const z = String(c).match(/[\d.]+/g)?.map(Number) || [0, 0, 0, 0]; return z.length > 3 && z[3] < 0.1 ? null : z.slice(0, 3); };
+  const hell = (c) => { const [r, g, b] = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const kontrast = (a, b) => { const x = hell(a), y = hell(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const farblos = (c) => Math.max(...c) - Math.min(...c) < 40;
+  const css = (c) => `rgb(${c.map(Math.round).join(",")})`;
+  function abdunkeln(rahmen) {
+    const d = rahmen.contentDocument, w = d.defaultView, grund = rgb(getComputedStyle(document.documentElement).backgroundColor) || [11, 11, 11];
+    const drehen = (c) => { const h = (Math.max(...c) + Math.min(...c)) / 2; return grund.map((g) => g + (255 - h) * 0.55); };
+    // Erst alles lesen, dann ändern: sonst erben Kinder schon umgerechnete Farben
+    const alle = [d.documentElement, ...d.body.querySelectorAll("*")]; alle.splice(1, 0, d.body);
+    const alt = alle.map((e) => { const s = w.getComputedStyle(e); return { e, bg: rgb(s.backgroundColor), farbe: rgb(s.color), rand: ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(s[`border${k}Width`]) > 0).map((k) => [k, rgb(s[`border${k}Color`])]) }; });
+    const flaeche = new Map();
+    for (const x of alt) {
+      let f = flaeche.get(x.e.parentElement) || grund;
+      if (x.e === d.documentElement) { f = grund; x.e.style.setProperty("background", css(f), "important"); }
+      else if (x.bg) { f = x.bg; if (farblos(f) && hell(f) > 0.4) { f = drehen(f); x.e.style.setProperty("background-color", css(f), "important"); } }
+      flaeche.set(x.e, f);
+      if (x.farbe) {
+        let c = x.farbe; if (farblos(c) && kontrast(c, f) < 4.5) c = hell(f) > 0.3 ? [17, 17, 17] : [242, 241, 238];
+        for (let i = 0; i < 12 && kontrast(c, f) < 4.5; i++) c = c.map((v) => hell(f) > 0.3 ? v * 0.85 : v + (255 - v) * 0.15);
+        x.e.style.setProperty("color", css(c), "important");
+      }
+      for (const [k, c] of x.rand) if (c && farblos(c) && hell(c) > 0.4) x.e.style.setProperty(`border-${k.toLowerCase()}-color`, "#4a4a4a", "important");
+    }
+  }
+  const dunkel = () => getComputedStyle(document.documentElement).colorScheme === "dark";
   async function eingebettete(m, rahmen) {
     const d = rahmen.contentDocument, offen = [...d.querySelectorAll("img[data-cid]")]; if (!offen.length) return;
     const norm = (x) => { let s = String(x || ""); try { s = decodeURIComponent(s); } catch { /* bleibt */ } return s.replace(/^<|>$/g, "").toLowerCase(); };
@@ -79,7 +106,7 @@ const NACHRICHT = (() => {
     if (!m.html) { box.innerHTML = `<div class="post-text">${mitLinks(mailText(m.body?.content))}</div>`; return; }
     const r = document.createElement("iframe");
     r.className = "nachricht"; r.title = "Nachricht"; r.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
-    r.addEventListener("load", () => { einpassen(r); eingebettete(m, r); }, { once: true });
+    r.addEventListener("load", () => { if (dunkel()) { try { abdunkeln(r); } catch (e) { console.warn("Dunkle Ansicht", e); } } r.classList.add("da"); einpassen(r); eingebettete(m, r); }, { once: true });
     r.srcdoc = sauber(m.html); box.replaceChildren(r);
   }
   return { zeigen, mitLinks };
