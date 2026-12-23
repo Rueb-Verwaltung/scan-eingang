@@ -155,6 +155,9 @@ const OD = {
       method: "PATCH", body: { name, parentReference: { id: zielId } },
     });
   },
+  // C165: Anzeige für Formate, die der Browser nicht kennt – Umwandlung in PDF bzw. Bild der ersten Seite
+  alsPdf(id) { return OUTLOOK.roh(`${GRAPH}/items/${encodeURIComponent(id)}/content?format=pdf`); },
+  async bildAdresse(id) { const j = await graph(`${GRAPH}/items/${encodeURIComponent(id)}/thumbnails?select=c1600x2264`); return j?.value?.[0]?.c1600x2264?.url || null; },
   // In den Papierkorb von OneDrive (dort wiederherstellbar)
   async loeschen(id) { return graph(`${GRAPH}/items/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   // Kopie in einen zweiten Ordner. OneDrive kopiert im Hintergrund; danach wird geprüft, ob die Kopie angekommen ist.

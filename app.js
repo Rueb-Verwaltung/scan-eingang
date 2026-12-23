@@ -289,7 +289,9 @@ const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webU
 // C163: Scan wie eine Mail öffnen – Dokument groß, unten Papierkorb und Aktion. Ablegen öffnet das bisherige Fenster.
 function scanOeffnen(d) {
   const v = vorschlagFuer(d) || {}, emp = v.zielordner ? empfehlungText(v) : "";
-  d._ansicht = ANZEIGE.vollbild({ ...scanQuelle(d), aktionen: {
+  const titel = v.dateiname || d.name, unter = [titel === d.name ? "" : d.name, d.size ? groesseText(d.size) : ""].filter(Boolean).join(" · ");
+  d._ansicht = ANZEIGE.vollbild({ ...scanQuelle(d), titel, ersatz: { pdf: () => OD.alsPdf(d.id), bild: () => OD.bildAdresse(d.id) },
+    vorspann: `<div class="post-absender">${SCAN_SYMBOL}<div class="post-absender-text"><b>${esc(v.absender || "Scan")}</b><span>${esc(unter)}</span></div><span class="post-zeit">${esc(mailDatum(d.createdDateTime))}</span></div>`, aktionen: {
     loeschen: () => scanLoeschen(d),
     aktion: () => aktionsMenue("Aktion", [
       { id: "sa-ablegen", text: "Ablegen", sub: emp && `Vorschlag: ${emp}`, ic: "ordner", haupt: !!emp, tu: () => pruefen(d) },

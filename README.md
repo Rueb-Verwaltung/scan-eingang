@@ -102,7 +102,7 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 - Ein Menüpunkt „Post“ (C149) mit Eingang, Entwürfe, Gesendet; `#eingang` bleibt als Adresse gültig. „Eingang“ zeigt Mails (Outlook-Posteingang) und Scans (OneDrive) in einer Liste nach Zeit, mit Filter Alle/Mails/Scans und Suche.
 - Unter dem Symbol steht die Kategorie: „Mail“ (Outlook-Posteingang) oder „Scan“ (alles aus dem Scan-Ordner). Scans tragen ein schwarzes Dokumentsymbol. Beides steht nicht im Dateinamen.
 - Scan öffnen › „Per E-Mail antworten“: Adresse aus dem Dokument als Vorschlag, Datei als Anhang, danach „Vor dem Senden“ (Aufgabe, Ablage).
-- Ein geöffneter Scan zeigt die erste Seite als Vorschau; Antippen öffnet das Dokument im Vollbild (`anzeige.js`, C148). Anhänge in Mails stehen als Symbole und öffnen sich ebenso im Vollbild.
+- Mails und Scans öffnen sich im Vollbild wie in Outlook (`nachricht.js`, `anzeige.js`, C163/C165): Name oben, ganzes Dokument scrollbar, unten Papierkorb und „Aktion“. Office-Dateien wandelt OneDrive in PDF um, unbekannte Bildformate liefert es als Bild; sonst Link zu OneDrive. Im Ablagefenster bleibt die Vorschau der ersten Seite (C148). Anhänge in Mails stehen als Symbole und öffnen sich ebenso im Vollbild.
 
 ## Ordnerbaum und verschobene Ordner (C146, `ordnerbaum.js`)
 - Unter jedem Ordnerfeld steht die echte OneDrive-Struktur als Baum, sofort offen (beim zweiten Ordner auf Knopfdruck). Name antippen wählt und klappt auf, der Pfeil klappt nur.

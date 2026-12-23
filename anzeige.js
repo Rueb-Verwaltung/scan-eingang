@@ -51,8 +51,10 @@ const ANZEIGE = (() => {
     } catch (e) { console.warn("Vorschau", e); text.textContent = "Vorschau nicht möglich – antippen zum Öffnen"; }
   }
 
+  // Word, Excel, PowerPoint und Ähnliches wandelt OneDrive in ein PDF um (C165)
+  const OFFICE = /\.(docx?|docm|rtf|odt|xlsx?|xlsm|ods|pptx?|ppsx?|odp)$/i;
   // aktionen (C163): { loeschen, aktion } – dann Zurückpfeil und Zoom oben, unten Papierkorb und Taste „Aktion“. Gibt das Fenster zurück.
-  function vollbild({ name, typ, holen, extern, id, aktionen }) {
+  function vollbild({ name, typ, holen, extern, id, aktionen, titel, vorspann, ersatz }) {
     const medium = laeuft(name, typ), abspielen = () => RB_MEDIEN.zeigen([{ name, typ, holen, id, webUrl: extern }]);
     if (medium && !aktionen) return abspielen();
     const dlg = document.createElement("dialog"); dlg.className = "anzeige"; dlg.setAttribute("aria-label", name);
@@ -60,15 +62,20 @@ const ANZEIGE = (() => {
       <div class="az-leiste"><button type="button" class="knopf primaer" data-az="zu">Schließen</button><button type="button" class="knopf" data-az="kleiner" aria-label="Verkleinern">−</button><button type="button" class="knopf" data-az="groesser" aria-label="Vergrößern">+</button></div>`;
     if (aktionen) {
       const kopf = dlg.querySelector(".az-kopf"), fuss = dlg.querySelector(".az-leiste"), z = dlg.querySelector("[data-az=zu]"); dlg.classList.add("mit-aktion");
-      z.className = "l-zurueck"; z.setAttribute("aria-label", "Zurück"); z.innerHTML = ic("zurueck"); kopf.prepend(z); kopf.append(...fuss.querySelectorAll("[data-az]"));
+      z.className = "l-zurueck"; z.setAttribute("aria-label", "Zurück"); z.innerHTML = ic("zurueck"); kopf.prepend(z);
+      // C165: wie eine Mail – Absenderzeile scrollt mit, Seitenzahl und Zoom schweben unten rechts über dem Dokument
+      const schwebe = document.createElement("div"), innen = document.createElement("div"); schwebe.className = "az-schwebe"; schwebe.append(innen); innen.append(dlg.querySelector(".az-seite"), ...fuss.querySelectorAll("[data-az]")); fuss.before(schwebe);
       fuss.className = "blatt-leiste"; fuss.innerHTML = `<div class="l-fuss"><button type="button" class="knopf knopf-rot" id="az-loeschen" aria-label="Scan löschen">${ic("papierkorb")}</button><button type="button" class="knopf primaer" id="az-aktion">Aktion</button></div>`;
       fuss.querySelector("#az-loeschen").addEventListener("click", aktionen.loeschen); fuss.querySelector("#az-aktion").addEventListener("click", aktionen.aktion);
     }
-    dlg.querySelector("b").textContent = name;
+    dlg.querySelector("b").textContent = titel || name;
     // Vor den Blättern einhängen: Die Zurück-Geste schließt immer das letzte offene Fenster im Dokument
     if (aktionen) $("#dlg").before(dlg); else document.body.append(dlg);
     dlg.showModal();
-    const flaeche = dlg.querySelector(".az-flaeche"), anzeige = dlg.querySelector(".az-seite"), kn = (n) => dlg.querySelector(`[data-az=${n}]`);
+    const flaeche = dlg.querySelector(".az-flaeche"), inhalt = document.createElement("div"); inhalt.className = "az-inhalt"; inhalt.append(...flaeche.childNodes);
+    if (vorspann) { const v = document.createElement("div"); v.className = "az-vorspann"; v.innerHTML = vorspann; flaeche.append(v); }
+    flaeche.append(inhalt);
+    const anzeige = dlg.querySelector(".az-seite"), kn = (n) => dlg.querySelector(`[data-az=${n}]`);
     let stufe = 0, doc = null, zu = false, waechter = null; const urls = [];
     let setzen = () => {};
     const zoom = (n) => {
@@ -87,24 +94,28 @@ const ANZEIGE = (() => {
       const p = document.createElement("p"); p.className = "az-info"; p.textContent = text + " ";
       const l = document.createElement("a"); l.className = "knopf"; l.rel = "noopener";
       if (extern) { l.href = extern; l.target = "_blank"; l.textContent = "In OneDrive öffnen"; } else if (blob) { const u = URL.createObjectURL(blob); urls.push(u); l.href = u; l.download = name; l.textContent = "Datei herunterladen"; }
-      flaeche.replaceChildren(p, ...(l.href ? [l] : []));
+      inhalt.replaceChildren(p, ...(l.href ? [l] : []));
     };
     (async () => {
     let blob = null;
     try {
-      if (medium) { const k = document.createElement("button"); k.type = "button"; k.className = "knopf"; k.textContent = "Abspielen"; k.addEventListener("click", abspielen); flaeche.replaceChildren(k); return; }
-      const a = art(name, typ);
+      if (medium) { const k = document.createElement("button"); k.type = "button"; k.className = "knopf"; k.textContent = "Abspielen"; k.addEventListener("click", abspielen); inhalt.replaceChildren(k); return; }
+      let a = art(name, typ);
+      // Was die App nicht selbst zeigen kann, liefert OneDrive: Office als PDF mit allen Seiten, sonst ein Bild der ersten Seite
+      const bildDavon = async () => { const u = ersatz && await ersatz.bild().catch(() => null); if (!u || zu) return false; const i = new Image(); i.alt = ""; i.className = "az-blatt"; i.src = u; await i.decode(); if (!zu) inhalt.replaceChildren(i); return true; };
+      if (!a && ersatz && OFFICE.test(name)) { inhalt.firstElementChild.textContent = "Dokument wird umgewandelt …"; blob = await ersatz.pdf().catch((e) => { console.warn("Umwandeln", e); return null; }); if (zu) return; if (blob) a = "pdf"; }
+      if (!a && ersatz) { if (await bildDavon().catch(() => false)) { const h = document.createElement("p"); h.className = "az-info"; h.textContent = "Nur die erste Seite. "; const l = document.createElement("a"); l.className = "knopf"; l.href = extern; l.target = "_blank"; l.rel = "noopener"; l.textContent = "In OneDrive öffnen"; h.append(l); inhalt.append(h); return; } if (zu) return; }
       if (!a && extern) return nichtMoeglich("Dieses Format lässt sich hier nicht anzeigen.");
-      blob = await holen(); if (zu) return;
+      blob ||= await holen(); if (zu) return;
       if (!a) return nichtMoeglich("Dieses Format lässt sich hier nicht anzeigen.", blob);
-      if (a === "bild") { const i = await bildEl(blob); urls.push(i.dataset.url); i.className = "az-blatt"; if (!zu) flaeche.replaceChildren(i); return; }
-      if (a === "text") { const p = document.createElement("pre"); p.className = "az-text"; p.textContent = await textAus(name, blob); if (!zu) flaeche.replaceChildren(p); return; }
+      if (a === "bild") { let i; try { i = await bildEl(blob); } catch (e) { if (await bildDavon().catch(() => false) || zu) return; throw e; } urls.push(i.dataset.url); i.className = "az-blatt"; if (!zu) inhalt.replaceChildren(i); return; }
+      if (a === "text") { const p = document.createElement("pre"); p.className = "az-text"; p.innerHTML = NACHRICHT.mitLinks(await textAus(name, blob)); if (!zu) inhalt.replaceChildren(p); return; }
       doc = await pdfOeffnen(blob); if (zu) { doc.destroy(); return; }
       const blaetter = [];
       for (let n = 1; n <= doc.numPages; n++) { const b = document.createElement("div"); b.className = "az-blatt"; b.dataset.n = n; blaetter.push(b); }
       const erste = (await doc.getPage(1)).getViewport({ scale: 1 }); if (zu) return;
       blaetter.forEach((b) => { b.style.aspectRatio = `${erste.width} / ${erste.height}`; });
-      flaeche.replaceChildren(...blaetter);
+      inhalt.replaceChildren(...blaetter);
       // Nur Seiten in Sichtnähe zeichnen, entfernte wieder freigeben
       const nah = new Set();
       const zeichnen = async (b) => {
