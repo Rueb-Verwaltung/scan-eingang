@@ -99,7 +99,17 @@ async function vertragLaden() {
   vertragLaedt = true;
   try { S.vertraege = await VERTRAG.laden(); }
   catch (e) { S.vertraege = { fehler: e.message || String(e) }; fehler(e); }
-  finally { vertragLaedt = false; if (aktuellerBereich() === "vertraege") render(); }
+  finally { vertragLaedt = false; if (aktuellerBereich() === "vertraege") { render(); auftragAusfuehren(); } }
+}
+// Sprachbefehl „Vertrag Handy 25 Euro monatlich“: Formular vorausgefüllt, eingetragen wird erst mit „Eintragen“
+function vertragAuftrag(a) {
+  if (aktuellerBereich() !== "vertraege") { location.hash = "#vertraege"; return; }
+  if (!S.vertraege || S.vertraege.fehler || blattOffen()) return;   // wird nach dem Laden erneut aufgerufen
+  sessionStorage.removeItem("rb.auftrag");
+  LS.set("vertragArt", "vertraege"); render();
+  const rhythmus = { monat: "monatlich", quartal: "vierteljährlich", halbjahr: "halbjährlich", jahr: "jährlich" }[a.intervall] || "monatlich";
+  vertragFormular(vtArt("vertraege"), undefined, { Vertrag: a.name || "", Betrag: a.betrag ? String(a.betrag).replace(".", ",") : "", Rhythmus: rhythmus });
+  status("Vertrag vorbereitet – bitte prüfen und eintragen");
 }
 
 function viewVertraege() {
@@ -151,11 +161,11 @@ function vertragOeffnen(art, nr) {
   }).catch((e) => nicht(e.message || "Datei nicht erreichbar."));
 }
 
-function vertragFormular(art, nr) {
+function vertragFormular(art, nr, vorgabe = {}) {
   const t = S.vertraege[art.id], z = nr === undefined ? null : t.zeilen[nr], vorlage = z || t.zeilen[0];
   const spalten = art.nur || t.spalten.filter((s) => s !== "Nr." && s !== "Datei" && !VERTRAG.formel(vorlage, s));
   const feld = (s, i) => {
-    const id = `vt-f${i}`, w = z ? VERTRAG.eingabe(s, z.werte[s]) : "", breit = VT_DATUM.includes(s) || VT_EURO.includes(s) || VT_PROZENT.includes(s) || s === "Rhythmus" ? "" : " block";
+    const id = `vt-f${i}`, w = z ? VERTRAG.eingabe(s, z.werte[s]) : vorgabe[s] || "", breit = VT_DATUM.includes(s) || VT_EURO.includes(s) || VT_PROZENT.includes(s) || s === "Rhythmus" ? "" : " block";
     const text = s === "Ablage" ? "Pfad der Datei im OneDrive" : VT_PROZENT.includes(s) ? `${s} in %` : s;
     const ein = VT_LANG.includes(s) ? `<textarea id="${id}" data-vt-f="${esc(s)}" rows="3">${esc(w)}</textarea>`
       : s === "Rhythmus" ? `<select id="${id}" data-vt-f="${esc(s)}"><option value=""></option>${[...new Set([...VT_RHYTHMUS, w].filter(Boolean))].map((x) => `<option${x === w ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`

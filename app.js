@@ -602,6 +602,7 @@ function auftragAusfuehren() {
   let a = null;
   try { a = JSON.parse(sessionStorage.getItem("rb.auftrag") || "null"); } catch { a = null; }
   if (!a || a.modul !== "buero" || Date.now() - (a.zeit || 0) > 10 * 60e3) return;
+  if (a.art === "vertrag") return vertragAuftrag(a);
   if (einFilter() === "scan") { LS.set("einFilter", "alle"); if (zeigtPost()) render(); }   // sonst wären die Mails ausgeblendet
   if (!zeigtPost() || postOrdner() !== "eingang") { LS.set("postOrdner", "eingang"); if (location.hash !== "#post") location.hash = "#post"; else { S.post = null; render(); } return; }
   if (!S.post) return;   // wird nach dem Laden erneut aufgerufen
