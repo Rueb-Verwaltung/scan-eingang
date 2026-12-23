@@ -5,6 +5,7 @@ Web-App für das Handy: Gescannte Dokumente prüfen, To-Dos abarbeiten und nach 
 - **Eingang:** neue Scans aus `OneDrive/Scans` mit Vorschlag für Dateiname, Ordner und To-Do
 - **Zwei Orte:** optional zusätzlich eine Kopie in einem zweiten Ordner (z. B. Belege + Steuern)
 - **EÜR (C105):** liegt der Zielordner unter „Business“, lässt sich der Beleg im selben Fenster in die EÜR-Excel buchen (`euer.js`, Datei je Jahr in `eurOrdner`). Gerechnet wird nur in Excel. Test: `tests/euer-c105-test.js` im Repo der Startseite.
+- **Verträge (C102):** `vertraege.js` liest und ändert die Vertrags-Excel („Verträge ….xlsx“ im Ordner „Mitgliedschaften“, führend). Vertragsdateien öffnen sich im OneDrive (Spalte „Ablage“). Kündigungsfristen gehen 60 Tage vorher an die Startseite. Test: `tests/vertraege-c102-test.js` im Repo der Startseite.
 - **To-Dos:** Dokumente mit offener Aufgabe, nach Frist sortiert; nach „Erledigt“ ein Ablagevorschlag
 - **Mehr:** Testmodus, Protokoll, Darstellung, Konto
 

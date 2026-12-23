@@ -28,7 +28,7 @@ const ICON = {
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
-const BEREICHE = [["post", "Post"], ["steuer", "Steuer"], ["euer", "EÜR"], ["mehr", "Mehr"]];
+const BEREICHE = [["post", "Post"], ["steuer", "Steuer"], ["euer", "EÜR"], ["vertraege", "Verträge"], ["mehr", "Mehr"]];
 const aktuellerBereich = () => { const h = location.hash.slice(1); return BEREICHE.some(([x]) => x === h) ? h : "post"; };
 // C149: „Eingang“ und „Post“ sind ein Menüpunkt. Alte Verweise auf #eingang (Startseite, Sprache, Anmeldung) öffnen Post › Eingang
 function alteAdresse() { if (location.hash === "#eingang" || !location.hash) { if (LS.get("postOrdner", "eingang") !== "eingang") LS.set("postOrdner", "eingang"); history.replaceState(history.state, "", "#post"); } }
@@ -60,7 +60,7 @@ function render() {
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const main = $("#inhalt");
   if (zeigtPost() && S.post && S.postVon !== postOrdner()) S.post = null;   // anderer Outlook-Ordner als der geladene
-  main.innerHTML = (b === "post" ? viewPost : b === "steuer" ? viewSteuer : b === "euer" ? viewEuer : viewMehr)();
+  main.innerHTML = (b === "post" ? viewPost : b === "steuer" ? viewSteuer : b === "euer" ? viewEuer : b === "vertraege" ? viewVertraege : viewMehr)();
   if (zeigtPost() && !S.post && !postLaedt && !S.postFehler) postLaden();
   binde(main);
   standAktuell();
@@ -1329,6 +1329,7 @@ function binde(main) {
   $$("[data-post-filter]", main).forEach((b) => b.addEventListener("click", () => { $$("[data-post-filter]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); postFiltern(); }));
   steuerBinden(main);
   euerBinden(main);
+  vertragBinden(main);
   $$("[data-post-ordner]", main).forEach((b) => b.addEventListener("click", () => { if (postOrdner() === b.dataset.postOrdner) return; LS.set("postOrdner", b.dataset.postOrdner); S.post = null; render(); }));
   $$("[data-gesendet]", main).forEach((b) => b.addEventListener("click", () => gesendetOeffnen(b.dataset.gesendet)));
   $$("[data-entwurf]", main).forEach((b) => b.addEventListener("click", () => ENTWURF.oeffnen(b.dataset.entwurf)));
