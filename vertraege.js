@@ -16,6 +16,7 @@ const VT_EURO = ["Betrag", "Kosten pro Jahr", "Nennbetrag", "Rate im Monat", "So
 const VT_PROZENT = ["Sollzins"];
 const VT_LANG = ["Hinweis", "Antwort", "Frage", "Vermutung"];
 const VT_RHYTHMUS = ["monatlich", "vierteljährlich", "halbjährlich", "jährlich"];
+const VT_MANDANT = "Mandant", VT_OHNE = "(ohne Mandant)";   // C169: Spalte ist freiwillig, ohne sie bleibt alles wie bisher
 const VT_WARNTAGE = 60;   // so früh erscheint eine Kündigungsfrist auf der Startseite
 const vtTage = (iso) => Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(heuteIso() + "T00:00:00Z")) / 864e5);
 const vtArt = (id) => VT_TABELLEN.find((x) => x.id === id) || VT_TABELLEN[0];
@@ -39,6 +40,11 @@ const VERTRAG = {
     return als(treffer[0]);
   },
   zeilen: (t) => t.zeilen.filter((z) => String(z.werte["Nr."] ?? "").trim()),
+  // C169: Die Mandanten stehen nur in der Excel, die App sammelt sie aus allen Tabellen
+  mandant: (z) => String(z.werte[VT_MANDANT] ?? "").trim(),
+  mandanten: (d) => [...new Set(VT_TABELLEN.flatMap((x) => VERTRAG.zeilen(d[x.id]).map(VERTRAG.mandant)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de", { numeric: true })),
+  // Gewählter Mandant, "" = alle. Eine Auswahl, die es in der Excel nicht mehr gibt, gilt nicht.
+  auswahl(d, art) { const w = LS.get("vertragMandant", ""); return d[art.id].spalten.includes(VT_MANDANT) && (w === VT_OHNE || VERTRAG.mandanten(d).includes(w)) ? w : ""; },
   async laden() {
     const m = await VERTRAG.mappe(), t = await Promise.all(VT_TABELLEN.map((x) => EUER.tabelle(m, x.tab)));
     const d = { m, ...Object.fromEntries(VT_TABELLEN.map((x, i) => [x.id, t[i]])) };
@@ -85,7 +91,7 @@ const VERTRAG = {
   async neu(art, zellen) {
     const m = S.vertraege.m, t = await EUER.tabelle(m, art.tab);
     const s = (x) => String(x ?? "").replace(/^'/, "").trim().toLowerCase();
-    if (VERTRAG.zeilen(t).some((z) => [art.titel, ...art.sub].every((k) => s(z.werte[k]) === s(zellen[k])))) throw new Error("Diesen Eintrag gibt es schon.");
+    if (VERTRAG.zeilen(t).some((z) => [art.titel, ...art.sub, ...(t.spalten.includes(VT_MANDANT) ? [VT_MANDANT] : [])].every((k) => s(z.werte[k]) === s(zellen[k])))) throw new Error("Diesen Eintrag gibt es schon.");
     const hoch = Math.max(0, ...t.zeilen.map((z) => +(/(\d+)$/.exec(z.werte["Nr."])?.[1] || 0)));
     const alle = { ...zellen, "Nr.": art.kuerzel + String(hoch + 1).padStart(2, "0") }, erste = t.zeilen[0];
     // Rechenspalten übernehmen die Formel der ersten Zeile, damit nur Excel rechnet
@@ -116,12 +122,15 @@ function viewVertraege() {
   if (!S.vertraege) { if (!vertragLaedt) vertragLaden(); return `<div class="karte"><p class="leer">Verträge werden aus Excel gelesen …</p></div>`; }
   const d = S.vertraege;
   if (d.fehler) return `<div class="karte"><h2>Verträge</h2><p class="leer">${esc(d.fehler)}</p><button type="button" class="knopf" id="vt-laden">Neu laden</button></div>`;
-  const art = vtArt(LS.get("vertragArt", "vertraege")), alle = VERTRAG.zeilen(d[art.id]);
-  const summe = (id, s) => VERTRAG.zeilen(d[id]).reduce((a, z) => a + (typeof z.werte[s] === "number" ? z.werte[s] : 0), 0);
+  const art = vtArt(LS.get("vertragArt", "vertraege")), mandanten = VERTRAG.mandanten(d), gewaehlt = VERTRAG.auswahl(d, art);
+  const passt = (z) => !gewaehlt || VERTRAG.mandant(z) === (gewaehlt === VT_OHNE ? "" : gewaehlt);
+  const alle = VERTRAG.zeilen(d[art.id]).filter(passt), mitFilter = d[art.id].spalten.includes(VT_MANDANT) && mandanten.length > 0;
+  const summe = (s) => alle.reduce((a, z) => a + (typeof z.werte[s] === "number" ? z.werte[s] : 0), 0);
   const kopf = { vertraege: ["Kosten pro Jahr", "Kosten"], kredite: ["Zahlung pro Jahr", "Zahlungen"], miete: ["Einnahme pro Jahr", "Einnahmen"] }[art.id];
-  const jahr = kopf && summe(art.id, kopf[0]);
+  const jahr = kopf && summe(kopf[0]);
   const zeile = (z) => { const w = z.werte, frist = art.id === "vertraege" ? isoAusExcel(w["Kündigen bis"]) : "", tage = frist ? vtTage(frist) : null;
     const marken = [
+      mitFilter && !gewaehlt ? `<span class="${VERTRAG.mandant(z) ? "" : "chip-gelb"}">${esc(VERTRAG.mandant(z) || "Mandant fehlt")}</span>` : "",
       frist ? `<span class="${tage <= VT_WARNTAGE ? "chip-gelb" : ""}">${tage < 0 ? "Frist war" : "kündigen bis"} ${datumDe(frist)}</span>` : "",
       art.id === "klaeren" && w.Antwort ? `<span>Antwort: ${esc(w.Antwort)}</span>` : "",
       "Ablage" in w && !w.Ablage ? `<span class="chip-gelb">Vertrag fehlt</span>` : ""].join("");
@@ -130,8 +139,9 @@ function viewVertraege() {
       <span class="zeile-sub">${art.sub.map((s) => (w[s] ? `<span>${esc(w[s])}</span>` : "")).join("")}${marken}</span></span>
       ${art.betrag && typeof w[art.betrag] === "number" ? `<span class="zeile-betrag num"><span class="b1">${eurEu(w[art.betrag])}</span>${w.Rhythmus ? `<br><span class="b2">${esc(w.Rhythmus)}</span>` : ""}</span>` : ""}</button></li>`; };
   const gruppen = []; for (const z of alle) { const g = art.gruppe ? String(z.werte[art.gruppe]) : art.text; let x = gruppen.find((y) => y.g === g); if (!x) gruppen.push((x = { g, l: [] })); x.l.push(z); }
-  const naechste = art.id === "vertraege" ? VERTRAG.fristen(d).filter((x) => x.datum >= heuteIso()).slice(0, 3) : [];
+  const naechste = art.id === "vertraege" ? VERTRAG.fristen(d).filter((x) => x.datum >= heuteIso() && passt(d.vertraege.zeilen[x.zeile])).slice(0, 3) : [];
   return `<div class="segment vt-arten" role="group" aria-label="Art" style="margin-bottom:10px">${VT_TABELLEN.map((x) => `<button type="button" data-vt-art="${x.id}" aria-pressed="${x === art}">${x.text}</button>`).join("")}</div>
+  ${mitFilter ? `<div class="feld" style="margin-bottom:10px"><label for="vt-mandant">Mandant</label><select id="vt-mandant">${["", ...mandanten, VT_OHNE].map((x) => `<option value="${esc(x)}"${x === gewaehlt ? " selected" : ""}>${esc(x || "Alle")}</option>`).join("")}</select></div>` : ""}
   ${kopf ? `<div class="karte"><div class="karte-kopf"><h2>${kopf[1]}</h2><span class="neben">${alle.length} ${alle.length === 1 ? "Eintrag" : "Einträge"}</span></div>
     <div class="rc-kacheln vt-kacheln"><div class="rc-kachel"><span>im Monat</span><b class="num">${eurEu(jahr / 12)}</b></div><div class="rc-kachel"><span>im Jahr</span><b class="num">${eurEu(jahr)}</b></div></div></div>` : ""}
   ${naechste.length ? `<div class="karte"><h2>Nächste Kündigungstermine</h2><ul class="liste">${naechste.map((x) => `<li><button type="button" class="zeile" data-vt="${x.zeile}"><span class="zeile-haupt"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub"><span>${esc(x.anbieter)}</span></span></span><span class="zeile-betrag num"><span class="b1 ${vtTage(x.datum) <= VT_WARNTAGE ? "chip-gelb" : ""}">${datumDe(x.datum)}</span><br><span class="b2">in ${vtTage(x.datum)} Tagen</span></span></button></li>`).join("")}</ul></div>` : ""}
@@ -163,18 +173,20 @@ function vertragOeffnen(art, nr) {
 
 function vertragFormular(art, nr, vorgabe = {}) {
   const t = S.vertraege[art.id], z = nr === undefined ? null : t.zeilen[nr], vorlage = z || t.zeilen[0];
-  const spalten = art.nur || t.spalten.filter((s) => s !== "Nr." && s !== "Datei" && !VERTRAG.formel(vorlage, s));
+  const spalten = art.nur || t.spalten.filter((s) => s !== "Nr." && s !== "Datei" && !VERTRAG.formel(vorlage, s)).sort((a, b) => (b === VT_MANDANT) - (a === VT_MANDANT));
+  const filter = VERTRAG.auswahl(S.vertraege, art);
+  if (!z && filter && filter !== VT_OHNE) vorgabe = { [VT_MANDANT]: filter, ...vorgabe };
   const feld = (s, i) => {
     const id = `vt-f${i}`, w = z ? VERTRAG.eingabe(s, z.werte[s]) : vorgabe[s] || "", breit = VT_DATUM.includes(s) || VT_EURO.includes(s) || VT_PROZENT.includes(s) || s === "Rhythmus" ? "" : " block";
     const text = s === "Ablage" ? "Pfad der Datei im OneDrive" : VT_PROZENT.includes(s) ? `${s} in %` : s;
     const ein = VT_LANG.includes(s) ? `<textarea id="${id}" data-vt-f="${esc(s)}" rows="3">${esc(w)}</textarea>`
       : s === "Rhythmus" ? `<select id="${id}" data-vt-f="${esc(s)}"><option value=""></option>${[...new Set([...VT_RHYTHMUS, w].filter(Boolean))].map((x) => `<option${x === w ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`
-      : `<input id="${id}" data-vt-f="${esc(s)}" ${VT_DATUM.includes(s) ? 'type="date"' : VT_EURO.includes(s) || VT_PROZENT.includes(s) ? 'inputmode="decimal"' : ""} autocomplete="off" data-kein-diktat value="${esc(w)}"${s === art.gruppe ? ' list="vt-gruppen"' : ""}>`;
+      : `<input id="${id}" data-vt-f="${esc(s)}" ${VT_DATUM.includes(s) ? 'type="date"' : VT_EURO.includes(s) || VT_PROZENT.includes(s) ? 'inputmode="decimal"' : ""} autocomplete="off" data-kein-diktat value="${esc(w)}"${s === art.gruppe ? ' list="vt-gruppen"' : s === VT_MANDANT ? ' list="vt-mandanten"' : ""}>`;
     return `<div class="feld${breit}"><label for="${id}">${esc(text)}</label>${ein}</div>`;
   };
   const gruppen = art.gruppe ? [...new Set(VERTRAG.zeilen(t).map((x) => String(x.werte[art.gruppe])))] : [];
   const dlg = blattOeffnen(blattHtml(z ? esc(z.werte[art.titel]) : `${esc(art.eins)} hinzufügen`, `${art.nur && z ? `<p>${esc(z.werte.Frage)}</p>` : ""}<div class="feldgruppe">${spalten.map(feld).join("")}</div>
-    <datalist id="vt-gruppen">${gruppen.map((g) => `<option value="${esc(g)}">`).join("")}</datalist><p class="blatt-meldung" role="alert"></p>`,
+    <datalist id="vt-gruppen">${gruppen.map((g) => `<option value="${esc(g)}">`).join("")}</datalist><datalist id="vt-mandanten">${VERTRAG.mandanten(S.vertraege).map((g) => `<option value="${esc(g)}">`).join("")}</datalist><p class="blatt-meldung" role="alert"></p>`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="vt-ok">${testmodus() ? "Test: " : ""}${z ? "Sichern" : "Eintragen"}</button>`, "vfform"));
   $("#vfform", dlg).addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -198,6 +210,7 @@ function vertragFormular(art, nr, vorgabe = {}) {
 function vertragBinden(main) {
   const art = vtArt(LS.get("vertragArt", "vertraege"));
   $$("[data-vt-art]", main).forEach((b) => b.addEventListener("click", () => { LS.set("vertragArt", b.dataset.vtArt); render(); }));
+  $("#vt-mandant", main)?.addEventListener("change", (e) => { LS.set("vertragMandant", e.target.value); render(); });
   $$("[data-vt]", main).forEach((b) => b.addEventListener("click", () => vertragOeffnen(art, +b.dataset.vt)));
   $("#vt-neu", main)?.addEventListener("click", () => vertragFormular(art));
   $("#vt-laden", main)?.addEventListener("click", () => { S.vertraege = null; render(); });
