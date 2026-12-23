@@ -23,6 +23,8 @@ const ICON = {
   papierkorb: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5",
   suche: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8",
   antworten: "M10 7L4.5 12l5.5 5M5 12h9a6 6 0 0 1 6 6",
+  weiter: "M14 7l5.5 5-5.5 5M19 12h-9a6 6 0 0 0-6 6",
+  zurueck: "M15 5l-7 7 7 7",
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
@@ -191,8 +193,8 @@ const blattHtml = (titel, inhalt, leiste, formId = "bform") =>
     <div class="blatt-inhalt">${inhalt}</div>
     <footer class="blatt-leiste">${leiste}</footer>
   </form>`;
-function blattOeffnen(html, { dlg = $("#dlg"), klein = false } = {}) {
-  dlg.className = "blatt" + (klein ? " klein" : "");
+function blattOeffnen(html, { dlg = $("#dlg"), klein = false, voll = false } = {}) {
+  dlg.className = "blatt" + (klein ? " klein" : "") + (voll ? " lesen" : "");
   dlg.innerHTML = html;
   $$("[data-zu]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
   ordnerWahlAnbinden(dlg);
@@ -284,6 +286,28 @@ const aktionenMeldung = (erg) => {
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 // Inhalt nur einmal laden: Vorschau und Vollbild teilen sich die Datei; nach einem Fehler neuer Versuch
 const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", id: d.neu ? "" : d.id, holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
+// C163: Scan wie eine Mail öffnen – Dokument groß, unten Papierkorb und Aktion. Ablegen öffnet das bisherige Fenster.
+function scanOeffnen(d) {
+  const v = vorschlagFuer(d) || {}, emp = v.zielordner ? empfehlungText(v) : "";
+  d._ansicht = ANZEIGE.vollbild({ ...scanQuelle(d), aktionen: {
+    loeschen: () => scanLoeschen(d),
+    aktion: () => aktionsMenue("Aktion", [
+      { id: "sa-ablegen", text: "Ablegen", sub: emp && `Vorschlag: ${emp}`, ic: "ordner", haupt: !!emp, tu: () => pruefen(d) },
+      { id: "sa-antworten", text: "Per E-Mail antworten", ic: "antworten", tu: () => scanAntworten(d, v, true) },
+      { id: "sa-aufgabe", text: "Als Aufgabe", sub: "mit Ablage", ic: "todos", tu: () => { pruefen(d); const h = $("#p-hat"); if (!h.checked) h.click(); $("#p-text").scrollIntoView({ block: "center" }); } },
+    ]),
+  } });
+}
+async function scanLoeschen(d) {
+  if (testmodus()) { status("Testmodus: nichts gelöscht. Ausschalten unter Mehr.", true); return; }
+  if (!(await frage("Scan löschen?", `„${d.name}“ kommt in den Papierkorb von OneDrive und lässt sich dort wiederherstellen.`, { ja: "Löschen" }))) return;
+  try {
+    const fotos = await originaleVon(d.name).catch(() => []);
+    await OD.loeschen(d.id);
+    for (const f of fotos) await OD.loeschen(f.id).catch((e) => console.warn("Originalfoto", e));
+    await schliessen(d._ansicht); status("Gelöscht"); await neuLaden();
+  } catch (e) { fehler(e); }
+}
 function pruefen(d) {
   const v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
   const hatTodo = !!v.todo;
@@ -349,7 +373,7 @@ function pruefen(d) {
       if (!(await MERK.feldStimmt($("#p-ordner"), $("#p-zweit")))) { knopf.disabled = false; return; }
       if (d.neu && testmodus()) { await OD.ordnerId(ein.zielordner); status("Testmodus: nichts abgelegt. Ausschalten unter Mehr, oder in den Eingang legen.", true); knopf.disabled = false; return; }
       await uebernehmen(d, v, ein, aktionenGewaehlt(dlg));
-      dlg.close(); d.fertig?.();
+      await schliessen(dlg); d.fertig?.(); d._ansicht?.close();
     } catch (err) { fehler(err); knopf.disabled = false; }
   });
 }
@@ -823,13 +847,15 @@ function gesendetOeffnen(id) {
   const an = empfaenger(m), st = nachhakStatus(m);
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
     `<p class="post-kopf">An ${esc(an)} · ${esc(mailDatum(m.sentDateTime))}${st ? ` · ${esc(st)}` : ""}</p>
-     <div class="post-text">${esc(m.bodyPreview || "")}</div>
+     <div class="l-nachricht" id="g-nachricht"><div class="post-text">${esc(m.bodyPreview || "")}</div></div>
      <h3 style="margin:14px 2px 6px;font-size:15px">Nachhaken in</h3>
      <div class="post-aktionen">${[[3, "3 Tagen"], [7, "1 Woche"], [14, "2 Wochen"], [30, "1 Monat"]].map(([n, t]) => `<button type="button" class="knopf" data-nach="${n}">${t}</button>`).join("")}</div>
      <div class="post-aktionen">
        ${m.flag?.flagStatus === "flagged" ? `<button type="button" class="knopf" id="g-erledigt">Erledigt</button><button type="button" class="knopf" id="g-weg">Nicht mehr nachhaken</button>` : ""}
        ${m.webLink ? `<a class="knopf" href="${esc(m.webLink)}" target="_blank" rel="noopener">In Outlook öffnen</a>` : ""}
-     </div>`, `<button type="button" class="knopf primaer" data-zu style="flex:1">Schließen</button>`, "gform"));
+     </div>`, `<button type="button" class="knopf primaer" data-zu style="flex:1">Schließen</button>`, "gform"), { voll: true });
+  lesenKopf(dlg);
+  OUTLOOK.lesen(id, true).then((voll) => { const box = $("#g-nachricht", dlg); if (voll?.body && box) NACHRICHT.zeigen(box, voll); }).catch((e) => console.warn("Gesendete Mail", e));
   const fertig = (t) => { dlg.close(); status(t); render(); };
   $$("[data-nach]", dlg).forEach((b) => b.addEventListener("click", async () => {
     const datum = plusTageIso(+b.dataset.nach);
@@ -858,11 +884,17 @@ function viewPost() {
 // Mail-Text ohne Werbezeilen der Mail-Apps („Von Outlook für Android gesendet“, „Get Outlook for iOS“ …)
 const MAIL_WERBUNG = /^\s*(von|gesendet von|get|sent from)\s+(meinem\s+)?(outlook|iphone|ipad|samsung|android|mail für windows)[^\n]*$/gim;
 const mailText = (t) => String(t || "").replace(MAIL_WERBUNG, "").replace(/(<https?:\/\/aka\.ms\/[^>]+>)/g, "").replace(/\n{3,}/g, "\n\n").trim();
+const ANTWORTEN = new Map();
+// Zurückpfeil links neben dem Betreff (Vollbild)
+function lesenKopf(dlg) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "l-zurueck"; b.setAttribute("aria-label", "Zurück"); b.innerHTML = ic("zurueck");
+  b.addEventListener("click", () => dlg.close()); $(".blatt-titel", dlg).prepend(b);
+}
 async function mailOeffnen(id) {
   const kurz = S.post.find((x) => x.id === id);
   status("E-Mail wird geladen …");
   let m;
-  try { m = await OUTLOOK.lesen(id); } catch (e) { fehler(e); return; }
+  try { m = await OUTLOOK.lesen(id, true); } catch (e) { fehler(e); return; }
   if (!m) { status("E-Mail nicht gefunden.", true); return; }
   if (kurz) kurz.isRead = true;
   $("#meldung").classList.remove("an");
@@ -870,32 +902,53 @@ async function mailOeffnen(id) {
   // Andere Empfänger (für „Allen antworten“): alle außer Absender und dem eigenen Konto
   const ich = String(LS.get("konto", null)?.mail || "").toLowerCase();
   const weitere = [...(m.toRecipients || []), ...(m.ccRecipients || [])].filter((r) => { const a = String(r.emailAddress?.address || "").toLowerCase(); return a && a !== ich && a !== String(absender.address || "").toLowerCase(); });
+  // C163: Vollbild wie Outlook – Betreff oben fest, darunter eine Scrollfläche, unten Papierkorb und Aktion
+  const wer = esc(absender.name || absender.address || "");
   const dlg = blattOeffnen(blattHtml(esc(m.subject || "(ohne Betreff)"),
-    `<div class="post-absender">${avatar(absender.name, absender.address, true)}<div class="post-absender-text"><b>${esc(absender.name || absender.address || "")}</b><span>${esc(absender.address || "")}</span></div><span class="post-zeit">${esc(mailDatum(m.receivedDateTime))}</span></div>
-     <div class="post-text">${esc(mailText(m.body?.content))}</div>
-     ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}
-     <h3 class="post-abschnitt">${ic("antworten")}Antworten</h3>
-     ${m.hasAttachments ? `<p class="hinweis" style="margin:0 2px 6px">Beim Senden fragt die App, ob die Anhänge der Original-Mail mitgehen.</p>` : ""}
-     <textarea class="post-antwort" id="p-text" placeholder="Antwort schreiben …"></textarea>
-     ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
-     <div class="post-antwort-knoepfe"><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden …</button></div>
-     <div class="post-nebenaktionen"><button type="button" class="knopf-text" id="p-weiter">Weiterleiten</button><button type="button" class="knopf-text gefahr" id="p-loeschen">${ic("papierkorb")}Löschen</button></div>`,
-    // C124: Hauptaktionen unten in Daumennähe – immer sichtbar
-    `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
-     <button type="button" class="knopf post-fuss" id="p-ablage">${ic("ordner")}Ablegen / Archivieren</button>
-     <button type="button" class="knopf post-fuss" id="p-aufgabe">${ic("todos")}Als Aufgabe</button>`, "pform"));
+    `<div class="post-absender">${avatar(absender.name, absender.address, true)}<div class="post-absender-text"><b>${wer}</b><span>${esc(absender.address || "")}</span></div><span class="post-zeit">${esc(mailDatum(m.receivedDateTime))}</span></div>
+     ${m.hasAttachments ? `<button type="button" class="knopf-text l-anh" id="p-zu-anh">${ic("anhang")}Zu den Anhängen</button>` : ""}
+     <div class="l-antwort">
+       <h3 class="post-abschnitt">${ic("antworten")}Antwort an ${wer}</h3>
+       ${m.hasAttachments ? `<p class="hinweis" style="margin:0 2px 6px">Beim Senden fragt die App, ob die Anhänge der Original-Mail mitgehen.</p>` : ""}
+       <textarea class="post-antwort" id="p-text" aria-label="Antwort" placeholder="Antwort schreiben …"></textarea>
+       ${weitere.length ? `<label class="post-alle"><input type="checkbox" id="p-alle"> Allen antworten (auch ${esc(weitere.slice(0, 3).map((r) => r.emailAddress?.name || r.emailAddress?.address).join(", "))}${weitere.length > 3 ? " …" : ""})</label>` : ""}
+     </div>
+     <div class="l-nachricht" id="p-nachricht"></div>
+     ${m.hasAttachments ? `<h3 class="post-abschnitt">${ic("anhang")}Anhänge</h3><div class="anh-kacheln" id="p-anh"><p class="hinweis">Anhänge werden gelesen …</p></div>` : ""}`,
+    `<div class="l-fuss l-lesen"><button type="button" class="knopf knopf-rot" id="p-loeschen" aria-label="E-Mail löschen">${ic("papierkorb")}</button><button type="button" class="knopf primaer" id="p-aktion">Aktion</button></div>
+     <div class="l-fuss l-schreiben"><button type="button" class="knopf knopf-zu" id="p-lesen" aria-label="Antwort schließen, zurück zur Nachricht">✕</button><button type="button" class="knopf" id="p-entwurf">Als Entwurf</button><button type="submit" class="knopf primaer">Senden …</button></div>`, "pform"), { voll: true });
+  lesenKopf(dlg);
+  NACHRICHT.zeigen($("#p-nachricht", dlg), m);
+  // Angefangene Antwort überlebt das Schließen der Mail (bis die App neu geladen wird)
+  const feld = $("#p-text", dlg); feld.value = ANTWORTEN.get(m.id) || "";
+  feld.addEventListener("input", () => { if (feld.value.trim()) ANTWORTEN.set(m.id, feld.value); else ANTWORTEN.delete(m.id); });
+  const antworten = (an, alle) => { dlg.classList.toggle("schreibt", an); if (alle !== undefined && $("#p-alle", dlg)) $("#p-alle", dlg).checked = alle; $(".blatt-inhalt", dlg).scrollTop = 0; if (an) feld.focus(); };
+  $("#p-lesen", dlg).addEventListener("click", () => antworten(false));
+  $("#p-zu-anh", dlg)?.addEventListener("click", () => $("#p-anh", dlg)?.scrollIntoView({ block: "center", behavior: "smooth" }));
   if (m.hasAttachments) anhaengeZeigen(m, dlg);
-  const fertig = (text) => { dlg.close(); status(text); render(); };
+  const fertig = (text) => { ANTWORTEN.delete(m.id); dlg.close(); status(text); render(); };
   // C121: Ablegen, Aufgabe und Archivieren laufen durch denselben Ablauf – jeweils anders vorbelegt
   const erledigt = (text) => { S.post = S.post.filter((x) => x.id !== m.id); fertig(text); };
   const nurAblage = (text) => fertig(text);
-  $("#p-aufgabe", dlg).addEventListener("click", () => mailErledigen(m, absender, "aufgabe", erledigt, nurAblage));
-  $("#p-weiter", dlg).addEventListener("click", async () => { dlg.close(); try { await LERNEN.weiterleiten(m); } catch (e) { fehler(e); } });
-  $("#p-loeschen", dlg).addEventListener("click", async () => {
+  const weiter = async (an) => { await schliessen(dlg); await LERNEN.weiterleiten(m, an); };
+  const loeschen = async () => {
     if (!(await frage("E-Mail löschen?", `„${m.subject || "(ohne Betreff)"}“ kommt in „Gelöschte Elemente“ und lässt sich dort in Outlook wiederherstellen.`, { ja: "Löschen" }))) return;
     try { await OUTLOOK.loeschen(m.id); S.post = S.post.filter((x) => x.id !== m.id); fertig("Gelöscht"); LERNEN.merken(m, undefined, { tu: "loeschen" }); } catch (e) { fehler(e); }
+  };
+  $("#p-loeschen", dlg).addEventListener("click", loeschen);
+  $("#p-aktion", dlg).addEventListener("click", () => {
+    const erledigen = (modus) => () => mailErledigen(m, absender, modus, erledigt, nurAblage), v = kurz && LERNEN.fuer(kurz);
+    // Gelernter Vorschlag (C155) steht oben; Löschen hat unten schon seinen Papierkorb
+    const lern = { ablage: erledigen("ablage"), aufgabe: erledigen("aufgabe"), weiter: () => weiter(v?.an), archiv: async () => { await OUTLOOK.archivieren(m.id); erledigt("Archiviert"); LERNEN.merken(m, undefined, { tu: "archiv" }); } }[v?.tu];
+    aktionsMenue("Aktion", [
+      ...(lern ? [{ id: "p-vorschlag", text: LERNEN.text(v), sub: `Vorschlag: ${LERNEN.grund(v)}`, ic: LERNEN.symbol(v), haupt: true, offen: v.tu === "ablage" || v.tu === "aufgabe", tu: lern }] : []),
+      { id: "p-antworten", text: "Antworten", ic: "antworten", tu: () => antworten(true, false) },
+      ...(weitere.length ? [{ id: "p-antworten-alle", text: "Allen antworten", ic: "antworten", tu: () => antworten(true, true) }] : []),
+      { id: "p-weiter", text: "Weiterleiten", ic: "weiter", tu: () => weiter() },
+      { id: "p-ablage", text: "Ablegen / Archivieren", ic: "ordner", offen: true, tu: erledigen("ablage") },
+      { id: "p-aufgabe", text: "Als Aufgabe", ic: "todos", offen: true, tu: erledigen("aufgabe") },
+    ]);
   });
-  $("#p-ablage", dlg).addEventListener("click", () => mailErledigen(m, absender, "ablage", erledigt, nurAblage));
   $("#pform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("#p-text", dlg).value.trim();
@@ -1257,7 +1310,7 @@ function binde(main) {
   $("#post-neu", main)?.addEventListener("click", () => { S.post = null; S.postFehler = false; render(); });
   $("#ein-neu", main)?.addEventListener("click", () => { S.post = null; S.postFehler = false; neuLaden(); });
   $$("[data-ein-filter]", main).forEach((b) => b.addEventListener("click", () => { if (einFilter() === b.dataset.einFilter) return; LS.set("einFilter", b.dataset.einFilter); postNeuZeichnen(); }));
-  $$("[data-wartet]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.wartet); if (d) pruefen(d); }));
+  $$("[data-wartet]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.wartet); if (d) scanOeffnen(d); }));
   const postFiltern = () => {
     const q = ($("#post-suche", main)?.value || "").trim().toLowerCase(), f = $("[data-post-filter][aria-pressed=true]", main)?.dataset.postFilter || "alle";
     let sichtbar = 0;
@@ -1281,7 +1334,7 @@ function binde(main) {
   $("#kamera-scan", main)?.addEventListener("click", () => SCANNER.starten());
   $("#ablage-waehlen", main)?.addEventListener("click", () => $("#ablage-datei", main).click());
   $("#ablage-datei", main)?.addEventListener("change", (e) => hochladen(e.target.files));
-  $$("[data-pruefen]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.pruefen); if (d) pruefen(d); }));
+  $$("[data-pruefen]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.pruefen); if (d) scanOeffnen(d); }));
   $$("[data-todo]", main).forEach((b) => b.addEventListener("click", () => { const d = S.offen.find((x) => x.id === b.dataset.todo); if (d) todoBlatt(d); }));
   $("#m-test", main)?.addEventListener("click", async () => {
     const an = testmodus();
@@ -1316,10 +1369,14 @@ async function originaleHochladen(d, ordner, pdfName) {
   } catch (e) { if (e instanceof NichtAngemeldet) throw e; throw new Error(`Das PDF ist abgelegt, aber ${n - d.fotosDa} von ${n} Originalfotos fehlen noch. Bitte noch einmal antippen. (${e.message || e})`); }
 }
 // Scan lag erst im Eingang: seine Originalfotos ziehen mit um und bekommen den neuen Namen. Gibt einen Fehler zurück, statt die Ablage zu stoppen.
+async function originaleVon(name) {
+  if (!/ Kamera-Scan \d{4}/.test(name || "")) return [];
+  const kern = ohneEndung(name);
+  return (await OD.dateien(`${CFG.eingang}/${ORIGINAL}`)).filter((f) => { const k = ohneEndung(f.name); return k === kern || (k.startsWith(kern + " - Foto ") && /^\d+$/.test(k.slice(kern.length + 8))); });
+}
 async function originaleMitnehmen(alt, ordner, neu) {
-  if (!/ Kamera-Scan \d{4}/.test(alt || "")) return null;
   try {
-    const kern = ohneEndung(alt), l = (await OD.dateien(`${CFG.eingang}/${ORIGINAL}`)).filter((f) => { const k = ohneEndung(f.name); return k === kern || (k.startsWith(kern + " - Foto ") && /^\d+$/.test(k.slice(kern.length + 8))); });
+    const kern = ohneEndung(alt), l = await originaleVon(alt);
     if (!l.length) return null;
     const ziel = await OD.ordnerSicher(`${ordner}/${ORIGINAL}`);
     for (const f of l) await OD.verschieben(f.id, ziel, ohneEndung(neu) + f.name.slice(kern.length));
@@ -1334,7 +1391,7 @@ function neuenScanPruefen(pdf, text, seiten, fertig, fotos = []) {
 /* C147: Aus einem Scan per E-Mail antworten. Empfänger aus dem Text ist nur ein Vorschlag; gesendet wird erst nach
    dem Fenster „Vor dem Senden“ (Aufgabe, Ablage). Das Schreiben selbst bleibt im Eingang, bis es abgelegt ist. */
 const MAIL_ADR = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
-function scanAntworten(d, v) {
+function scanAntworten(d, v, direkt = false) {
   const andere = S.eingang.filter((x) => x.id !== d.id), betreff = (v.dateiname || d.name).replace(/\.[a-z0-9]{2,5}$/i, "").replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
   const dlg = blattOeffnen(blattHtml("Per E-Mail antworten", `
     <div class="feldgruppe">${feldText("s-an", "An", "", 'type="email" multiple inputmode="email" list="s-adr" placeholder="name@beispiel.de"')}${feldText("s-betreff", "Betreff", betreff)}</div><datalist id="s-adr"></datalist>
@@ -1344,7 +1401,7 @@ function scanAntworten(d, v) {
     <div class="an-liste">${[d, ...andere].map((x, i) => `<label class="an-zeile"${i > 5 ? " data-mehr hidden" : ""}><input type="checkbox" data-s-datei="${esc(x.id)}" ${i ? "" : "checked"}> <span>${esc(x.name)}</span> <small>${groesseText(x.size)}</small></label>`).join("")}</div>
     ${andere.length > 5 ? `<button type="button" class="knopf-klein" id="s-mehr">Weitere ${andere.length - 5} Dateien zeigen</button>` : ""}`,
     `<button type="button" class="knopf knopf-zu" id="s-zurueck" aria-label="Zurück">‹</button><button type="button" class="knopf" id="s-entwurf">Entwurf</button><button type="submit" class="knopf primaer" id="s-senden">Senden …</button>`, "sform"));
-  $("#s-zurueck", dlg).addEventListener("click", () => pruefen(d));
+  $("#s-zurueck", dlg).addEventListener("click", () => direkt ? dlg.close() : pruefen(d));
   $("#s-mehr", dlg)?.addEventListener("click", (e) => { $$("[data-mehr]", dlg).forEach((x) => { x.hidden = false; }); e.currentTarget.remove(); });
   REGELN.textVon(d).then((t) => {
     const ich = String(konto()?.mail || "").toLowerCase(), adr = [...new Set((`${t?.von || ""} ${t?.text || ""}`.match(MAIL_ADR) || []).map((x) => x.toLowerCase()))].filter((x) => x !== ich);

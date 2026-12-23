@@ -51,13 +51,23 @@ const ANZEIGE = (() => {
     } catch (e) { console.warn("Vorschau", e); text.textContent = "Vorschau nicht möglich – antippen zum Öffnen"; }
   }
 
-  async function vollbild({ name, typ, holen, extern, id }) {
-    if (laeuft(name, typ)) return RB_MEDIEN.zeigen([{ name, typ, holen, id, webUrl: extern }]);
+  // aktionen (C163): { loeschen, aktion } – dann Zurückpfeil und Zoom oben, unten Papierkorb und Taste „Aktion“. Gibt das Fenster zurück.
+  function vollbild({ name, typ, holen, extern, id, aktionen }) {
+    const medium = laeuft(name, typ), abspielen = () => RB_MEDIEN.zeigen([{ name, typ, holen, id, webUrl: extern }]);
+    if (medium && !aktionen) return abspielen();
     const dlg = document.createElement("dialog"); dlg.className = "anzeige"; dlg.setAttribute("aria-label", name);
     dlg.innerHTML = `<div class="az-kopf"><b></b><span class="az-seite"></span></div><div class="az-flaeche" tabindex="0"><p class="az-info">Dokument wird geladen …</p></div>
       <div class="az-leiste"><button type="button" class="knopf primaer" data-az="zu">Schließen</button><button type="button" class="knopf" data-az="kleiner" aria-label="Verkleinern">−</button><button type="button" class="knopf" data-az="groesser" aria-label="Vergrößern">+</button></div>`;
+    if (aktionen) {
+      const kopf = dlg.querySelector(".az-kopf"), fuss = dlg.querySelector(".az-leiste"), z = dlg.querySelector("[data-az=zu]"); dlg.classList.add("mit-aktion");
+      z.className = "l-zurueck"; z.setAttribute("aria-label", "Zurück"); z.innerHTML = ic("zurueck"); kopf.prepend(z); kopf.append(...fuss.querySelectorAll("[data-az]"));
+      fuss.className = "blatt-leiste"; fuss.innerHTML = `<div class="l-fuss"><button type="button" class="knopf knopf-rot" id="az-loeschen" aria-label="Scan löschen">${ic("papierkorb")}</button><button type="button" class="knopf primaer" id="az-aktion">Aktion</button></div>`;
+      fuss.querySelector("#az-loeschen").addEventListener("click", aktionen.loeschen); fuss.querySelector("#az-aktion").addEventListener("click", aktionen.aktion);
+    }
     dlg.querySelector("b").textContent = name;
-    document.body.append(dlg); dlg.showModal();
+    // Vor den Blättern einhängen: Die Zurück-Geste schließt immer das letzte offene Fenster im Dokument
+    if (aktionen) $("#dlg").before(dlg); else document.body.append(dlg);
+    dlg.showModal();
     const flaeche = dlg.querySelector(".az-flaeche"), anzeige = dlg.querySelector(".az-seite"), kn = (n) => dlg.querySelector(`[data-az=${n}]`);
     let stufe = 0, doc = null, zu = false, waechter = null; const urls = [];
     let setzen = () => {};
@@ -79,8 +89,10 @@ const ANZEIGE = (() => {
       if (extern) { l.href = extern; l.target = "_blank"; l.textContent = "In OneDrive öffnen"; } else if (blob) { const u = URL.createObjectURL(blob); urls.push(u); l.href = u; l.download = name; l.textContent = "Datei herunterladen"; }
       flaeche.replaceChildren(p, ...(l.href ? [l] : []));
     };
+    (async () => {
     let blob = null;
     try {
+      if (medium) { const k = document.createElement("button"); k.type = "button"; k.className = "knopf"; k.textContent = "Abspielen"; k.addEventListener("click", abspielen); flaeche.replaceChildren(k); return; }
       const a = art(name, typ);
       if (!a && extern) return nichtMoeglich("Dieses Format lässt sich hier nicht anzeigen.");
       blob = await holen(); if (zu) return;
@@ -109,6 +121,8 @@ const ANZEIGE = (() => {
       const zaehlen = () => { const m = flaeche.getBoundingClientRect().top + flaeche.clientHeight / 2; const i = blaetter.findIndex((b) => b.getBoundingClientRect().bottom >= m); anzeige.textContent = `Seite ${(i < 0 ? blaetter.length : i + 1)} von ${blaetter.length}`; };
       flaeche.addEventListener("scroll", zaehlen, { passive: true }); zaehlen();
     } catch (e) { console.warn("Anzeige", e); if (!zu) nichtMoeglich(blob ? "Das Dokument kann hier nicht angezeigt werden." : `Das Dokument konnte nicht geladen werden (${e.message || e}).`, blob); }
+    })();
+    return dlg;
   }
   const vorschauHtml = (id, name) => `<button type="button" class="doc-vorschau" id="${id}" aria-label="Dokument im Vollbild anzeigen: ${esc(name)}"><span class="dv-bild"></span><span class="dv-text">Vorschau wird geladen …</span></button>`;
   return { art, vorschau, vorschauHtml, vollbild };

@@ -155,6 +155,8 @@ const OD = {
       method: "PATCH", body: { name, parentReference: { id: zielId } },
     });
   },
+  // In den Papierkorb von OneDrive (dort wiederherstellbar)
+  async loeschen(id) { return graph(`${GRAPH}/items/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   // Kopie in einen zweiten Ordner. OneDrive kopiert im Hintergrund; danach wird geprüft, ob die Kopie angekommen ist.
   async kopieren(id, zielId, name, zielPfad) {
     const res = await graph(`${GRAPH}/items/${encodeURIComponent(id)}/copy?@microsoft.graph.conflictBehavior=fail`, {
@@ -361,8 +363,12 @@ const OUTLOOK = {
     const flag = datum === "erledigt" ? { flagStatus: "complete" } : datum ? { flagStatus: "flagged", startDateTime: { dateTime: new Date().toISOString().slice(0, 10) + "T08:00:00", timeZone: "Europe/Berlin" }, dueDateTime: { dateTime: datum + "T08:00:00", timeZone: "Europe/Berlin" } } : { flagStatus: "notFlagged" };
     return graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { flag } });
   },
-  async lesen(id) {
+  // html: zusätzlich die gestaltete Fassung für die Anzeige (C163); Regeln und Lernen arbeiten weiter mit dem Text
+  async lesen(id, html = false) {
+    const pfad = `${MAIL}/messages/${encodeURIComponent(id)}`;
+    const bunt = html ? graph(`${pfad}?$select=id,body`, { headers: { Prefer: 'outlook.body-content-type="html"' } }).catch((e) => { console.warn("HTML-Fassung", e); return null; }) : null;
     const m = await graph(`${MAIL}/messages/${encodeURIComponent(id)}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,hasAttachments,categories,body,isRead,webLink`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+    const b = m && bunt ? (await bunt)?.body : null; if (/^html$/i.test(b?.contentType || "") && b.content) m.html = b.content;
     if (m && !m.isRead) graph(`${MAIL}/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { isRead: true } }).catch(() => {});
     return m;
   },
@@ -370,6 +376,12 @@ const OUTLOOK = {
   async anhaenge(id, alleArten = false) {
     const a = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/attachments?$select=id,name,contentType,size,isInline`);
     return (a?.value || []).filter((x) => (alleArten || x["@odata.type"] === "#microsoft.graph.fileAttachment") && !x.isInline);
+  },
+  // Bilder im Text (cid:) samt Kennung und Inhalt
+  async eingebettete(id) {
+    const pfad = `${MAIL}/messages/${encodeURIComponent(id)}/attachments`, a = await graph(`${pfad}?$select=id,name,contentType,size,isInline`);
+    const l = (a?.value || []).filter((x) => (x.isInline || /^image\//i.test(x.contentType || "")) && (x.size || 0) < 10 * 1048576).slice(0, 40);
+    return (await Promise.all(l.map((x) => graph(`${pfad}/${encodeURIComponent(x.id)}`).catch(() => null)))).filter((x) => x?.contentId && x.contentBytes);
   },
   anhang(mid, aid) { return this.roh(`${MAIL}/messages/${encodeURIComponent(mid)}/attachments/${encodeURIComponent(aid)}/$value`); },
   // Antwort nicht senden, sondern als Entwurf in Outlook ablegen

@@ -201,5 +201,5 @@ const LERNEN = (() => {
       catch (e) { fehler(e); }
     }));
   }
-  return { artVon, anbieter, vorlageAus, betragAus, datumAus, eintragen, merken, fuer, grund, text, knopf, nachschlagen, belegNamen, weiterleiten, gesendet, mehrHtml, binden };
+  return { text, symbol: (v) => SYMBOL[v.tu], artVon, anbieter, vorlageAus, betragAus, datumAus, eintragen, merken, fuer, grund, text, knopf, nachschlagen, belegNamen, weiterleiten, gesendet, mehrHtml, binden };
 })();
