@@ -63,10 +63,25 @@ function render() {
   main.innerHTML = (b === "post" ? viewPost : b === "steuer" ? viewSteuer : b === "euer" ? viewEuer : b === "vertraege" ? viewVertraege : viewMehr)();
   if (zeigtPost() && !S.post && !postLaedt && !S.postFehler) postLaden();
   binde(main);
+  untenLegen(main);
+  const such = $("#werkzeug input[type=search]");
+  if (such?.value) such.dispatchEvent(new Event("input"));   // stehen gebliebener Suchbegriff gilt auch für die neue Liste
   standAktuell();
   masse();
 }
-function masse() { document.documentElement.style.setProperty("--nav-h", $(".nav").offsetHeight + "px"); }
+function masse() {
+  const r = document.documentElement.style, w = $("#werkzeug");
+  r.setProperty("--nav-h", $(".nav").offsetHeight + "px");
+  r.setProperty("--werkzeug-h", w.hidden ? "0px" : w.offsetHeight + "px");
+}
+// Suche und Filter in die Leiste über dem Menü legen (C122). Wird dort gerade getippt, bleibt das Feld stehen,
+// sonst ginge beim Neuzeichnen die Tastatur zu.
+function untenLegen(main) {
+  const w = $("#werkzeug"), neu = $("[data-unten]", main), alt = w.firstElementChild;
+  if (neu && alt && alt.dataset.unten === neu.dataset.unten && $("input:focus", alt)) neu.remove();
+  else w.replaceChildren(...(neu ? [neu] : []));
+  w.hidden = !neu;
+}
 addEventListener("resize", masse);
 
 function testBanner() {
@@ -119,10 +134,10 @@ function viewEingang() {
   const wartend = f !== "mail" && scans.some((d) => !vorschlagFuer(d));
   const mailStand = f === "scan" ? "" : S.postFehler ? `<p class="hinweis" id="ein-mailfehler">Die Mails konnten nicht gelesen werden, gezeigt werden nur die Scans. „Neu laden“ versucht es erneut.</p>` : !S.post ? `<p class="hinweis">Posteingang wird gelesen …</p>` : "";
   const leer = f === "mail" ? "Der Posteingang ist leer." : f === "scan" ? `Keine neuen Scans im Ordner „${op(CFG.eingang)}“.` : "Alles erledigt: keine Mails und keine neuen Scans.";
-  return testBanner() + postSegment() + HOCHLADEN + `<div class="post-werkzeug ein-werkzeug">
+  return testBanner() + postSegment() + HOCHLADEN + `<div class="post-werkzeug" data-unten="eingang-${f}">
       <div class="segment" role="group" aria-label="Mails und Scans filtern">${EIN_FILTER.map(([w, t]) => `<button type="button" data-ein-filter="${w}" aria-pressed="${f === w}">${t}${zahl[w] === "" ? "" : ` ${zahl[w]}`}</button>`).join("")}</div>
-      <label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender, Betreff oder Datei suchen" aria-label="Eingang durchsuchen" autocomplete="off"></label>
-      ${f === "mail" && mails.length ? postFilterHtml(neu) : ""}</div>
+      <label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Absender, Betreff oder Datei suchen" aria-label="Eingang durchsuchen" autocomplete="off"></label></div>
+    ${f === "mail" && mails.length ? `<div class="post-werkzeug ein-werkzeug">${postFilterHtml(neu)}</div>` : ""}
     <div class="karte post-karte"><div class="karte-kopf"><h2>${f === "mail" ? "Mails" : f === "scan" ? "Scans" : "Mails und Scans"}</h2><span class="neben">${f !== "scan" && neu ? `${neu} ungelesen · ` : ""}${eintraege.length}</span></div>
     ${mailStand}${eintraege.length ? postListe(eintraege, "zeit", (e) => e.html()) : mailStand ? "" : `<p class="leer">${esc(leer)}</p>`}
     <p class="leer" id="post-nichts" hidden>Nichts gefunden.</p>
@@ -1315,7 +1330,7 @@ function binde(main) {
   $$("[data-ein-filter]", main).forEach((b) => b.addEventListener("click", () => { if (einFilter() === b.dataset.einFilter) return; LS.set("einFilter", b.dataset.einFilter); postNeuZeichnen(); }));
   $$("[data-wartet]", main).forEach((b) => b.addEventListener("click", () => { const d = S.eingang.find((x) => x.id === b.dataset.wartet); if (d) scanOeffnen(d); }));
   const postFiltern = () => {
-    const q = ($("#post-suche", main)?.value || "").trim().toLowerCase(), f = $("[data-post-filter][aria-pressed=true]", main)?.dataset.postFilter || "alle";
+    const q = ($("#post-suche")?.value || "").trim().toLowerCase(), f = $("[data-post-filter][aria-pressed=true]")?.dataset.postFilter || "alle";
     let sichtbar = 0;
     $$(".post-liste", main).forEach((ul) => { let gruppe = null, inGruppe = 0;
       const abschliessen = () => { if (gruppe) gruppe.hidden = !inGruppe; };
@@ -1327,7 +1342,7 @@ function binde(main) {
     const nichts = $("#post-nichts", main); if (nichts) nichts.hidden = sichtbar > 0;
   };
   $("#post-suche", main)?.addEventListener("input", postFiltern);
-  $$("[data-post-filter]", main).forEach((b) => b.addEventListener("click", () => { $$("[data-post-filter]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); postFiltern(); }));
+  $$("[data-post-filter]", main).forEach((b) => b.addEventListener("click", () => { $$("[data-post-filter]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); postFiltern(); }));
   steuerBinden(main);
   euerBinden(main);
   vertragBinden(main);
@@ -1506,7 +1521,7 @@ design();
 
 /* ---------- Start ---------- */
 function zeigeLogin(text) {
-  $("#stand").textContent = ""; $(".nav").hidden = true; masse();
+  $("#stand").textContent = ""; $(".nav").hidden = true; $("#werkzeug").hidden = true; masse();
   $("#inhalt").innerHTML = `<div class="login">
     <img src="icons/icon-192.png" alt="" width="72" height="72" style="border-radius:18px;margin:0 auto 18px;display:block">
     <h2>Anmelden</h2>

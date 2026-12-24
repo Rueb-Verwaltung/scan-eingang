@@ -67,7 +67,7 @@ const ENTWURF = (() => {
       <span class="post-vorschau">${esc((m.bodyPreview || "").replace(/\s+/g, " ").slice(0, 160))}</span>
       ${namen.length ? `<span class="post-marken">${namen.slice(0, 2).map((n) => `<span class="post-marke">${esc(n)}</span>`).join("")}${namen.length > 2 ? `<span class="post-marke">+${namen.length - 2}</span>` : ""}</span>` : ""}</span></button></li>`;
     };
-    return postSegment() + `<div class="post-werkzeug">
+    return postSegment() + `<div class="post-werkzeug" data-unten="entwuerfe">
       <div class="segment post-filter" role="group" aria-label="Entwürfe filtern">${[["alle", "Alle"], ["anhang", "Mit Anhang"]].map(([w, t], i) => `<button type="button" data-post-filter="${w}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div>
       <label class="post-suche">${ic("suche")}<input type="search" id="post-suche" placeholder="Empfänger, Betreff oder Datei suchen" aria-label="Entwürfe durchsuchen" autocomplete="off"></label></div>
       <div class="karte post-karte"><div class="karte-kopf"><h2>Entwürfe</h2><span class="neben">${S.post.length}</span></div>
