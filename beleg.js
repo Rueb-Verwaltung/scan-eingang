@@ -267,6 +267,10 @@ const BELEG = (() => {
 
   // Ein PDF kann mehrere Rechnungen enthalten (z. B. eine Bestellung bei zwei Händlern)
   function ausSeiten(seiten, wahl) {
+    const b = ausSeitenRoh(seiten, wahl); if (b) b.zeilen = seiten.flat().slice(0, 90).map((r) => r.map((c) => c.s.slice(0, 90)));   // für das Lieferantenwissen
+    return b;
+  }
+  function ausSeitenRoh(seiten, wahl) {
     const nrVon = (z) => erster([NR[0], NR[2], NR[3]], (re) => hinter(z, re, nummer, false))?.wert || "";
     const gruppen = [];
     for (const z of seiten) {
@@ -332,7 +336,7 @@ const BELEG = (() => {
   // Die XML ist maßgeblich; aus dem Text kommen nur Angaben, die ihr fehlen
   function verbinden(x, t) {
     if (!x || !t) return x || t;
-    const e = { ...x };
+    const e = { ...x, zeilen: t.zeilen };
     for (const k of ["von", "bis", "faellig", "ustid", "lieferant", "bezug"]) if (!e[k]) e[k] = t[k];
     if (!e.zahlung.art || t.zahlung.bezahlt) e.zahlung = t.zahlung;
     if (e.euro === null && t.euro !== null) { e.euro = t.euro; e.unsicher = e.unsicher.filter((u) => u !== "betrag"); }
@@ -342,12 +346,16 @@ const BELEG = (() => {
   }
 
   /* ---------- Bild-PDF und Fotos: Texterkennung auf dem Gerät, nur auf Knopfdruck ---------- */
+  // Eine erkannte Seite als Zeilen: Zeilenstücke (PP-OCRv6) oder einzelne Wörter (Tesseract)
+  const ausOcr = (o, f) => zeilenAus(o.stellen ? KAMERA.stellenFuer(o.stellen, 595 / o.w) : o.woerter.map((w) => ({ str: w.text, width: (w.x1 - w.x0) * f, height: (w.y1 - w.y0) * f, transform: [1, 0, 0, 1, w.x0 * f, -w.y1 * f] })));
+  function ausBildSeiten(seiten) {
+    const beleg = ausSeiten(seiten);
+    if (beleg) { beleg.quelle = "ocr"; beleg.hinweise.unshift("Aus einem Bild gelesen: bitte Betrag, Datum und Nummer mit dem Dokument vergleichen."); }
+    return beleg;
+  }
   async function ausBild(blob, name, fortschritt) {
     const seiten = [], texte = [];
-    const lesen = async (c, breite) => {
-      const { text, woerter } = await KAMERA.ocr(c, fortschritt), f = breite / c.width;
-      texte.push(text); seiten.push(zeilenAus(woerter.map((w) => ({ str: w.text, width: (w.x1 - w.x0) * f, height: (w.y1 - w.y0) * f, transform: [1, 0, 0, 1, w.x0 * f, -w.y1 * f] }))));
-    };
+    const lesen = async (c, breite) => { const o = await KAMERA.ocr(c, fortschritt); texte.push(o.text); seiten.push(ausOcr(o, breite / c.width)); };
     if (/\.pdf$/i.test(name) || /pdf/.test(blob.type)) {
       const doc = await (await REGELN.pdfBibliothek()).getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
       try {
@@ -357,12 +365,12 @@ const BELEG = (() => {
         }
       } finally { doc.destroy(); }
     } else {
-      const b = await createImageBitmap(blob, { imageOrientation: "from-image" }), f = Math.min(1, 2400 / Math.max(b.width, b.height)), c = KAMERA.leinwand(Math.round(b.width * f), Math.round(b.height * f));
-      c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close?.(); await lesen(c, 595);
+      // Foto wie beim Scanner aufbereiten (Blatt ausschneiden, gerade ziehen, aufhellen); gelingt das nicht, das Foto selbst lesen
+      let c = null;
+      try { const s = await KAMERA.seiteAufbereiten(blob), o = await KAMERA.ocr(new Blob([s.jpeg], { type: "image/jpeg" }), fortschritt); if (o.text.trim().length >= 40) { texte.push(o.text); seiten.push(ausOcr(o, 595 / s.w)); c = s; } } catch (e) { console.warn("Foto aufbereiten", e); }
+      if (!c) { const b = await createImageBitmap(blob, { imageOrientation: "from-image" }), f = Math.min(1, 2400 / Math.max(b.width, b.height)); c = KAMERA.leinwand(Math.round(b.width * f), Math.round(b.height * f)); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close?.(); await lesen(c, 595); }
     }
-    const beleg = ausSeiten(seiten);
-    if (beleg) { beleg.quelle = "ocr"; beleg.hinweise.unshift("Aus einem Bild gelesen: bitte Betrag, Datum und Nummer mit dem Dokument vergleichen."); }
-    return { text: texte.join("\n"), beleg };
+    return { text: texte.join("\n"), beleg: ausBildSeiten(seiten) };
   }
 
   /* ---------- Für die EÜR ---------- */
@@ -372,5 +380,5 @@ const BELEG = (() => {
     if (b.satz === 19) return "V19"; if (b.satz === 7) return "V7";
     return "";
   }
-  return { ausPdf, ausXml, ausText, ausBild, euroIn, ausZeilen, zeilenAus, verbinden, schluessel, betraege, daten };
+  return { ausPdf, ausXml, ausText, ausBild, ausOcr, ausBildSeiten, euroIn, ausZeilen, zeilenAus, verbinden, schluessel, betraege, daten };
 })();

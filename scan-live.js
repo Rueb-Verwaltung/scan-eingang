@@ -2,7 +2,7 @@
    Fotos bleiben im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive vor der Bestätigung. */
 (function () {
   "use strict";
-  const V = "?v=4", SUCH = 256;
+  const V = "?v=5", SUCH = 256;
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const icon = { zu: "M6 6l12 12M18 6L6 18", licht: "M13 3L6 13.5h5L10 21l8-11h-5.5z", bild: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01", drehen: "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", links: "M15 5l-7 7 7 7", rechts: "M9 5l7 7-7 7", weg: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13", kamera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" };
   const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[n]}"/></svg>`;
@@ -46,7 +46,7 @@
 
     /* ---------- Seite im Hintergrund aufbereiten, danach Text erkennen ---------- */
     function rechnen(s) {
-      const lauf = s.lauf = ++zuNr; s.stand = "laeuft"; s.text = null; s.woerter = []; kachel(s);
+      const lauf = s.lauf = ++zuNr; s.stand = "laeuft"; s.text = null; s.woerter = []; s.ocrErg = null; kachel(s);
       s.fertig = rechenKette = rechenKette.catch(() => {}).then(async () => {
         if (s.lauf !== lauf) return;
         const auftrag = { blob: s.blob, ecken: s.ecken, hinweis: s.hinweis, modus: s.modus, glatt: s.glatt, dreh: s.dreh };
@@ -60,7 +60,7 @@
     }
     function textErkennen(s, lauf) {
       s.ocr = ocrKette = ocrKette.catch(() => {}).then(async () => { if (s.lauf !== lauf) return;
-        try { const o = await KAMERA.ocr(new Blob([s.jpeg], { type: "image/jpeg" })); if (s.lauf === lauf) { s.text = o.text; s.woerter = o.woerter; } } catch (f) { console.warn("OCR", f); } });
+        try { const o = await KAMERA.ocr(new Blob([s.jpeg], { type: "image/jpeg" }), null, ansicht === "kamera"); if (s.lauf === lauf) { s.text = o.text; s.woerter = o.woerter; s.ocrErg = o.stellen ? BELEG.ausOcr(o) : null; } } catch (f) { console.warn("OCR", f); } });
     }
     const entfernt = (w) => { const l = w ? [w.finger && "Finger", w.loecher && "Lochung", w.knicke && "Knick"].filter(Boolean) : []; return l.length ? `, entfernt: ${l.join(", ")}` : ""; };
     function neueSeite(blob, hinweis) {
@@ -219,7 +219,7 @@
         if (mitText) for (const [i, s] of seiten.entries()) { hinweis(`Text wird erkannt: Seite ${i + 1} von ${seiten.length} …`); await s.ocr; if (!da()) return; }
         hinweis("PDF wird erstellt …"); const vorn = seiten.map((s) => ({ jpeg: s.jpeg, w: s.w, h: s.h, woerter: mitText ? s.woerter : [] }));
         const pdf = await KAMERA.pdfBauen(vorn); if (!da()) return;   // die Originalfotos kommen unverändert in den Unterordner „Original“
-        hinweis(""); neuenScanPruefen(pdf, mitText ? seiten.map((s) => s.text || "").join("\n") : "", seiten.length, () => beenden(true), seiten.map((s) => s.blob));
+        hinweis(""); neuenScanPruefen(pdf, mitText ? seiten.map((s) => s.text || "").join("\n") : "", seiten.length, () => beenden(true), seiten.map((s) => s.blob), mitText && seiten.every((s) => s.ocrErg) ? BELEG.ausBildSeiten(seiten.map((s) => s.ocrErg)) : undefined);
       } catch (f) { console.error(f); hinweis("PDF konnte nicht erstellt werden: " + (f.message || f)); } finally { knopf.disabled = false; }
     }
 

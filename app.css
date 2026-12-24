@@ -868,3 +868,5 @@ iframe.nachricht.da { visibility: visible; }
 .vt-link { display: flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; }
 .vt-link[aria-disabled] { opacity: .55; }
 #vt-datei { margin-top: 0; overflow-wrap: anywhere; }
+/* C195: Falsch Gelesenes berichtigen */
+.p-korrektur > summary { min-height: 44px; display: flex; align-items: center; color: var(--akzent); font-weight: 500; cursor: pointer; }

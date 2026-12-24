@@ -301,18 +301,42 @@ const aktionenMeldung = (erg) => {
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 // Inhalt nur einmal laden: Vorschau und Vollbild teilen sich die Datei; nach einem Fehler neuer Versuch
 const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", id: d.neu ? "" : d.id, holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
+// C194: Scans und Fotos ohne Textebene liest das Gerät beim Öffnen selbst; die Datei bleibt unverändert.
+// Ergebnis: neuer Vorschlag, null (nichts Bekanntes) oder false (nicht nötig). Läuft je Dokument nur einmal.
+function scanText(d) {
+  const alt = vorschlagFuer(d);
+  if (d.neu || (alt && alt.quelle !== "regel") || (d.size || 0) > 15e6 || !/\.(pdf|jpe?g|png|webp|hei[cf])$/i.test(d.name)) return Promise.resolve(false);
+  return (d._ocr ||= (async () => {
+    const da = await REGELN.textVon(d);
+    if (da && (da.bild || da.beleg || (da.text || "").trim().length >= 20)) return false;
+    d._liest = 0; d._fortschritt?.();
+    const melden = (a, was) => { d._liest = a; d._laedt = was === "laden"; d._fortschritt?.(); }, blob = await scanQuelle(d).holen();
+    let erg;
+    try { erg = await BELEG.ausBild(blob, d.name, melden); }
+    catch (e) {   // HEIC kann nicht jeder Browser öffnen: dann das Bild, das OneDrive daraus macht
+      if (/\.pdf$/i.test(d.name)) throw e;
+      const adr = await OD.bildAdresse(d.id), r = adr && await fetch(adr); if (!r?.ok) throw e;
+      erg = await BELEG.ausBild(await r.blob(), "bild.jpg", melden);
+    }
+    const info = REGELN.textMerken(d.id, erg); d._gelesen = info.text.trim().length >= 20;
+    const v = d._gelesen ? REGELN.vorschlag(d, info, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()) : null;
+    if (v) { S.regel[d.id] = v; if (!blattOffen()) render(); }
+    return v ? vorschlagFuer(d) : null;
+  })().catch((e) => { d._ocr = null; throw e; }).finally(() => { d._liest = undefined; }));
+}
 // C163: Scan wie eine Mail öffnen – Dokument groß, unten Papierkorb und Aktion. Ablegen öffnet das bisherige Fenster.
 function scanOeffnen(d) {
-  const v = vorschlagFuer(d) || {}, emp = v.zielordner ? empfehlungText(v) : "";
+  const v = vorschlagFuer(d) || {};
+  scanText(d).catch((e) => console.warn("Texterkennung", d.name, e));   // schon beim Ansehen beginnen
   const titel = v.dateiname || d.name, unter = [titel === d.name ? "" : d.name, d.size ? groesseText(d.size) : ""].filter(Boolean).join(" · ");
   d._ansicht = ANZEIGE.vollbild({ ...scanQuelle(d), titel, ersatz: { pdf: () => OD.alsPdf(d.id), bild: () => OD.bildAdresse(d.id) },
     vorspann: `<div class="post-absender">${SCAN_SYMBOL}<div class="post-absender-text"><b>${esc(v.absender || "Scan")}</b><span>${esc(unter)}</span></div><span class="post-zeit">${esc(mailDatum(d.createdDateTime))}</span></div>`, aktionen: {
     loeschen: () => scanLoeschen(d),
-    aktion: () => aktionsMenue("Aktion", [
+    aktion: () => { const v = vorschlagFuer(d) || {}, emp = v.zielordner ? empfehlungText(v) : ""; aktionsMenue("Aktion", [
       { id: "sa-ablegen", text: "Ablegen", sub: emp && `Vorschlag: ${emp}`, ic: "ordner", haupt: !!emp, tu: () => pruefen(d) },
       { id: "sa-antworten", text: "Per E-Mail antworten", ic: "antworten", tu: () => scanAntworten(d, v, true) },
       { id: "sa-aufgabe", text: "Als Aufgabe", sub: "mit Ablage", ic: "todos", tu: () => { pruefen(d); const h = $("#p-hat"); if (!h.checked) h.click(); $("#p-text").scrollIntoView({ block: "center" }); } },
-    ]),
+    ]); },
   } });
 }
 async function scanLoeschen(d) {
@@ -325,15 +349,32 @@ async function scanLoeschen(d) {
     await schliessen(d._ansicht); status("Gelöscht"); await neuLaden();
   } catch (e) { fehler(e); }
 }
+// Oberer Teil des Prüffensters: Empfehlung und was im Dokument erkannt wurde
+const pruefEmpfehlung = (v) => v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : "";
+const pruefInfo = (v) => `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}${v.beleg ? `<div class="empfehlung" style="margin-top:8px"><span class="lbl">Beleg</span>${belegHtml(v.beleg)}</div>${korrekturHtml(v.beleg)}` : ""}`;
+// C195: Falsch Gelesenes berichtigen; daraus lernt die App für den nächsten Beleg dieses Lieferanten. Mit EÜR-Buchung zählen deren Felder
+const korrekturHtml = (b) => `<details class="p-korrektur" id="p-korr"><summary>Etwas falsch gelesen?</summary><div class="feldgruppe">
+  ${feldText("p-k-name", "Lieferant", b.lieferant)}${feldText("p-k-nr", "Belegnummer", b.nr, "data-kein-diktat")}
+  <div class="feld"><label for="p-k-datum">Belegdatum</label><input type="date" id="p-k-datum" value="${esc(b.datum)}"></div>
+  ${feldText("p-k-betrag", "Betrag brutto", Math.abs(b.betrag || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, useGrouping: false }), 'inputmode="decimal" data-kein-diktat')}</div>
+  <p class="hinweis">Die App merkt sich das für den nächsten Beleg dieses Lieferanten.</p></details>`;
+// Was wurde bestätigt? EÜR-Buchung oder eine Korrektur von Hand; sonst nichts, dann wird auch nichts gelernt
+function belegBestaetigt(euerWerte, form, beruehrt) {
+  if (euerWerte) return { nr: euerWerte.nr, datum: euerWerte.datum, betrag: euerWerte.betrag, name: euerWerte.name, satz: { V19: 19, V7: 7 }[euerWerte.schl] ?? (typeof euerWerte.satz === "number" ? Math.round(euerWerte.satz * 100) : undefined) };
+  if (![...beruehrt].some((x) => /^p-k-/.test(x))) return null;
+  const w = (k) => $("#p-k-" + k, form)?.value.trim() || "";
+  return { nr: w("nr"), datum: w("datum"), betrag: zahlEu(w("betrag")) || 0, name: w("name") };
+}
 function pruefen(d) {
-  const v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
+  let v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
   const hatTodo = !!v.todo;
   const html = blattHtml("Prüfen", `
     ${ANZEIGE.vorschauHtml("p-vorschaubild", d.name)}
-    ${v.zielordner || v.todo ? `<div class="empfehlung"><span class="lbl">Empfehlung${v.quelle === "regel" ? " (Regel, ohne Claude)" : " von Claude"}</span><p>${esc(empfehlungText(v))}</p><span class="klein">Es passiert nichts, bis du unten bestätigst.</span></div>` : ""}
+    <p class="hinweis" id="p-ocr" role="status" hidden></p>
+    <div id="p-empf">${pruefEmpfehlung(v)}</div>
     ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dazu ${d.fotos.length === 1 ? "das Originalfoto" : d.fotos.length + " Originalfotos"}. Noch nirgends gespeichert.</p>` : `<button type="button" class="knopf" id="p-mail" style="margin:4px 0">${ic("antworten", "k-icon")}Per E-Mail antworten</button>
     <p class="vorschau">Original: ${esc(d.name)}</p>`}
-    ${d.neu && !v.quelle ? "" : !vorschlagFuer(d) && !d.neu ? `<p class="hinweis">Claude hat dieses Dokument noch nicht gelesen. Sie können es trotzdem schon selbst ablegen.</p>` : `<div class="gruppen-titel">${v.quelle === "regel" ? "Erkannt per Regel" : "Inhalt laut Claude"}</div>${infoBlock(v)}`}
+    <div id="p-info">${d.neu && !v.quelle ? "" : !vorschlagFuer(d) && !d.neu ? `<p class="hinweis">Claude hat dieses Dokument noch nicht gelesen. Sie können es trotzdem schon selbst ablegen.</p>` : pruefInfo(v)}</div>
     ${aktionenHtml(v, d)}
     <div class="gruppen-titel">Aufgabe im Kalender</div>
     <div class="feldgruppe">
@@ -372,7 +413,28 @@ function pruefen(d) {
   $("#p-eingang")?.addEventListener("click", (e) => scanInEingang(d, e.currentTarget));
   aktual();
   euer = euerBlock($("#pform"), () => [$("#p-ordner").value, $("#p-zweit").value], aktual);
-  euer.erkannt({ ...v, text: v.zusammenfassung || "" });
+  // Buchungstext bei Belegen: Leistung oder Lieferant mit Zeitraum
+  const euerText = () => v.zusammenfassung || (v.beleg ? belegText(v.beleg) : "");
+  euer.erkannt({ ...v, text: euerText() });
+  // C194: Vorschlag aus dem gelesenen Bild nachreichen; was schon von Hand geändert ist, bleibt
+  const form = $("#pform"), beruehrt = new Set(), merke = (e) => beruehrt.add(e.target.id);
+  form.addEventListener("input", merke); form.addEventListener("change", merke);
+  // Berichtigtes Belegdatum auch im Dateinamen, solange der nicht von Hand geändert ist
+  form.addEventListener("change", (e) => { const n = $("#p-name", form); if (e.target.id === "p-k-datum" && e.target.value && !beruehrt.has("p-name") && !n.readOnly) n.value = n.value.replace(/^\d{4}-\d{2}-\d{2}/, e.target.value); });
+  const ocr = $("#p-ocr", form), stand = () => { if (d._liest !== undefined) { ocr.hidden = false; ocr.textContent = `${d._laedt ? "Texterkennung wird einmalig geladen (rund 37 MB)" : "Text im Bild wird gelesen"} … ${Math.round(d._liest * 100)} %`; } };
+  if (!d.neu) { d._fortschritt = stand; stand(); }
+  scanText(d).then((neu) => {
+    if (!form.isConnected) return;
+    if (neu === null) { ocr.hidden = false; ocr.textContent = d._gelesen ? "Text im Bild gelesen, aber nichts Bekanntes erkannt. Bitte selbst einordnen." : "Im Bild wurde kein lesbarer Text gefunden. Bitte selbst einordnen."; return; }
+    if (!neu) return;
+    ocr.hidden = false; ocr.textContent = "Text im Bild gelesen. Bitte die Angaben mit dem Dokument vergleichen.";
+    const schonDa = v.zielordner === neu.zielordner && v.dateiname === neu.dateiname && !!v.beleg === !!neu.beleg; v = neu; if (schonDa) return;
+    $("#p-empf", form).innerHTML = pruefEmpfehlung(v); $("#p-info", form).innerHTML = pruefInfo(v);
+    const setzen = (id, wert) => { const f = $("#" + id, form); if (f && wert && !beruehrt.has(id)) { f.value = wert; f._baum?.folgen(); } };
+    setzen("p-name", v.dateiname); setzen("p-ordner", v.zielordner); setzen("p-zweit", v.zweitordner);
+    if (v.todo) { setzen("p-text", v.todo.text); setzen("p-frist", v.todo.frist); if (!beruehrt.has("p-hat")) $("#p-hat", form).checked = true; }
+    euer.folgen(); euer.erkannt({ ...v, text: euerText() }); aktual();
+  }).catch((e) => { console.warn("Texterkennung", d.name, e); if (form.isConnected) { ocr.hidden = false; ocr.textContent = "Der Text im Bild konnte nicht gelesen werden. Bitte selbst einordnen."; } });
   kalenderBereiche().then((l) => { const f = $("#p-bereich-feld", dlg); if (f) f.outerHTML = bereichWahl("p-bereich", l, bereichRaten(`${v.zielordner || ""} ${v.dateiname || d.name} ${v.absender || ""}`, l)); });
   $("#pform").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -385,6 +447,7 @@ function pruefen(d) {
     if (ein.zweitordner && gleicherOrdner(ein.zweitordner, ein.zielordner)) { $("#p-zweit").focus(); status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
     if (todo && !ein.todo.text) { $("#p-text").focus(); status("Bitte eintragen, was zu tun ist.", true); return; }
     try { ein.euer = euer.lesen(); } catch (err) { status(err.message, true); return; }
+    ein.beleg = v.beleg ? belegBestaetigt(ein.euer, form, beruehrt) : null;
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
       if (!(await MERK.feldStimmt($("#p-ordner"), $("#p-zweit")))) { knopf.disabled = false; return; }
@@ -431,6 +494,7 @@ async function uebernehmen(d, v, ein, nrs = []) {
   await statusAendern((s) => {
     s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, absender: v?.absender || undefined, ordner: zielPfad, zweitordner: ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, kalender: ein.todo && !aufgabeFehler && !test ? true : undefined, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
     if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
+    if (ein.beleg && !test) try { BELEGWISSEN.lernen(s, v.beleg, ein.beleg); } catch (e) { console.warn("Lieferantenwissen", e); }   // Lernen darf das Ablegen nie stören
   });
   const aFehler = aktionenMeldung(erg);
   const buchung = ein.euer && !test ? await euerNachAblage(ein.euer, `${EUER.business(zielPfad) || !ein.zweitordner ? zielPfad : ein.zweitordner}/${ein.dateiname}`) : null;
@@ -1094,7 +1158,8 @@ function belegHtml(b) {
   const z = [["Lieferant", b.lieferant, "lieferant"], ["Belegnummer", b.nr, "nr"], ["Belegdatum", b.datum && datumDe(b.datum), "datum"], ["Leistung", b.von && (b.bis > b.von ? `${datumDe(b.von)} bis ${datumDe(b.bis)}` : datumDe(b.von)), ""],
     ["Netto + USt", b.ust ? `${w(b.netto)} + ${w(b.ust)}${b.satz ? ` (${b.satz} %)` : ""}` : b.satz === 0 ? "keine Umsatzsteuer ausgewiesen" : "", "satz"], ["Betrag in Euro", b.waehrung !== "EUR" && b.euro !== null ? `${Math.abs(b.euro).toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : "", "betrag"], ["Zu Rechnung", b.bezug, ""]];
   const herkunft = b.quelle === "xml" ? "Werte aus der E-Rechnung (XML)" : b.probe ? "Netto und Steuer ergeben den Gesamtbetrag" : "";
-  return `<dl class="bg-felder">${z.filter(([, x, k]) => x || (k && b.unsicher.includes(k) && k !== "satz")).map(([l, x, k]) => `<div><dt>${l}</dt><dd>${esc(x || "nicht gefunden")}${k ? unsicher(k) : ""}</dd></div>`).join("")}</dl>${herkunft ? `<p class="bg-probe">✓ ${herkunft}</p>` : ""}${b.hinweise.map((x) => `<p class="bg-hinweis">${esc(x)}</p>`).join("")}`;
+  const wissen = BELEGWISSEN.stand(b);
+  return `<dl class="bg-felder">${z.filter(([, x, k]) => x || (k && b.unsicher.includes(k) && k !== "satz")).map(([l, x, k]) => `<div><dt>${l}</dt><dd>${esc(x || "nicht gefunden")}${k ? unsicher(k) : ""}</dd></div>`).join("")}</dl>${herkunft ? `<p class="bg-probe">✓ ${herkunft}</p>` : ""}${wissen ? `<p class="bg-probe">✓ ${esc(wissen)}</p>` : ""}${b.hinweise.map((x) => `<p class="bg-hinweis">${esc(x)}</p>`).join("")}`;
 }
 /* C121: Eine E-Mail erledigen – in einem Ablauf: Teile einzeln ablegen (E-Mail, jeder Anhang, je eigener Ordner möglich),
    Aufgabe im Kalender (die E-Mail hängt als .eml an), in Outlook archivieren. modus: "ablage" | "aufgabe" | "archiv" */
@@ -1213,14 +1278,14 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   $("#aform", dlg).addEventListener("change", (e) => beruehrt.add(e.target));
   for (const ev of ["input", "change"]) $("#aform", dlg).addEventListener(ev, zielZeigen);
   const setzen = (el, wert) => { if (el && wert && !beruehrt.has(el)) { el.value = wert; return true; } return false; };
-  let lieferant = null;   // aus dem Beleg, wenn die Mail selbst weitergeleitet wurde
+  let gelesen = null, lieferant = null;   // aus dem Beleg, wenn die Mail selbst weitergeleitet wurde
   pruefen(); aktual();
   euer = euerBlock($("#aform", dlg), () => gewaehlt().map(ordnerVon), aktual);
   euer.erkannt({ datum, absender: absText, text: m.subject || "" });
   const auswerten = (bildLesen) => mailAuswerten(m, anh, bildLesen).then((erg) => {
     const form = $("#aform", dlg), box = form && $("#a-empf", form);
     if (!box || !box.isConnected || !dlg.contains(feld)) return;   // Fenster inzwischen zu oder anderes offen
-    const h = erg?.haupt, bl = h?.beleg || null, n = erg?.ungelesen || 0;
+    const h = erg?.haupt, bl = h?.beleg || null, n = erg?.ungelesen || 0; gelesen = bl;
     const rest = n ? `<p class="bg-hinweis">${n === 1 ? "1 PDF-Anhang" : n + " PDF-Anhänge"} nicht auswertbar (z. B. Scan ohne Texterkennung).${bildLesen ? " Bitte selbst ansehen." : ""}</p>` : "";
     const ocr = !bildLesen && (n || (!bl && anh.some((x) => /\.(jpe?g|png|webp)$/i.test(x.name) && !x.isInline))) ? `<button type="button" class="knopf-klein" id="a-ocr">Text im Bild erkennen</button>` : "";
     const lbl = `<span class="lbl">Erkannt (Regel, ohne Claude)</span>`;
@@ -1302,6 +1367,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         if (haupt) s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: haupt } : {}), ...(dom ? { [dom]: haupt } : {}) };
         s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: abgelegt.map((x) => x.name).join(", "), ordner: haupt || undefined, teile: abgelegt.length ? abgelegt.map((x) => ({ name: x.name, ordner: x.ordner })) : undefined, kalender: auf ? true : undefined, archiviert: archiv || undefined, todo: false, test: false, wer: konto()?.name || "", mail: true });
         LERNEN.eintragen(s, m, lieferant ? { lieferant } : absender, tat);
+        if (gelesen && buchung) try { BELEGWISSEN.lernen(s, gelesen, belegBestaetigt(buchung)); } catch (e) { console.warn("Lieferantenwissen", e); }
       }).then(() => { MERK.abgleich(); });
       // Beleg in der EÜR ist der Anhang im Business-Ordner, sonst die E-Mail selbst
       const beleg = buchung && [...abgelegt].filter((x) => EUER.business(x.ordner)).sort((a, b) => (a.art === "mail") - (b.art === "mail"))[0];
@@ -1446,9 +1512,9 @@ async function originaleMitnehmen(alt, ordner, neu) {
     return null;
   } catch (e) { return e; }
 }
-function neuenScanPruefen(pdf, text, seiten, fertig, fotos = []) {
+function neuenScanPruefen(pdf, text, seiten, fertig, fotos = [], beleg = undefined) {
   const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig, fotos };
-  try { d.vorschlag = REGELN.vorschlag(d, { text }, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
+  try { d.vorschlag = REGELN.vorschlag(d, beleg === undefined ? { text } : { text, beleg }, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
   pruefen(d);
 }
 /* C147: Aus einem Scan per E-Mail antworten. Empfänger aus dem Text ist nur ein Vorschlag; gesendet wird erst nach
@@ -1466,7 +1532,7 @@ function scanAntworten(d, v, direkt = false) {
     `<button type="button" class="knopf knopf-zu" id="s-zurueck" aria-label="Zurück">‹</button><button type="button" class="knopf" id="s-entwurf">Entwurf</button><button type="submit" class="knopf primaer" id="s-senden">Senden …</button>`, "sform"));
   $("#s-zurueck", dlg).addEventListener("click", () => direkt ? dlg.close() : pruefen(d));
   $("#s-mehr", dlg)?.addEventListener("click", (e) => { $$("[data-mehr]", dlg).forEach((x) => { x.hidden = false; }); e.currentTarget.remove(); });
-  REGELN.textVon(d).then((t) => {
+  scanText(d).catch(() => {}).then(() => REGELN.textVon(d)).then((t) => {
     const ich = String(konto()?.mail || "").toLowerCase(), adr = [...new Set((`${t?.von || ""} ${t?.text || ""}`.match(MAIL_ADR) || []).map((x) => x.toLowerCase()))].filter((x) => x !== ich);
     const feld = $("#s-an", dlg), h = $("#s-hinweis", dlg); if (!feld || !h) return;
     $("#s-adr", dlg).innerHTML = adr.map((x) => `<option value="${esc(x)}">`).join("");

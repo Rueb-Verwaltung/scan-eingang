@@ -95,6 +95,12 @@
       .replace(/=\?utf-8\?b\?(.+?)\?=/gi, (_, x) => { try { return decodeURIComponent(escape(atob(x))); } catch { return x; } });
     return { von: deco(feld("From")), betreff: deco(feld("Subject")), datum: feld("Date"), text: (deco(feld("From")) + "\n" + deco(feld("Subject")) + "\n" + (mimeText(roh).text || roh.slice(kopf.length)).slice(0, MAX_TEXT)) };
   }
+  // C194: Text aus dem Bild gelesen – zum Dokument merken, damit es nur einmal gelesen wird
+  function textMerken(id, erg) {
+    let cache = {}; try { cache = JSON.parse(localStorage.getItem(CACHE) || "{}"); } catch {}
+    cache[id] = { ...erg, text: String(erg.text || "").slice(0, MAX_TEXT), bild: true }; try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch {}
+    return cache[id];
+  }
   async function textVon(d) {
     let cache = {}; try { cache = JSON.parse(localStorage.getItem(CACHE) || "{}"); } catch {}
     if (cache[d.id]) return cache[d.id];
@@ -249,9 +255,11 @@
     return z ? z.replace(/\s*[,·|].*$/, "").slice(0, 50) : "";
   }
 
+  // C195: Was über den Lieferanten schon bekannt ist, bessert die Auslese nach
+  const gelernterBeleg = (b) => typeof BELEGWISSEN === "undefined" ? b : BELEGWISSEN.anwenden(b);
   function vorschlag(d, info, gelernt, ordnerListe) {
     if (!info || !gelernt) return null;
-    const beleg = info.beleg !== undefined ? info.beleg : info.von ? null : BELEG.ausText(info.text);
+    const beleg = gelernterBeleg(info.beleg !== undefined ? info.beleg : info.von ? null : BELEG.ausText(info.text));
     info = { ...info, beleg };
     const t = " " + norm(info.text) + " ", von = norm(info.von);
     let treffer = null;
@@ -340,6 +348,7 @@
       const q = [...Object.values(ausgelesen), textBeleg].find((y) => y && y !== b && y.euro !== null && y.waehrung === b.waehrung && Math.abs(y.betrag) === Math.abs(b.betrag));
       if (q) { b.euro = Math.abs(q.euro) * Math.sign(b.betrag); b.unsicher = b.unsicher.filter((u) => u !== "betrag"); b.hinweise = b.hinweise.filter((h) => !/^Rechnung in /.test(h)); if (q.zahlung.bezahlt) b.zahlung = q.zahlung; }
     }
+    for (const k of Object.keys(ausgelesen)) ausgelesen[k] = gelernterBeleg(ausgelesen[k]);
     for (const a of [...lx.filter((x) => !lp.some((p) => ausgelesen[p.id] === ausgelesen[x.id])), ...pdfs, ...fotos]) {
       if (texte[a.id] === undefined && !ausgelesen[a.id]) continue;
       const v = vorschlag({ id: a.id, name: a.name, createdDateTime: m.receivedDateTime }, { ...basis, betreff: "", thema: m.subject || "", text: texte[a.id] || "", beleg: ausgelesen[a.id] || null }, gelernt, ordnerListe);
@@ -363,5 +372,5 @@
     return erg;
   }
 
-  window.REGELN = { pdfBibliothek, textVon, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG, BEIPACK };
+  window.REGELN = { pdfBibliothek, textVon, textMerken, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG, BEIPACK };
 })();

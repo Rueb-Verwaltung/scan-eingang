@@ -318,7 +318,46 @@
   /* ---------- Texterkennung auf dem Gerät ---------- */
   let werker = null;
   function skript(src) { return new Promise((ok, fehl) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => fehl(new Error("Texterkennung konnte nicht geladen werden.")); document.head.appendChild(s); }); }
-  async function ocr(canvas, fortschritt) {
+  // C194: PP-OCRv6 im Hintergrund (lesen-werker.js). Kann das Gerät das nicht, liest wie bisher Tesseract.
+  let leser = null, leserAus = false, leserNr = 0; const leserOffen = new Map();
+  function leserEnde(grund) { for (const o of leserOffen.values()) o.fehl(new Error(grund)); leserOffen.clear(); leser?.terminate(); leser = null; }
+  function lesenGut(blob, fortschritt, sanft) {
+    return new Promise((ok, fehl) => {
+      if (!leser) {
+        leser = new Worker("lesen-werker.js?v=1");
+        leser.onmessage = ({ data: x }) => { const o = leserOffen.get(x.nr); if (!o) return; o.lebt(); if (x.was) { o.fortschritt?.(x.a, x.was); return; } leserOffen.delete(x.nr); o.fertig(); x.fehler ? o.fehl(new Error(x.fehler)) : o.ok(x.erg); };
+        leser.onerror = (e) => { e.preventDefault?.(); leserEnde("Hintergrund-Prozess nicht verfügbar"); };
+      }
+      const nr = ++leserNr; let uhr; const fertig = () => clearTimeout(uhr), lebt = () => { fertig(); uhr = setTimeout(() => leserEnde("Texterkennung antwortet nicht"), 90000); };
+      leserOffen.set(nr, { ok, fehl, fortschritt, lebt, fertig }); lebt(); leser.postMessage({ nr, blob, sanft });
+    });
+  }
+  // Ergebnis: text, woerter (Lage im Bild wie übergeben, für die Textebene im PDF), stellen (Zeilenstücke für die Belegauslese), w
+  // sanft: nur ein Prozessorkern, damit nebenher das Kamerabild flüssig bleibt
+  async function ocr(bild, fortschritt, sanft = false) {
+    if (!leserAus) {
+      try {
+        const e = await lesenGut(bild instanceof Blob ? bild : new Blob([await jpegVon(bild, 0.92)], { type: "image/jpeg" }), fortschritt, sanft), woerter = [];
+        const zurueck = (x, y) => e.grad === 90 ? [y, e.w - x] : e.grad === 180 ? [e.w - x, e.h - y] : e.grad === 270 ? [e.h - y, x] : [x, y];
+        for (const s of e.stellen) { const br = (s.x1 - s.x0) / s.text.length; let i = 0; for (const t of s.text.split(" ")) { if (t) { const [a, b] = zurueck(s.x0 + i * br, s.y0), [c, d] = zurueck(s.x0 + (i + t.length) * br, s.y1); woerter.push({ text: t, x0: Math.min(a, c), y0: Math.min(b, d), x1: Math.max(a, c), y1: Math.max(b, d) }); } i += t.length + 1; } }
+        const stellen = e.stellen.map((s) => { const h = s.y1 - s.y0; return { str: s.text, x0: s.x0, x1: s.x1, y: s.y1 - h * 0.2, h: h * 0.62 }; }), f = 595 / e.w;
+        const text = BELEG.zeilenAus(stellenFuer(stellen, f)).map((r) => r.map((x) => x.s).join("  ")).join("\n");
+        return { text, woerter, stellen, w: e.w, gut: true };
+      } catch (e) { leserAus = true; console.warn("Texterkennung, weiter mit Tesseract", e); }
+    }
+    return ocrEinfach(bild, fortschritt);
+  }
+  // Ein Foto im Hintergrund aufbereiten (scan-werker.js); geht das nicht, im Vordergrund
+  function seiteAufbereiten(blob) {
+    return new Promise((ok, fehl) => {
+      const w = new Worker("scan-werker.js?v=5"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
+      w.onmessage = (e) => e.data.fehler ? ende(fehl, new Error(e.data.fehler)) : ende(ok, e.data.erg); w.onerror = (e) => { e.preventDefault?.(); ende(fehl, new Error("Hintergrund-Prozess nicht verfügbar")); };
+      w.postMessage({ nr: 1, typ: "seite", auftrag: { blob } });
+    }).catch((e) => { console.warn("Foto aufbereiten", e); return SCANSEITE({ blob }); });
+  }
+  // Zeilenstücke in der Form, die beleg.js auch aus einem PDF bekommt (Seitenbreite 595)
+  const stellenFuer = (l, f) => l.map((s) => ({ str: s.str, width: (s.x1 - s.x0) * f, height: s.h * f, transform: [1, 0, 0, 1, s.x0 * f, -s.y * f] }));
+  async function ocrEinfach(canvas, fortschritt) {
     if (!window.Tesseract) await skript("vendor/tesseract/tesseract.min.js");
     const basis = new URL("vendor/tesseract/", location.href).href;
     if (!werker) werker = await Tesseract.createWorker("deu", 1, {
@@ -395,5 +434,5 @@
     zeichnen();
   }
 
-  globalThis.KAMERA = { leinwand, bildLaden, eckenFinden, homographie, entzerren, verbessern, retusche, schraeglage, ocr, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
+  globalThis.KAMERA = { leinwand, bildLaden, eckenFinden, homographie, entzerren, verbessern, retusche, schraeglage, ocr, seiteAufbereiten, stellenFuer, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
 })();
