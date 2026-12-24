@@ -194,9 +194,9 @@ function vertragFormular(art, nr, vorgabe = {}) {
       const zellen = {};
       // Nur wirklich geänderte Felder schreiben, alles andere bleibt in Excel unberührt
       for (const el of $$("[data-vt-f]", dlg)) { const s = el.dataset.vtF; if (!z || el.value.trim() !== VERTRAG.eingabe(s, z.werte[s]).trim()) zellen[s] = VERTRAG.zelle(s, el.value); }
-      if (art.titel in zellen && !zellen[art.titel]) throw new Error(`Bitte „${art.titel}“ ausfüllen.`);
-      if (art.gruppe && art.gruppe in zellen && !zellen[art.gruppe]) throw new Error(`Bitte „${art.gruppe}“ ausfüllen.`);
-      if (zellen.Betrag && "Rhythmus" in t.zeilen[0].werte && !$('[data-vt-f="Rhythmus"]', dlg)?.value) throw new Error("Bitte den Rhythmus wählen, sonst rechnet Excel den Betrag als jährlich.");
+      const hin = (s) => $$("[data-vt-f]", dlg).find((x) => x.dataset.vtF === s)?.focus();
+      for (const s of [art.titel, art.gruppe]) if (s && s in zellen && !zellen[s]) { hin(s); throw new Error(`Bitte „${s}“ ausfüllen.`); }
+      if (zellen.Betrag && "Rhythmus" in t.zeilen[0].werte && !$('[data-vt-f="Rhythmus"]', dlg)?.value) { hin("Rhythmus"); throw new Error("Bitte den Rhythmus wählen, sonst rechnet Excel den Betrag als jährlich."); }
       if (!Object.keys(zellen).length) { dlg.close(); return; }
       if (testmodus()) { status("Testmodus: nichts geändert.", true); return; }
       ok.disabled = true;

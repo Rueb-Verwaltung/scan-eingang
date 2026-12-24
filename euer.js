@@ -354,8 +354,8 @@ function euerKostenstelleOeffnen(nr) {
   $("#ekform", dlg).addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const name = $("#ek-name", dlg)?.value.trim(), p = zahlEu($("#ek-anteil", dlg).value), ok = $("#ek-ok", dlg);
-    if (!z && !name) { status("Bitte einen Namen eintragen.", true); return; }
-    if (Number.isNaN(p) || p < 0 || p > 100) { status("Der Anteil muss zwischen 0 und 100 liegen.", true); return; }
+    if (!z && !name) { $("#ek-name", dlg).focus(); status("Bitte einen Namen eintragen.", true); return; }
+    if (Number.isNaN(p) || p < 0 || p > 100) { $("#ek-anteil", dlg).focus(); status("Der Anteil muss zwischen 0 und 100 liegen.", true); return; }
     if (testmodus()) { status("Testmodus: nichts geändert.", true); return; }
     ok.disabled = true;
     try {

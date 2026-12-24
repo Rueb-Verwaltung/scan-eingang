@@ -182,7 +182,7 @@ const ENTWURF = (() => {
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault(); if (laeuft) return;
       const w = werte(), ziel = ausZeile(w.an), kopie = [ausZeile(w.cc), ausZeile(w.bcc)], falsch = [ziel, ...kopie].flatMap((x) => x.falsch)[0];
-      if (falsch) { status(`„${falsch}“ ist keine gültige E-Mail-Adresse.`, true); return; }
+      if (falsch) { f(["an", "cc", "bcc"].find((k) => ausZeile(w[k]).falsch.includes(falsch)))?.focus(); status(`„${falsch}“ ist keine gültige E-Mail-Adresse.`, true); return; }
       if (!ziel.gut.length) { status("Bitte einen Empfänger eintragen.", true); f("an").focus(); return; }
       const erster = ziel.gut[0].emailAddress, an = ziel.gut.map((x) => x.emailAddress.address).join(", ");
       const e = await sendenFragen({ betreff: w.betreff, an, vorschlag: mailOrdnerVorschlag(erster.address, erster.name, w.betreff) });

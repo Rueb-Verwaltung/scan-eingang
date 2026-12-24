@@ -1,8 +1,8 @@
-/* Büro – Scanner mit Live-Kamera (C133): Rahmen in Echtzeit, automatisch auslösen, Seiten in Serie, prüfen, bestätigen, ablegen.
+/* Büro – Scanner mit Live-Kamera (C133): Rahmen in Echtzeit, Aufnahme nur per Knopf, Seiten in Serie, prüfen, bestätigen, ablegen.
    Fotos bleiben im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive vor der Bestätigung. */
 (function () {
   "use strict";
-  const V = "?v=2", SUCH = 256, RUHIG_MS = 650;
+  const V = "?v=2", SUCH = 256;
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const icon = { zu: "M6 6l12 12M18 6L6 18", licht: "M13 3L6 13.5h5L10 21l8-11h-5.5z", bild: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01", drehen: "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", links: "M15 5l-7 7 7 7", rechts: "M9 5l7 7-7 7", weg: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13", kamera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" };
   const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[n]}"/></svg>`;
@@ -70,16 +70,15 @@
 
     /* ---------- Ansicht 1: Live-Kamera ---------- */
     function zeigeKamera() {
-      ansicht = "kamera"; const auto = LS.get("scanAuto") !== "aus";
+      ansicht = "kamera";
       dlg.innerHTML = `<div class="sc-bild"><video playsinline muted autoplay></video><svg class="sc-rahmen" preserveAspectRatio="xMidYMid meet"><polygon hidden /></svg><div class="sc-blitz"></div><div class="sc-fehler" hidden></div></div>
         <p class="sc-hinweis" role="status" aria-live="polite">Kamera startet …</p>
-        <div class="sc-unten"><div class="sc-reihe"><button type="button" class="sc-knopf" data-k="auto" aria-pressed="${auto}">Automatisch</button><button type="button" class="sc-knopf" data-k="licht" aria-pressed="false" hidden>${svg("licht")}Licht</button><button type="button" class="sc-knopf" data-k="datei">${svg("bild")}Foto wählen</button></div>
+        <div class="sc-unten"><div class="sc-reihe"><button type="button" class="sc-knopf" data-k="licht" aria-pressed="false" hidden>${svg("licht")}Licht</button><button type="button" class="sc-knopf" data-k="datei">${svg("bild")}Foto wählen</button></div>
         <div class="sc-reihe sc-haupt"><button type="button" class="sc-rund" data-k="zu" aria-label="Schließen">${svg("zu")}</button><button type="button" class="sc-ausloeser" data-k="foto" aria-label="Aufnehmen"><i></i></button><button type="button" class="sc-stapel" data-k="fertig" hidden aria-label="Seiten prüfen"><img alt=""><b></b></button></div></div>`;
       q('[data-k="zu"]').onclick = () => (tauscht ? (tauscht = null, zeigeSeiten()) : beenden());
       q('[data-k="fertig"]').onclick = () => { tauscht = null; zeigeSeiten(); };
       q('[data-k="foto"]').onclick = () => (strom ? ausloesen() : dateiWaehlen(true));
       q('[data-k="datei"]').onclick = () => dateiWaehlen(false);
-      q('[data-k="auto"]').onclick = (e) => { const an = e.currentTarget.getAttribute("aria-pressed") !== "true"; e.currentTarget.setAttribute("aria-pressed", an); LS.set("scanAuto", an ? "an" : "aus"); };
       q('[data-k="licht"]').onclick = async (e) => { const b = e.currentTarget, an = b.getAttribute("aria-pressed") !== "true"; try { await spur.applyConstraints({ advanced: [{ torch: an }] }); b.setAttribute("aria-pressed", an); } catch { b.hidden = true; } };
       if (!dlg.open) dlg.showModal();
       stapel(); kameraAn();
@@ -103,44 +102,37 @@
     function stromAus() { strom?.getTracks().forEach((t) => t.stop()); strom = spur = null; }
     function kameraAus() { takt++; stromAus(); }
 
-    // Zustand der Automatik: erst wieder auslösen, wenn sich nach der letzten Aufnahme etwas bewegt hat
-    let rahmen = null, ruhigSeit = 0, bereit = true, letzte = null, knipst = false;
+    // Ausgelöst wird nur von Hand (runder Knopf); die Schleife zeigt nur Rahmen und Hinweise
+    let rahmen = null, ruhigSeit = 0, knipst = false, zuletzt = -1e9;
     async function schleife(marke) {
-      const v = q("video"), poly = q(".sc-rahmen polygon"), sv = q(".sc-rahmen"), knopf = q(".sc-ausloeser"); let c = null, g = null, weg = 0; rahmen = null; ruhigSeit = 0;
+      const v = q("video"), poly = q(".sc-rahmen polygon"), sv = q(".sc-rahmen"); let c = null, g = null, weg = 0; rahmen = null; ruhigSeit = 0;
       while (marke === takt && !beendet) {
         const t0 = performance.now(), VW = v.videoWidth, VH = v.videoHeight;
         if (VW && !knipst && v.readyState >= 2) {
           const f = SUCH / Math.max(VW, VH), w = Math.round(VW * f), h = Math.round(VH * f);
           if (!c || c.width !== w || c.height !== h) { c = KAMERA.leinwand(w, h); g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "medium"; sv.setAttribute("viewBox", `0 0 ${VW} ${VH}`); }
-          g.drawImage(v, 0, 0, w, h); const bild = g.getImageData(0, 0, w, h), sig = signatur(bild.data, w, h); let e = null;
+          g.drawImage(v, 0, 0, w, h); const bild = g.getImageData(0, 0, w, h); let e = null;
           try { e = await live.ruf({ typ: "live", px: bild.data.buffer, w, h }, [bild.data.buffer]); } catch { if (marke !== takt) return; const b2 = g.getImageData(0, 0, w, h), r = SCANRECHNEN.viereck(b2.data, w, h); e = r && { ecken: r.ecken.map(([x, y]) => [x / w, y / h]), sicher: r.sicher, flaeche: r.flaeche }; await warte(120); }
           if (marke !== takt) return;
           const jetzt = performance.now(), gut = e && e.sicher && e.flaeche > 0.12;
-          if (letzte && !bereit && unterschied(sig, letzte.sig) > 9) bereit = true;
           if (gut) {
             weg = 0; const weit = rahmen ? Math.max(...e.ecken.map((p, i) => Math.hypot(p[0] - rahmen[i][0], p[1] - rahmen[i][1]))) : 1;
             if (weit > 0.022) ruhigSeit = jetzt;
-            if (letzte && !bereit && Math.max(...e.ecken.map((p, i) => Math.hypot(p[0] - letzte.ecken[i][0], p[1] - letzte.ecken[i][1]))) > 0.09) bereit = true;
             const k = weit > 0.08 ? 1 : 0.45; rahmen = rahmen ? rahmen.map((p, i) => [p[0] + (e.ecken[i][0] - p[0]) * k, p[1] + (e.ecken[i][1] - p[1]) * k]) : e.ecken;
             poly.setAttribute("points", rahmen.map(([x, y]) => `${x * VW},${y * VH}`).join(" ")); poly.removeAttribute("hidden");
-            const auto = LS.get("scanAuto") !== "aus", ruhe = jetzt - ruhigSeit; knopf.style.setProperty("--ruhe", auto && bereit ? Math.min(1, ruhe / RUHIG_MS) : 0); poly.classList.toggle("ruhig", ruhe > 250);
-            hinweis(!bereit && auto ? `Seite ${seiten.length} ist drin. Nächstes Blatt hinlegen oder „Fertig“` : e.flaeche < 0.25 ? "Näher heran" : auto ? "Ruhig halten …" : "Kanten erkannt. Aufnehmen");
-            if (auto && bereit && ruhe > RUHIG_MS && e.flaeche >= 0.25) { await ausloesen(sig); if (marke !== takt) return; }
-          } else if (++weg > 2) { rahmen = null; ruhigSeit = 0; bereit = bereit || weg > 4; poly.setAttribute("hidden", ""); knopf.style.setProperty("--ruhe", 0); hinweis(seiten.length ? "Nächstes Blatt oder „Fertig“" : weg > 14 ? "Ganzes Blatt zeigen, am besten auf dunklem Untergrund" : "Blatt ins Bild halten"); }
+            poly.classList.toggle("ruhig", jetzt - ruhigSeit > 250);
+            hinweis(jetzt - zuletzt < 1500 ? `Seite ${seiten.length} ist drin. Nächstes Blatt oder „Fertig“` : e.flaeche < 0.25 ? "Näher heran" : "Kanten erkannt. Zum Aufnehmen Knopf drücken");
+          } else if (++weg > 2) { rahmen = null; ruhigSeit = 0; poly.setAttribute("hidden", ""); hinweis(seiten.length ? "Nächstes Blatt oder „Fertig“" : weg > 14 ? "Ganzes Blatt zeigen, am besten auf dunklem Untergrund" : "Blatt ins Bild halten"); }
         }
         await warte(Math.max(25, 110 - (performance.now() - t0)));
       }
     }
-    function signatur(px, w, h) { const o = new Float32Array(192); for (let j = 0; j < 16; j++) for (let i = 0; i < 12; i++) { let s = 0, n = 0; for (let y = (j * h / 16) | 0; y < ((j + 1) * h / 16 | 0); y += 2) for (let x = (i * w / 12) | 0; x < ((i + 1) * w / 12 | 0); x += 2) { s += px[(y * w + x) * 4 + 1]; n++; } o[j * 12 + i] = s / (n || 1); } return o; }
-    function unterschied(a, b) { const d = Array.from(a, (v, i) => v - b[i]), m = d.slice().sort((x, y) => x - y)[96]; return d.reduce((s, v) => s + Math.abs(v - m), 0) / 192; }   // gleichmäßige Belichtungsänderung zählt nicht
-    async function ausloesen(sig) {
+    async function ausloesen() {
       if (knipst || !strom) return; knipst = true; const v = q("video"), ecken = rahmen && rahmen.map((p) => p.slice()); hinweis("Aufnahme …");
       try {
         const { blob, gleich } = await aufnehmen(v); if (beendet || ansicht !== "kamera") return;
         const b = q(".sc-blitz"); b.classList.remove("an"); void b.offsetWidth; b.classList.add("an"); try { navigator.vibrate?.(35); } catch {}
-        const tausch = !!tauscht; neueSeite(blob, gleich ? ecken : null); bereit = false; ruhigSeit = performance.now();
-        if (!sig) { const c = KAMERA.leinwand(120, 160), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, 120, 160); sig = signatur(g.getImageData(0, 0, 120, 160).data, 120, 160); }
-        letzte = { sig, ecken: ecken || [[9, 9], [9, 9], [9, 9], [9, 9]] }; stapel(); if (tausch) zeigeSeiten();
+        const tausch = !!tauscht; neueSeite(blob, gleich ? ecken : null); zuletzt = ruhigSeit = performance.now(); stapel(); if (tausch) zeigeSeiten();
       } catch (f) { console.error(f); hinweis("Aufnahme hat nicht geklappt. Bitte noch einmal."); } finally { knipst = false; }
     }
     async function aufnehmen(v) {   // volle Fotoauflösung, sonst das Videobild. Nichts davon wird gespeichert.
@@ -167,15 +159,23 @@
     function zeigeSeiten() {
       if (beendet) return; kameraAus(); bearbeitet = null; if (!seiten.length) { zeigeKamera(); return; } ansicht = "seiten";
       const modus = seiten.every((s) => s.modus === seiten[0].modus) ? seiten[0].modus : "";
-      dlg.innerHTML = `<h2 class="sc-titel">${seiten.length === 1 ? "1 Seite" : seiten.length + " Seiten"}</h2><div class="sc-roll"><div class="sc-gitter">${seiten.map((s, i) => `<button type="button" class="sc-kachel" data-s="${i}">${kachelInhalt(s, i)}</button>`).join("")}</div></div>
-        <div class="sc-unten"><p class="sc-hinweis" role="status">Seite antippen zum Prüfen, Drehen oder Verschieben</p><div class="segment" role="group" aria-label="Darstellung">${[["digital", "Wie digital"], ["dokument", "Schwarzweiß"], ["farbe", "Farbfoto"]].map(([m, n]) => `<button type="button" data-m="${m}" aria-pressed="${modus === m}">${n}</button>`).join("")}</div>
+      dlg.innerHTML = `<h2 class="sc-titel">${seiten.length === 1 ? "1 Seite" : seiten.length + " Seiten"}</h2><div class="sc-roll"><div class="sc-gitter">${seiten.map((s, i) => `<div class="sc-platz"><button type="button" class="sc-kachel" data-s="${i}">${kachelInhalt(s, i)}</button><button type="button" class="sc-weg" data-weg="${i}" aria-label="Seite ${i + 1} löschen">${svg("weg")}</button></div>`).join("")}</div></div>
+        <div class="sc-unten"><p class="sc-hinweis" role="status">Antippen zum Prüfen, Mülleimer löscht nur diese Seite</p><div class="segment" role="group" aria-label="Darstellung">${[["digital", "Wie digital"], ["dokument", "Schwarzweiß"], ["farbe", "Farbfoto"]].map(([m, n]) => `<button type="button" data-m="${m}" aria-pressed="${modus === m}">${n}</button>`).join("")}</div>
         <label class="ks-check"><input type="checkbox" id="sc-text" ${LS.get("kameraText") !== "aus" ? "checked" : ""}> Text erkennen (für Ordnervorschlag und Suche)</label>
         <div class="sc-reihe"><button type="button" class="knopf" data-k="mehr">${svg("kamera")}Seite</button><button type="button" class="knopf primaer" data-k="weiter">Weiter zur Ablage</button></div></div>`;
       qq(".sc-kachel").forEach((b) => { b.onclick = () => zeigeSeite(seiten[+b.dataset.s]); });
+      qq(".sc-weg").forEach((b) => { b.onclick = () => seiteLoeschen(seiten[+b.dataset.weg]); });
       qq("[data-m]").forEach((b) => { b.onclick = () => { seiten.forEach((s) => { if (s.modus !== b.dataset.m) { s.modus = b.dataset.m; rechnen(s); } }); zeigeSeiten(); }; });
       q("#sc-text").onchange = (e) => { LS.set("kameraText", e.target.checked ? "an" : "aus"); if (e.target.checked) seiten.forEach((s) => { if (s.stand === "fertig" && s.text === null) textErkennen(s, s.lauf); }); };
-      q('[data-k="mehr"]').onclick = () => { bereit = false; zeigeKamera(); };
+      q('[data-k="mehr"]').onclick = () => zeigeKamera();
       q('[data-k="weiter"]').onclick = weiter;
+    }
+
+    async function seiteLoeschen(s) {
+      const nr = seiten.indexOf(s) + 1, rest = seiten.length - 1; if (!nr) return;
+      if (!(await frage("Seite löschen?", `Seite ${nr} wird aus diesem Scan entfernt.${rest ? ` ${rest === 1 ? "Die andere Seite bleibt" : `Die anderen ${rest} Seiten bleiben`} erhalten.` : ""}`, { ja: "Löschen" }))) return;
+      const i = seiten.indexOf(s); if (i < 0 || beendet) return;
+      freigeben(s); seiten.splice(i, 1); zeigeSeiten();
     }
 
     /* ---------- Ansicht 3: eine Seite ---------- */
@@ -188,8 +188,8 @@
       const tausche = (d) => { const j = i + d; [seiten[i], seiten[j]] = [seiten[j], seiten[i]]; zeigeSeite(s); };
       q('[data-k="links"]').onclick = () => tausche(-1); q('[data-k="rechts"]').onclick = () => tausche(1);
       q('[data-k="drehen"]').onclick = () => { s.dreh = (s.dreh + 90) % 360; rechnen(s); };
-      q('[data-k="neu"]').onclick = () => { tauscht = s; bereit = true; letzte = null; zeigeKamera(); };
-      q('[data-k="weg"]').onclick = async () => { if (await frage("Seite löschen?", `Seite ${i + 1} wird aus diesem Scan entfernt.`, { ja: "Löschen" })) { freigeben(s); seiten.splice(seiten.indexOf(s), 1); zeigeSeiten(); } };
+      q('[data-k="neu"]').onclick = () => { tauscht = s; zeigeKamera(); };
+      q('[data-k="weg"]').onclick = () => seiteLoeschen(s);
       q('[data-k="glatt"]').onclick = () => { s.glatt = !s.glatt; rechnen(s); };
       let geaendert = false; const uebernimm = () => { if (geaendert) { geaendert = false; s.vonHand = true; rechnen(s); } };
       q('[data-k="ok"]').onclick = () => { uebernimm(); zeigeSeiten(); };

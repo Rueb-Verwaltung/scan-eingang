@@ -381,9 +381,9 @@ function pruefen(d) {
       dateiname: sichererName($("#p-name").value, d.name), zielordner: pfadSauber($("#p-ordner").value), zweitordner: pfadSauber($("#p-zweit").value),
       todo: todo ? { text: $("#p-text").value.trim(), frist: $("#p-frist").value, bereich: $("#p-bereich")?.value || "" } : null,
     };
-    if (!ein.zielordner) { status("Bitte einen Ordner angeben.", true); return; }
-    if (ein.zweitordner && gleicherOrdner(ein.zweitordner, ein.zielordner)) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
-    if (todo && !ein.todo.text) { status("Bitte eintragen, was zu tun ist.", true); return; }
+    if (!ein.zielordner) { $("#p-ordner").focus(); status("Bitte einen Ordner angeben.", true); return; }
+    if (ein.zweitordner && gleicherOrdner(ein.zweitordner, ein.zielordner)) { $("#p-zweit").focus(); status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
+    if (todo && !ein.todo.text) { $("#p-text").focus(); status("Bitte eintragen, was zu tun ist.", true); return; }
     try { ein.euer = euer.lesen(); } catch (err) { status(err.message, true); return; }
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
@@ -465,8 +465,8 @@ function todoBlatt(d) {
   $("#tform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const w = werte();
-    if (!w.zielordner) { status("Bitte einen Ordner für die Ablage angeben.", true); return; }
-    if (w.zweitordner && gleicherOrdner(w.zweitordner, w.zielordner)) { status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
+    if (!w.zielordner) { $("#t-ordner").focus(); status("Bitte einen Ordner für die Ablage angeben.", true); return; }
+    if (w.zweitordner && gleicherOrdner(w.zweitordner, w.zielordner)) { $("#t-zweit").focus(); status("Der zweite Ordner ist derselbe wie der erste.", true); return; }
     if (!(await MERK.feldStimmt($("#t-ordner"), $("#t-zweit")))) return;
     const test = testmodus();
     const nrs = aktionenGewaehlt(dlg);
@@ -545,11 +545,11 @@ async function ausOutlookHolen(knopf) {
     const dlg = blattOeffnen(blattHtml("Aus dem Posteingang",
       `<p class="mail-hinweis">Antippen, was in den Eingang soll. Anhänge kommen als einzelne Dateien, E-Mails ohne Anhang als .eml. Die E-Mail bleibt im Posteingang und erhält die Kategorie „${esc(CFG.outlookKategorie)}“.</p>
        <div class="feldgruppe">${zeilen}</div>`,
-      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="mw-ok" disabled>Übernehmen</button>`, "mwform"));
+      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="mw-ok">Übernehmen</button>`, "mwform"));
     const gewaehlt = () => $$("input[name=m]:checked", dlg).map((x) => liste[+x.value]);
-    dlg.addEventListener("change", () => { const n = gewaehlt().length; $("#mw-ok").disabled = !n; $("#mw-ok").textContent = n ? `${n} übernehmen` : "Übernehmen"; });
+    dlg.addEventListener("change", () => { const n = gewaehlt().length; $("#mw-ok").textContent = n ? `${n} übernehmen` : "Übernehmen"; });
     $("#mwform").addEventListener("submit", async (e) => {
-      e.preventDefault(); const wahl = gewaehlt(); dlg.close();
+      e.preventDefault(); const wahl = gewaehlt(); if (!wahl.length) { status("Bitte mindestens eine E-Mail anhaken.", true); return; } dlg.close();
       try { await mailsUebernehmen(wahl, null); } catch (err) { fehler(err); }
     });
   } catch (e) {
@@ -1167,7 +1167,6 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     $("#a-auf-felder", dlg).hidden = !auf;
     const teileText = [g.length ? `${g.length === 1 ? "1 Teil" : g.length + " Teile"} ablegen` : "", euer?.aktiv() ? "EÜR" : "", auf ? "Aufgabe" : "", arch ? "archivieren" : ""].filter(Boolean);
     ok.textContent = teileText.length ? teileText.join(" + ").replace(/^./, (c) => c.toUpperCase()) : "Bitte etwas wählen";
-    ok.disabled = !teileText.length;
     zielZeigen();
   };
   $$("[data-teil]", dlg).forEach((c) => c.addEventListener("change", aktual));
@@ -1220,8 +1219,9 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const g = gewaehlt().map((t) => ({ ...t, ordner: ordnerVon(t) }));
     const auf = $("#a-auf", dlg).checked ? { titel: $("#a-titel", dlg).value.trim(), frist: $("#a-frist", dlg).value, bereich: $("#a-bereich", dlg).value } : null;
     const archiv = $("#a-archiv", dlg).checked;
+    if (!g.length && !auf && !archiv && !euer?.aktiv()) { status("Bitte etwas wählen: Teile ablegen, Aufgabe anlegen, EÜR oder archivieren.", true); return; }
     if (g.some((t) => !t.ordner)) { status("Bitte einen Ordner angeben.", true); feld.focus(); return; }
-    if (auf && !auf.titel) { status("Bitte eintragen, was zu tun ist.", true); return; }
+    if (auf && !auf.titel) { $("#a-titel", dlg).focus(); status("Bitte eintragen, was zu tun ist.", true); return; }
     let buchung = null;
     try { buchung = euer.lesen(); } catch (err) { status(err.message, true); return; }
     ok.disabled = true;

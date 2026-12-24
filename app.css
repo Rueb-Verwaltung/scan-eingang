@@ -672,7 +672,7 @@ dialog.scanner[open] { display: flex; flex-direction: column; }
 .sc-knopf[aria-pressed="true"] { background: var(--akzent); color: var(--auf-akzent); border-color: transparent; }
 .sc-haupt { display: grid; grid-template-columns: 1fr 76px 1fr; align-items: center; }
 .sc-rund { width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--flaeche-2); display: grid; place-items: center; }
-.sc-ausloeser { --ruhe: 0; width: 76px; height: 76px; padding: 5px; border: 0; border-radius: 50%; background: conic-gradient(var(--pos) calc(var(--ruhe) * 360deg), var(--wasser-2) 0); }
+.sc-ausloeser { width: 76px; height: 76px; padding: 5px; border: 0; border-radius: 50%; background: var(--wasser-2); }
 .sc-ausloeser i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--akzent); border: 4px solid var(--grund); }
 .sc-ausloeser:active i { transform: scale(.92); }
 .sc-stapel { justify-self: end; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 12px 4px 4px; border: 0; border-radius: 12px; background: var(--akzent); color: var(--auf-akzent); white-space: nowrap; }
@@ -681,6 +681,8 @@ dialog.scanner[open] { display: flex; flex-direction: column; }
 .sc-titel { margin: 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 8px; text-align: center; font-size: 17px; font-weight: 600; }
 .sc-roll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
 .sc-gitter { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.sc-platz { position: relative; display: grid; }
+.sc-weg { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .75); color: #fff; }
 .sc-kachel { position: relative; aspect-ratio: 1 / 1.414; padding: 0; border: 1px solid var(--linie); border-radius: var(--r-klein); overflow: hidden; background: var(--flaeche-2); }
 .sc-kachel img { width: 100%; height: 100%; object-fit: contain; background: var(--flaeche-2); }
 .sc-kachel b { position: absolute; left: 8px; bottom: 8px; min-width: 26px; height: 26px; line-height: 26px; padding: 0 6px; border-radius: 13px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 13px; }
