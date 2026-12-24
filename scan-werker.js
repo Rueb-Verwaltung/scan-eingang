@@ -1,6 +1,6 @@
 /* Büro – Scanner im Hintergrund: Kantensuche fürs Live-Bild und Aufbereitung ganzer Seiten, damit die Kamera flüssig bleibt.
    Alles auf dem Gerät und nur im Arbeitsspeicher. */
-importScripts("kamera.js?v=5", "scan-rechnen.js?v=2", "scan-seite.js?v=2");
+importScripts("kamera.js?v=6", "scan-rechnen.js?v=3", "scan-seite.js?v=3");
 onmessage = async (e) => {
   const a = e.data;
   try {

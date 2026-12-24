@@ -209,6 +209,7 @@
   /* ---------- Kanten fein nachfahren, auch gebogen ----------
      Quer zu jeder Seite wird an vielen Stellen die stärkste Kante gesucht; ein glatter Weg (Dynamische Programmierung) verbindet sie. */
   const LEG = [(x) => 1, (x) => x, (x) => (3 * x * x - 1) / 2, (x) => (5 * x ** 3 - 3 * x) / 2, (x) => (35 * x ** 4 - 30 * x * x + 3) / 8, (x) => (63 * x ** 5 - 70 * x ** 3 + 15 * x) / 8];
+  const LEGF = [1, 2, 3, 4, 5, 6].map((n) => (x) => { let a = 1, b = x; for (let k = 1; k < n; k++) [a, b] = [b, ((2 * k + 1) * x * b - k * a) / (k + 1)]; return b; });
   const LEGA = [(x) => 0, (x) => 1, (x) => 3 * x, (x) => (15 * x * x - 3) / 2, (x) => (140 * x ** 3 - 60 * x) / 8, (x) => (315 * x ** 4 - 210 * x * x + 15) / 8];
   function anpassen(xs, ys, grad, ws) {   // robuste Kurve (Legendre) durch Punkte, Ausreißer verlieren Gewicht
     const m = grad + 1; let g = ws ? ws.slice() : xs.map(() => 1), k = null, streu = 0;
@@ -222,7 +223,7 @@
     }
     return { k, streu, anteil: g.filter((v) => v > 0.1).length / g.length };
   }
-  function nachfahren(L, w, h, ecken, band) {
+  function nachfahren(L, w, h, ecken, band, mitRest) {
     const N = 72, aus = [];
     for (let s = 0; s < 4; s++) {
       const a = ecken[s], b = ecken[(s + 1) % 4], len = abst(a, b), nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len, R = Math.max(6, Math.round(len * band)), B = 2 * R + 1;
@@ -241,11 +242,19 @@
       }
       const st = beste.st.slice().sort((p, q) => p - q)[N >> 1], x = t.map((v) => 2 * v - 1), gew = beste.st.map((v) => klemm(v / Math.max(4, st), 0.05, 1));
       const kurve = anpassen(x, beste.o, 5, gew), gerade = anpassen(x, beste.o, 1, gew);
-      const wert = (v) => kurve.k.reduce((sum, c, j) => sum + c * LEG[j](2 * v - 1), 0);
+      const grund = (v) => kurve.k.reduce((sum, c, j) => sum + c * LEG[j](2 * v - 1), 0), rest = !mitRest ? () => 0 : kantenRest(beste.o.map((v, i) => v - grund(t[i])), gew);
+      const wert = (v) => grund(v) + rest((v - 0.015) / 0.97 * (N - 1));
       const gut = st > 3 && kurve.anteil > 0.6 && kurve.streu < Math.max(1.6, len * 0.003);
       aus.push({ a, b, nx, ny, len, gut, anteil: kurve.anteil, wert, staerke: st, gerade: gerade.k, bogen: gut ? Math.max(...t.map((v) => Math.abs(wert(v) - wert(0) * (1 - v) - wert(1) * v))) / len : 0 });
     }
     return aus;
+  }
+  // Was die Grundkurve nicht trifft (Knicke, Brieffalten): Median gegen Ausreißer, dann weich. Nur wenn es zusammenhängt, nicht bei Zittern.
+  function kantenRest(d, g) {
+    const n = d.length, m = d.map((_, i) => { const a = []; for (let k = -2; k <= 2; k++) if (d[i + k] !== undefined) a.push(d[i + k]); return a.sort((p, q) => p - q)[a.length >> 1]; });
+    const o = m.map((_, i) => { let s = 0, z = 1e-6; for (let k = -4; k <= 4; k++) { if (m[i + k] === undefined) continue; const w = Math.exp(-k * k / 5) * g[i + k]; s += w * m[i + k]; z += w; } return s / z; });
+    const e = (a) => a.reduce((s, v) => s + v * v, 0) / n, zittern = e(m.map((v, i) => v - o[i])); if (e(o) < 0.3 || e(o) < 1.5 * zittern) return () => 0;
+    return (x) => { x = klemm(x, 0, n - 1.001); const i = x | 0, f = x - i; return o[i] * (1 - f) + o[i + 1] * f; };
   }
   const punktAuf = (s, t) => { const o = s.gut ? s.wert(t) : 0; return [s.a[0] + (s.b[0] - s.a[0]) * t + s.nx * o, s.a[1] + (s.b[1] - s.a[1]) * t + s.ny * o]; };
   function geradeSchnitt(p, q, r, s) { const d = (p[0] - q[0]) * (r[1] - s[1]) - (p[1] - q[1]) * (r[0] - s[0]); if (Math.abs(d) < 1e-6) return null;
@@ -296,16 +305,17 @@
 
   /* ---------- Glatt ziehen ----------
      Karte Ausgabe (u, v in 0…1) → Foto. Stufe 1: gebogene Blattkanten (Coons-Fläche). Stufe 2: Neigung der Textzeilen. */
-  function kantenKarte(px, W, H, ecken) {
+  function kantenKarte(px, W, H, ecken, mitRest) {
     const m = verkleinern(px, W, H, 1300), L = weich(schattenfest(ebenen(m.px, m.w * m.h).L), m.w, m.h), sk = [m.w / W, m.h / H];
-    const e = ecken.map(([x, y]) => [x * sk[0], y * sk[1]]), eng = nachfahren(L, m.w, m.h, e, 0.07), weit = nachfahren(L, m.w, m.h, e, 0.17), guete = (s) => (s.gut ? 1 : 0.3) * s.staerke * s.anteil, seiten = eng.map((s, i) => guete(weit[i]) > 1.25 * guete(s) ? weit[i] : s), Hi = homographie(e, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const e = ecken.map(([x, y]) => [x * sk[0], y * sk[1]]), eng = nachfahren(L, m.w, m.h, e, 0.07, mitRest), weit = nachfahren(L, m.w, m.h, e, 0.17, mitRest), guete = (s) => (s.gut ? 1 : 0.3) * s.staerke * s.anteil, seiten = eng.map((s, i) => guete(weit[i]) > 1.25 * guete(s) ? weit[i] : s), Hi = homographie(e, [[0, 0], [1, 0], [1, 1], [0, 1]]);
     // Abweichung jeder Seite vom Geraden, im flachen Blatt gemessen; an den Ecken null
     const kurven = seiten.map((s, i) => { if (!s.gut || s.bogen < 0.0035) return () => 0;
       const xs = [], ys = []; for (let j = 0; j <= 40; j++) { const p = anwenden(Hi, ...punktAuf(s, 0.02 + 0.96 * j / 40)); const [t, d] = i === 0 ? [p[0], p[1]] : i === 1 ? [p[1], p[0] - 1] : i === 2 ? [p[0], p[1] - 1] : [p[1], p[0]]; xs.push(2 * t - 1); ys.push(d * 1000); }
-      const k = anpassen(xs, ys, 5).k, f = (t) => k.reduce((a, c, j) => a + c * LEG[j](2 * t - 1), 0) / 1000, f0 = f(0), f1 = f(1);
+      if (xs[0] > xs[40]) { xs.reverse(); ys.reverse(); }   // untere und linke Kante laufen rückwärts
+      const f = (t) => { const z = (2 * t - 1); let j = 0; while (j < 39 && xs[j + 1] < z) j++; const a = (z - xs[j]) / (xs[j + 1] - xs[j] || 1); return (ys[j] + (ys[j + 1] - ys[j]) * a) / 1000; }, f0 = f(0), f1 = f(1);
       if (Math.max(Math.abs(f0), Math.abs(f1)) > 0.02) return () => 0;   // Ecken wurden von Hand anders gesetzt
       return (t) => f(klemm(t, 0, 1)) - f0 * (1 - t) - f1 * t; });
-    return { kurven, bogen: Math.max(...seiten.map((s) => s.bogen)) };
+    return { kurven, gut: seiten.map((s) => s.gut), bogen: Math.max(...seiten.map((s) => s.bogen)) };
   }
   function karteBauen(ecken, kurven, wellen) {
     const Hm = homographie([[0, 0], [1, 0], [1, 1], [0, 1]], ecken), [o, r, u, l] = kurven;
@@ -356,6 +366,49 @@
     return max > 0.15 ? null : { D, max };
   }
 
+  /* Feinstufe: jede Textzeile und jede waagrechte Linie einzeln verfolgen, dann alle zusammen gerade ziehen.
+     Punkte einer Zeile: c + D(x, c) = y. D glatt in x (Legendre) und in der Höhe (Dreiecksfunktionen); c ist je Zeile frei. */
+  function zeilenFinden(T0, w, h) {
+    const T = T0.slice(), lang = Math.round(w * 0.045);
+    for (let x = 0; x < w; x++) for (let y = 0, a = 0; y <= h; y++) if (y === h || !T[y * w + x]) { if (y - a > lang) for (let k = a; k < y; k++) for (let d = -1; d <= 1; d++) if (x + d >= 0 && x + d < w && (d === 0 || T0[k * w + x + d])) T[k * w + x + d] = 0; a = y + 1; }   // senkrechte Linien trennen Kästen
+    const Z = new Uint8Array(w * h), luecke = Math.round(w * 0.018);
+    for (let y = 0; y < h; y++) { let l = -1e9; for (let x = 0; x < w; x++) if (T[y * w + x]) { if (x - l <= luecke) for (let k = Math.max(0, l); k < x; k++) Z[y * w + k] = 1; Z[y * w + x] = 1; l = x; } }
+    const da = new Uint8Array(w * h), aus = [], st = [];
+    for (let p0 = 0; p0 < w * h; p0++) { if (!Z[p0] || da[p0]) continue; const teil = []; st.push(p0); da[p0] = 1; let x0 = w, x1 = 0, y0 = h, y1 = 0;
+      while (st.length) { const p = st.pop(), x = p % w, y = (p / w) | 0; teil.push(p); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; for (const q of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (q >= 0 && q < w * h && Z[q] && !da[q]) { da[q] = 1; st.push(q); } }
+      if (x1 - x0 < w * 0.1 || teil.length / (x1 - x0 + 1) > w * 0.035 || y1 < h * 0.012 || y0 > h * 0.988) continue;   // zu kurz, zu dick (Bild, Logo) oder Blattkante
+      const B = Math.max(10, Math.round(w * 0.022)), nk = Math.ceil((x1 - x0 + 1) / B), S = Array.from({ length: nk }, () => ({ s: 0, n: 0, sp: new Map() }));
+      for (const p of teil) if (T[p]) { const x = p % w, y = (p / w) | 0, k = S[((x - x0) / B) | 0]; k.s += y; k.n++; const u = k.sp.get(x); if (u === undefined || y > u) k.sp.set(x, y); }
+      const P = []; S.forEach((k, i) => { if (k.sp.size < B * 0.4) return; const u = [...k.sp.values()].sort((a, b) => a - b); P.push([x0 + (i + 0.5) * B, 0.5 * u[(u.length * 0.5) | 0] + 0.5 * k.s / k.n]); });   // Grundlinie und Schwerpunkt gemittelt
+      if (P.length >= 4) aus.push({ P, breit: x1 - x0, linie: teil.length / (x1 - x0 + 1) < 5 });
+    }
+    return aus;
+  }
+  function feinModell(Z, w, h, halt) {
+    let n = 0; Z.forEach((z) => { n += z.P.length; }); if (Z.length < 4 || n < 40) return null;
+Z = [...Z, ...halt.map((P) => ({ P, rand: true }))];   // Blattkanten halten die Ränder, wo kein Text steht
+    const GX = 6, KY = klemm(Math.round(Z.length / 3), 3, 11), M = GX * KY, hut = (y) => { const v = klemm(y / h, 0, 0.9999) * (KY - 1), i = v | 0; return [i, 1 - v + i, v - i]; }, X = (x) => 2 * x / w - 1;
+    const g = Z.map((z) => z.P.map(() => z.linie ? 3 : z.rand ? 0.3 : 1)); let k = new Float64Array(M), C = Z.map((z) => z.P.reduce((a, p) => a + p[1], 0) / z.P.length), streu = 0;
+    const D = (x, y) => { const [i, a, b] = hut(y); let s = 0; const u = X(x); for (let q = 0; q < GX; q++) s += LEGF[q](u) * (k[i * GX + q] * a + k[Math.min(KY - 1, i + 1) * GX + q] * b); return s; };
+    for (let it = 0; it < 10; it++) {
+      const A = Array.from({ length: M }, () => new Array(M).fill(0)), b = new Array(M).fill(0);
+      Z.forEach((z, l) => { const [i, a, c] = hut(C[l]), R = z.P.map(([x]) => { const u = X(x), o = []; for (let q = 0; q < GX; q++) { const v = LEGF[q](u); o.push(v * a, v * c); } return o; }), m = new Array(2 * GX).fill(0); let ym = 0, gs = 1e-9;
+        z.P.forEach((p, e) => { const ge = g[l][e]; gs += ge; ym += ge * p[1]; R[e].forEach((v, q) => { m[q] += ge * v; }); }); ym /= gs; for (let q = 0; q < m.length; q++) m[q] /= gs;
+        const ort = (q) => Math.min(KY - 1, i + (q & 1)) * GX + (q >> 1);
+        z.P.forEach((p, e) => { const ge = g[l][e], r = R[e].map((v, q) => v - m[q]); for (let q = 0; q < r.length; q++) { const oq = ort(q); b[oq] += ge * r[q] * (p[1] - ym); for (let s = 0; s < r.length; s++) A[oq][ort(s)] += ge * r[q] * r[s]; } }); });
+      const G = n / KY; for (let q = 0; q < GX; q++) { const s = G * (0.0006 * (q + 1) ** 4 + 0.002), u = G * 0.012 * (q + 1) ** 2;   // ruhig in x, benachbarte Höhen ähnlich
+        for (let j = 0; j < KY; j++) { A[j * GX + q][j * GX + q] += s + 1e-6; if (j && j < KY - 1) { const I = [(j - 1) * GX + q, j * GX + q, (j + 1) * GX + q], c = [1, -2, 1]; for (let e = 0; e < 3; e++) for (let f2 = 0; f2 < 3; f2++) A[I[e]][I[f2]] += u * c[e] * c[f2]; } } }
+      k = loesen(A, b); const rest = [];
+      Z.forEach((z, l) => { let s = 0, gs = 1e-9; const v = z.P.map((p) => p[1] - D(p[0], C[l])); v.forEach((q, e) => { s += g[l][e] * q; gs += g[l][e]; }); const m = s / gs; C[l] = m; z.r = v.map((q) => q - m); if (!z.rand) rest.push(...z.r.map(Math.abs)); });
+      rest.sort((a, b2) => a - b2); streu = Math.max(0.4, 1.48 * rest[rest.length >> 1]);
+      Z.forEach((z, l) => { if (!z.rand) z.r.forEach((q, e) => { const u = q / (4.5 * streu); g[l][e] = (z.linie ? 3 : 1) * (Math.abs(u) >= 1 ? 0 : (1 - u * u) ** 2); }); });
+    }
+    let max = 0; for (let y = 0; y <= 1; y += 0.05) for (let x = 0; x <= 1; x += 0.05) max = Math.max(max, Math.abs(D(x * w, y * h)) / h);
+    return max > 0.06 || !(max >= 0) ? null : { D: (x, y) => D(klemm(x, 0, 1) * w, klemm(y, 0, 1) * h) / h, max };
+  }
+  // Wie krumm sind die Zeilen noch? Mittlere Abweichung von der Waagrechten, über alle Zeilen (robust)
+  function krumm(Z) { const a = []; for (const z of Z) { const m = z.P.map((p) => p[1]).sort((p, q) => p - q)[z.P.length >> 1]; let s = 0; const N = z.P.length, x = z.P.map((p) => p[0]), mx = x.reduce((p, q) => p + q, 0) / N; let sx = 0, sy = 0; for (const p of z.P) { sx += (p[0] - mx) ** 2; sy += (p[0] - mx) * klemm(p[1] - m, -12, 12); s += Math.min(12, Math.abs(p[1] - m)); } a.push(s / N + Math.abs(sy / sx) * z.breit / 2); } a.sort((p, q) => p - q); return a.length ? a.reduce((p, q) => p + q, 0) / a.length : 0; }
+
   /* Ganze Seite: Foto (RGBA) + Ecken → flache Seite. glatt=false: nur Perspektive. */
   function glaetten(px, W, H, ecken, { breite = 2480, glatt = true } = {}) {
     const q1 = Math.max(abst(ecken[0], ecken[1]), abst(ecken[3], ecken[2])), verh = verhaeltnis(ecken, W, H), info = { bogen: 0, wellen: 0, dpi: 0 };
@@ -367,14 +420,35 @@
     if (glatt) {
       const vb = verh < 1 ? 1270 : 900, vh = Math.round(vb * verh), kl = verkleinern(px, W, H, 2000), ek = ecken.map(([x, y]) => [x * kl.w / W, y * kl.h / H]);
       const probe = (k, w) => tinte(abtasten(kl.px, kl.w, kl.h, karteBauen(ek, k, w), vb, vh), vb, vh);
-      let T = probe(kurven, []), wert = zeilenschaerfe(T, vb, vh); const start = wert;
-      const kk = kantenKarte(px, W, H, ecken);
-      if (kk.bogen >= 0.0035) { const T2 = probe(kk.kurven, []), w2 = zeilenschaerfe(T2, vb, vh); if (w2 >= wert * 0.97) { kurven = kk.kurven; T = T2; wert = w2; info.bogen = kk.bogen; } }
-      for (let i = 0; i < 3; i++) {   // messen, herausrechnen, nachmessen – nur behalten, was die Zeilen wirklich schärfer macht
-        const m = wellenModell(neigungen(T, vb, vh), vb, vh); if (!m || m.max < 0.0006) break;
-        const neu = [m.D, ...wellen], T2 = probe(kurven, neu), w2 = zeilenschaerfe(T2, vb, vh); if (w2 < wert * 1.01) break;
-        wellen.length = 0; wellen.push(...neu); T = T2; wert = w2; info.wellen = Math.max(info.wellen, m.max);
-      }
+      const nullen = kurven, T0 = probe(nullen, []), start = zeilenschaerfe(T0, vb, vh);
+      const kk = kantenKarte(px, W, H, ecken), kn = kk.bogen >= 0.0035 ? kantenKarte(px, W, H, ecken, true) : null;
+      // Ein Weg: Kanten → grobe Wellen → Feinstufe je Zeile. Jeder Schritt wird nachgemessen und nur behalten, wenn die Zeilen gerader oder schärfer werden.
+      const weg = (kurven, T, halt, bogen) => {
+        let wert = zeilenschaerfe(T, vb, vh), wellen = [], gross = 0;
+        for (let i = 0; i < 3; i++) {
+          const m = wellenModell(neigungen(T, vb, vh), vb, vh); if (!m || m.max < 0.0006) break;
+          const neu = [m.D, ...wellen], T2 = probe(kurven, neu), w2 = zeilenschaerfe(T2, vb, vh); if (w2 < wert * 1.01) break;
+          wellen = neu; T = T2; wert = w2; gross = Math.max(gross, m.max);
+        }
+        // Blattkante oben/unten: wo liegt sie nach den Wellen? y suchen, das auf die Kante führt
+        const kante = (ziel) => Array.from({ length: 24 }, (_, i) => { const x = (i + 0.5) / 24; let y = ziel; for (let n = 0; n < 8; n++) { let v = y; for (const w of wellen) v += w(x, v); y -= v - ziel; } return [x * vb, y * vh]; });
+        let Z = zeilenFinden(T, vb, vh), kr = krumm(Z);
+        for (let i = 0; i < 5; i++) {
+          const h = [halt[0] && kante(0), halt[2] && kante(1)].filter(Boolean); let n = null;
+          for (const stuetze of h.length ? [h, []] : [[]]) {   // passt die Kante nicht zu den Zeilen, zählt nur der Text
+            const m = feinModell(Z, vb, vh, stuetze); if (!m || m.max < 0.0002) continue;
+            const neu = [m.D, ...wellen], T2 = probe(kurven, neu), Z2 = zeilenFinden(T2, vb, vh), k2 = krumm(Z2), w2 = zeilenschaerfe(T2, vb, vh);
+            if (k2 <= kr * 0.97 && Z2.length >= Z.length * 0.8 && w2 >= wert * 0.97) { n = { neu, T2, Z2, k2, w2, max: m.max }; break; }
+          }
+          if (!n) break; const { neu, T2, Z2, k2, w2 } = n, m = n;
+          const fertig = k2 > kr * 0.92; wellen = neu; T = T2; Z = Z2; kr = k2; wert = Math.max(wert, w2); gross = Math.max(gross, m.max); if (fertig) break;
+        }
+        return { kurven, wellen, wert, bogen, gross, kr };
+      };
+      let bester = null; const nimm = (w, vorzug) => { if (!bester || w.wert > bester.wert * vorzug) bester = w; };
+      if (kk.bogen >= 0.0035) { const Tk = probe(kk.kurven, []), Tn = probe(kn.kurven, []), fein = zeilenschaerfe(Tn, vb, vh) > zeilenschaerfe(Tk, vb, vh) * 1.02; nimm(fein ? weg(kn.kurven, Tn, kn.gut, kn.bogen) : weg(kk.kurven, Tk, kk.gut, kk.bogen), 1); if (bester.wert < start * 1.5) nimm(weg(nullen, T0, [], 0), 1.03); }
+      else nimm(weg(nullen, T0, kk.gut, 0), 1);
+      kurven = bester.kurven; wellen.push(...bester.wellen); info.bogen = bester.bogen; info.wellen = bester.gross; info.krumm = bester.kr; const wert = bester.wert;
       info.gewinn = start ? wert / start : 1;
     }
     const karte = karteBauen(ecken, kurven, wellen);

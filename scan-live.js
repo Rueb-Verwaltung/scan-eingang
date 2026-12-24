@@ -2,7 +2,7 @@
    Fotos bleiben im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive vor der Bestätigung. */
 (function () {
   "use strict";
-  const V = "?v=3", SUCH = 256;
+  const V = "?v=4", SUCH = 256;
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const icon = { zu: "M6 6l12 12M18 6L6 18", licht: "M13 3L6 13.5h5L10 21l8-11h-5.5z", bild: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01", drehen: "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", links: "M15 5l-7 7 7 7", rechts: "M9 5l7 7-7 7", weg: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13", kamera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" };
   const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[n]}"/></svg>`;
@@ -53,7 +53,7 @@
         let e; try { e = await rechner.ruf({ typ: "seite", auftrag }); } catch (f) { if (beendet) return; console.warn("Scanner im Vordergrund", f); await warte(30); e = await SCANSEITE(auftrag); }
         if (s.lauf !== lauf) return;
         if (s.url) URL.revokeObjectURL(s.url);
-        Object.assign(s, { jpeg: e.jpeg, w: e.w, h: e.h, ecken: e.ecken, sicher: s.vonHand || e.sicher, schaerfe: e.schaerfe, dpi: e.dpi, geglaettet: e.geglaettet, stand: "fertig" });
+        Object.assign(s, { jpeg: e.jpeg, w: e.w, h: e.h, ecken: e.ecken, sicher: s.vonHand || e.sicher, schaerfe: e.schaerfe, dpi: e.dpi, geglaettet: e.geglaettet, weg: e.weg, stand: "fertig" });
         s.url = URL.createObjectURL(new Blob([e.jpeg], { type: "image/jpeg" })); kachel(s);
         if (LS.get("kameraText") !== "aus") textErkennen(s, lauf);
       }).catch((f) => { if (s.lauf === lauf) { s.stand = "fehler"; console.error(f); kachel(s); } });
@@ -62,6 +62,7 @@
       s.ocr = ocrKette = ocrKette.catch(() => {}).then(async () => { if (s.lauf !== lauf) return;
         try { const o = await KAMERA.ocr(new Blob([s.jpeg], { type: "image/jpeg" })); if (s.lauf === lauf) { s.text = o.text; s.woerter = o.woerter; } } catch (f) { console.warn("OCR", f); } });
     }
+    const entfernt = (w) => { const l = w ? [w.finger && "Finger", w.loecher && "Lochung", w.knicke && "Knick"].filter(Boolean) : []; return l.length ? `, entfernt: ${l.join(", ")}` : ""; };
     function neueSeite(blob, hinweis) {
       const s = { blob, hinweis, ecken: null, modus: seiten.length ? seiten[seiten.length - 1].modus : "digital", glatt: true, dreh: 0, stand: "laeuft", woerter: [] };
       if (tauscht) { const i = seiten.indexOf(tauscht); freigeben(tauscht); seiten[i] = s; tauscht = null; } else seiten.push(s);
@@ -201,10 +202,10 @@
       seiteAuffrischen();
     }
     function seiteAuffrischen() {
-      const s = bearbeitet, g = q('[data-k="glatt"]'); if (!s || !g) return; g.textContent = s.glatt ? "Glätten: an" : "Glätten: aus"; g.setAttribute("aria-pressed", s.glatt);
+      const s = bearbeitet, g = q('[data-k="glatt"]'); if (!s || !g) return; g.textContent = s.glatt ? "Optimieren: an" : "Optimieren: aus"; g.setAttribute("aria-pressed", s.glatt);
       if (q('[data-a="ergebnis"]').getAttribute("aria-pressed") !== "true") return;
       q(".sc-gross").innerHTML = `${s.url ? `<img src="${s.url}" alt="Ergebnis">` : ""}${s.stand === "laeuft" ? `<span class="sc-dreh"></span>` : ""}`;
-      const w = warnung(s); hinweis(s.stand === "laeuft" ? "Wird geglättet …" : s.stand === "fehler" ? "Foto nicht lesbar. Bitte neu aufnehmen." : w === "Unscharf" ? "Wirkt unscharf. Besser neu aufnehmen." : w === "Zu weit weg" ? "Wenig Auflösung. Besser näher heran." : w ? "Kanten unsicher. Bitte „Ecken anpassen“ prüfen." : `${s.dpi} dpi${s.geglaettet ? ", Wölbung geglättet" : ""}`);
+      const w = warnung(s); hinweis(s.stand === "laeuft" ? "Wird geglättet …" : s.stand === "fehler" ? "Foto nicht lesbar. Bitte neu aufnehmen." : w === "Unscharf" ? "Wirkt unscharf. Besser neu aufnehmen." : w === "Zu weit weg" ? "Wenig Auflösung. Besser näher heran." : w ? "Kanten unsicher. Bitte „Ecken anpassen“ prüfen." : `${s.dpi} dpi${s.geglaettet ? ", geglättet" : ""}${entfernt(s.weg)}`);
     }
 
     /* ---------- PDF im Speicher bauen und zur Bestätigung vorlegen ---------- */

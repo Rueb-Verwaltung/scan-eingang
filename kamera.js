@@ -116,10 +116,12 @@
     const ton = [0, 1, 2].map((c) => { const v = []; for (let p = 0; p < n; p += 3) if (papier[p]) v.push(K[c][p] / L[p]); v.sort((a, b) => a - b); return v[v.length >> 1] || 1; });
     const bekannt = new Uint8Array(n); for (let p = 0; p < n; p++) { if (papier[p]) { bekannt[p] = 1; continue; }   // harter Schatten: gleicher Farbton wie Papier, nicht zu dunkel
       const a = K.map((q, c) => q[p] / L[p] / ton[c]); if (Math.max(...a) - Math.min(...a) < 0.12 && L[p] > hoch * 0.42) bekannt[p] = 1; }
-    // Lücken (Logo, Foto) von außen nach innen mit der Papierfarbe ringsum füllen
+    // Lücken (Logo, Foto) von außen nach innen mit der Papierfarbe ringsum füllen, danach ausgleichen (sonst wird die Farbfläche fleckig)
+    const luecke = []; for (let p = 0; p < n; p++) if (!bekannt[p]) luecke.push(p);
     let rand = []; for (let p = 0; p < n; p++) if (!bekannt[p] && nachbarn(p).some((q) => bekannt[q])) rand.push(p);
     while (rand.length) { const neu = [], werte = rand.map((p) => { const q = nachbarn(p).filter((z) => bekannt[z]); return K.map((e) => q.reduce((s, z) => s + e[z], 0) / q.length); });
       rand.forEach((p, i) => { K.forEach((e, c) => { e[p] = werte[i][c]; }); bekannt[p] = 1; }); for (const p of rand) for (const q of nachbarn(p)) if (!bekannt[q]) { bekannt[q] = 2; neu.push(q); } neu.forEach((q) => { bekannt[q] = 0; }); rand = neu; }
+    if (luecke.length < n * 0.5) for (let lauf = 0; lauf < 120; lauf++) for (let i = 0; i < luecke.length; i++) { const p = luecke[lauf & 1 ? luecke.length - 1 - i : i], x = p % w, a = x ? p - 1 : p + 1, b = x < w - 1 ? p + 1 : p - 1, c = p >= w ? p - w : p + w, e = p < n - w ? p + w : p - w; for (const q of K) q[p] += 1.6 * ((q[a] + q[b] + q[c] + q[e]) / 4 - q[p]); }
     const glatt = (q) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, z = 0; for (let b = Math.max(0, y - 2); b <= Math.min(h - 1, y + 2); b++) for (let a = Math.max(0, x - 2); a <= Math.min(w - 1, x + 2); a++) { s += q[b * w + a]; z++; } o[y * w + x] = s / z; } return o; };
     K = K.map((q) => glatt(glatt(q)));
     const fein = schattenkarte(d, W, H, ton, hoch), o = [0, 0, 0];
@@ -140,6 +142,89 @@
     return (x, y, o) => { const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.375)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.375)), x0 = fx | 0, y0 = fy | 0, a = fx - x0, b = fy - y0, p = y0 * w + x0;
       const m = (q) => (q[p] * (1 - a) + q[p + 1] * a) * (1 - b) + (q[p + w] * (1 - a) + q[p + w + 1] * a) * b, v = m(g); if (v <= 0) return; for (let c = 0; c < 3; c++) o[c] = Math.max(24, o[c] * (1 - v) + m(A[c]) * v); };
   }
+  /* ---------- Retusche: was nicht zum Dokument gehört ----------
+     Finger: hautfarbene, runde Fläche, die vom Blattrand hereinragt. Lochung: mindestens zwei runde Löcher von 4–8 mm übereinander, 80 mm Abstand (DIN), nahe am Rand.
+     Beides wird mit der Papierfarbe gefüllt. Bewusst eng gefasst: im Zweifel bleibt alles stehen. mm = Bildpunkte je Millimeter. */
+  function retusche(px, W, H, mm) {
+    const f = Math.max(1, Math.round(mm / 2.5)), w = (W / f) | 0, h = (H / f) | 0, m = mm / f, n = w * h, R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), erg = { finger: 0, loecher: 0 };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let a = 0, b = 0, c = 0, z = 0; for (let v = 0; v < f; v++) for (let u = 0; u < f; u++) { const p = ((y * f + v) * W + x * f + u) * 4; a += px[p]; b += px[p + 1]; c += px[p + 2]; z++; } const o = y * w + x; R[o] = a / z; G[o] = b / z; B[o] = c / z; }
+    // Papierton: helles Viertel des Blatts
+    const L = R.map((v, p) => 0.3 * v + 0.59 * G[p] + 0.11 * B[p]), hell = Float32Array.from(L).sort()[(n * 0.75) | 0], q = [0, 0, 0]; let z = 0; for (let p = 0; p < n; p += 3) if (L[p] > hell) { q[0] += R[p]; q[1] += G[p]; q[2] += B[p]; z++; }
+    const pr = q[0] / z, pg = q[1] / z, pb = q[2] / z, fuellen = new Uint8Array(n);
+    const flaechen = (M) => { const da = new Uint8Array(n), aus = []; for (let p0 = 0; p0 < n; p0++) { if (!M[p0] || da[p0]) continue; const t = [p0]; da[p0] = 1; let x0 = w, x1 = 0, y0 = h, y1 = 0; for (let i = 0; i < t.length; i++) { const p = t[i], x = p % w, y = (p / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; for (const s of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (s >= 0 && s < n && M[s] && !da[s]) { da[s] = 1; t.push(s); } } aus.push({ t, x0, x1, y0, y1 }); } return aus; };
+    const dehnen = (M, r, an) => { const lauf = (E, sx, sy) => { const o = new Uint8Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = an ? 0 : 1; for (let k = -r; k <= r; k++) { const X = klemm(x + k * sx, 0, w - 1), Y = klemm(y + k * sy, 0, h - 1); if (!!E[Y * w + X] === an) { v = an ? 1 : 0; break; } } o[y * w + x] = v; } return o; }; return lauf(lauf(M, 1, 0), 0, 1); };
+    // Finger
+    let haut = new Uint8Array(n); for (let p = 0; p < n; p++) { const r = R[p] / pr, g = G[p] / pg, b = B[p] / pb, s = (r - b) / (r || 1); haut[p] = r > 0.2 && r < 1.25 && r > g * 1.06 && g > b * 0.98 && g > r * 0.45 && s > 0.14 && s < 0.68 ? 1 : 0; }
+    const r1 = Math.max(1, Math.round(1.2 * m)); haut = dehnen(dehnen(dehnen(haut, 1, true), 1 + r1, false), r1, true);
+    for (const a of flaechen(haut)) {
+      const mmF = a.t.length / m / m, rand = 1.5 * m, seiten = [[a.x0 <= rand, (p) => p % w], [a.x1 >= w - 1 - rand, (p) => w - 1 - p % w], [a.y0 <= rand, (p) => (p / w) | 0], [a.y1 >= h - 1 - rand, (p) => h - 1 - ((p / w) | 0)]].filter((s) => s[0]);
+      if (!seiten.length || mmF < 50 || mmF > 2600) continue;
+      const quer = seiten[0][1] === undefined ? 0 : seiten.map(([, tief]) => { const breite = new Map(); let t = 0; for (const p of a.t) { const d = tief(p); breite.set(d, (breite.get(d) || 0) + 1); if (d > t) t = d; } const am = (k) => breite.get(Math.round(k)) || 0; return { t: t / m, fuss: Math.max(am(rand), am(t * 0.35)) / m, spitze: am(t * 0.93) / m, mitte: am(t * 0.5) / m }; }).sort((p, s) => s.t - p.t)[0];
+      const kasten = (a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1);
+      if (quer.t < 5 || quer.t > 70 || quer.fuss < 6 || quer.fuss > 40 || quer.spitze > 0.8 * Math.max(quer.fuss, quer.mitte) || a.t.length > 0.95 * kasten) continue;   // Balken und Farbflächen im Briefkopf sind eckig und bleiben
+      const M = new Uint8Array(n); for (const p of a.t) M[p] = 1; const D = dehnen(M, Math.max(2, Math.round(1.6 * m)), true); for (let p = 0; p < n; p++) if (D[p]) fuellen[p] = 1; erg.finger++;
+    }
+    // Lochung: Umgebung hell, Inneres deutlich anders als Papier
+    const anders = new Uint8Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (x > 24 * m && x < w - 24 * m) continue; const p = y * w + x, l = L[p] / hell, c = Math.max(R[p] / pr, G[p] / pg, B[p] / pb) - Math.min(R[p] / pr, G[p] / pg, B[p] / pb); anders[p] = l < 0.72 || c > 0.2 ? 1 : 0; }
+    const rund = flaechen(anders).filter((a) => { const b = (a.x1 - a.x0 + 1) / m, d = (a.y1 - a.y0 + 1) / m, voll = a.t.length / m / m / (b * d); return b > 3.8 && b < 8.5 && d > 3.8 && d < 8.5 && b / d > 0.78 && b / d < 1.28 && voll > 0.68 && voll < 0.9; }).map((a) => ({ a, x: (a.x0 + a.x1) / 2 / m, y: (a.y0 + a.y1) / 2 / m }));
+    const treffer = rund.filter((l) => { const s = Math.min(l.x, w / m - l.x); return s > 6 && s < 20 && rund.some((k) => { const d = Math.abs(k.y - l.y); return k !== l && Math.abs(k.x - l.x) < 4 && d > 73 && d < 87; }); });
+    for (const l of treffer) { const r = Math.ceil(1.1 * m); for (let y = Math.max(0, l.a.y0 - r); y <= Math.min(h - 1, l.a.y1 + r); y++) for (let x = Math.max(0, l.a.x0 - r); x <= Math.min(w - 1, l.a.x1 + r); x++) if (((x / m - l.x) / ((l.a.x1 - l.a.x0) / 2 / m + 1)) ** 2 + ((y / m - l.y) / ((l.a.y1 - l.a.y0) / 2 / m + 1)) ** 2 <= 1) fuellen[y * w + x] = 1; erg.loecher++; }
+    if (erg.finger || erg.loecher) {   // je Zeile mit dem hellen Papier daneben füllen, damit der Schattenausgleich danach stimmt
+      for (let y = 0; y < h; y++) { let von = -1; for (let x = 0; x <= w; x++) { const an = x < w && fuellen[y * w + x]; if (an && von < 0) von = x; if (!an && von >= 0) {
+        const farbe = (a, b) => { let best = -1; for (let k = Math.max(0, a); k < Math.min(w, b); k++) { const p = y * w + k; if (!fuellen[p] && (best < 0 || L[p] > L[best])) best = p; } return best < 0 ? null : [R[best], G[best], B[best]]; }, li = farbe(von - Math.round(6 * m), von), re = farbe(x, x + Math.round(6 * m)), A = li || re || [pr, pg, pb], Z = re || li || [pr, pg, pb];
+        for (let k = von; k < x; k++) { const t = (k - von + 0.5) / (x - von), c = A.map((v, i) => v * (1 - t) + Z[i] * t); for (let v = 0; v < f; v++) for (let u = 0; u < f; u++) { const p = ((y * f + v) * W + k * f + u) * 4; px[p] = c[0]; px[p + 1] = c[1]; px[p + 2] = c[2]; } } von = -1; } } }
+    }
+    erg.knicke = knicke(px, W, H, mm);
+    return erg;
+  }
+  /* Knicke (Brieffalten): dünne graue Linie, die von Blattrand zu Blattrand läuft; gedruckte Linien und Zeilen enden vorher.
+     Es wird nur die Abdunklung des Knicks herausgerechnet (Median entlang der Linie), Schrift darauf bleibt stehen. */
+  function knicke(px, W, H, mm) {
+    let zahl = 0;
+    for (const quer of [false, true]) {
+      const A = quer ? H : W, Q = quer ? W : H, f = Math.max(1, Math.round(mm / 3)), a = (A / f) | 0, q = (Q / f) | 0, m = mm / f, L = new Float32Array(a * q), ort = quer ? (x, y) => (x * W + y) * 4 : (x, y) => (y * W + x) * 4;
+      for (let y = 0; y < q; y++) for (let x = 0; x < a; x++) { let s = 0, z = 0; for (let v = 0; v < f; v++) for (let u = 0; u < f; u += 2) { const p = ort(x * f + u, y * f + v); s += px[p] * 0.3 + px[p + 1] * 0.59 + px[p + 2] * 0.11; z++; } L[y * a + x] = s / z; }
+      const d1 = Math.max(2, Math.round(1.4 * m)), K = new Float32Array(a * q);   // wie viel dunkler als beide Seiten daneben
+      for (let y = d1; y < q - d1; y++) for (let x = 0; x < a; x++) { const p = y * a + x, o = Math.min(L[p - d1 * a], L[p + d1 * a]); const v = 1 - L[p] / (o || 1); K[p] = v > 0.62 ? 0.02 : klemm(v, 0, 0.12); }   // sehr dunkel ist Schrift, kein Knick
+      const r0 = Math.round(4 * m);
+      for (let nr = 0; nr < 5; nr++) {
+        const D = new Float32Array(a * q), Z = new Int8Array(a * q); for (let x = 0; x < a; x++) for (let y = r0; y < q - r0; y++) { let b = -1e9, z = 0; if (!x) b = 0; else for (let d = -1; d <= 1; d++) { const v = D[(y + d) * a + x - 1] - (d ? 0.012 : 0); if (v > b) { b = v; z = d; } } D[y * a + x] = b + K[y * a + x]; Z[y * a + x] = z; }
+        let y = r0; for (let k = r0; k < q - r0; k++) if (D[k * a + a - 1] > D[y * a + a - 1]) y = k;
+        const weg = new Int32Array(a); for (let x = a - 1; x >= 0; x--) { weg[x] = y; y = klemm(y + Z[y * a + x], r0, q - r0 - 1); }
+        // Der Knick ist nach dem Glätten fast gerade: robuste Kurve durch den Pfad, damit er nicht an Textzeilen daneben hängen bleibt
+        const kurve = () => { const g = 5, bas = (x) => { const u = 2 * x / (a - 1) - 1; return [1, u, u * u, u ** 3, u ** 4].slice(0, g); }; let k = [q / 2, 0, 0, 0, 0], ge = Float32Array.from(weg, (y2, x) => 0.01 + Math.max(K[y2 * a + x], 0) * (x < 0.09 * a || x > 0.91 * a ? 3 : 1));
+          const g0 = ge.slice(); for (let it = 0; it < 14; it++) { const M = Array.from({ length: g }, () => new Array(g + 1).fill(0)); for (let x = 0; x < a; x++) { const p = bas(x); for (let i = 0; i < g; i++) { for (let j = 0; j < g; j++) M[i][j] += ge[x] * p[i] * p[j]; M[i][g] += ge[x] * p[i] * weg[x]; } } for (let i = 1; i < g; i++) M[i][i] += a * 1e-5 * i * i;
+            for (let c = 0; c < g; c++) { let p = c; for (let i = c + 1; i < g; i++) if (Math.abs(M[i][c]) > Math.abs(M[p][c])) p = i; [M[c], M[p]] = [M[p], M[c]]; for (let i = 0; i < g; i++) if (i !== c) { const v = M[i][c] / (M[c][c] || 1e-9); for (let j = c; j <= g; j++) M[i][j] -= v * M[c][j]; } } k = M.map((z, i) => z[g] / (z[i] || 1e-9));
+            const s = Math.max(0.7, 1.5 * m * (1 - it / 10)); for (let x = 0; x < a; x++) { const u = (weg[x] - bas(x).reduce((v, b, i) => v + b * k[i], 0)) / s; ge[x] = g0[x] / (1 + u * u) ** 2; } }
+          return (x) => bas(x).reduce((v, b, i) => v + b * k[i], 0); }, kf = kurve(); const eng = Math.max(1, Math.round(0.6 * m));
+        for (let x = 0; x < a; x++) { const y2 = kf(x); if (Math.abs(weg[x] - y2) > eng) weg[x] = klemm(Math.round(y2), r0, q - r0 - 1); }
+        const da = (x) => { let v = 0; for (let d = -1; d <= 1; d++) v = Math.max(v, K[(weg[x] + d) * a + x]); return v > 0.035 ? 1 : 0; }, anteil = (von, bis) => { let s = 0; for (let x = von; x < bis; x++) s += da(x); return s / (bis - von); }, e = Math.round(0.8 * m), rand = Math.round(6 * m);
+        if (anteil(e, a - e) < 0.8 || anteil(e, e + rand) < 0.75 || anteil(a - e - rand, a - e) < 0.75) break;
+        const tiefst = (von, bis) => { let s = 0; for (let x = von; x < bis; x++) { let lo = 1e9, hi = 1; for (let d = -r0 + 1; d < r0; d++) { const v = L[(weg[x] + d) * a + x]; if (v < lo) lo = v; if (v > hi) hi = v; } if (lo < 0.4 * hi) s++; } return s / (bis - von); }, gedruckt = tiefst(e, e + rand) > 0.5 || tiefst(a - e - rand, a - e) > 0.5;   // am freien Rand so dunkel wie Druckfarbe: Linie gehört zum Dokument
+        for (let x = 0; x < a; x++) for (let d = -d1 - 1; d <= d1 + 1; d++) K[(weg[x] + d) * a + x] = 0;
+        if (gedruckt) continue;
+        // fein: Lage je Abschnitt, dann Abdunklung je Abstand zur Linie
+        const R = Math.round(2.2 * mm), B = Math.round(4 * mm), nb = Math.ceil(A / B), lum = (x, y2) => { const p = ort(klemm(x | 0, 0, A - 1), klemm(y2 | 0, 0, Q - 1)); return px[p] * 0.3 + px[p + 1] * 0.59 + px[p + 2] * 0.11; }, med = (l) => l.sort((u, v) => u - v)[l.length >> 1];
+        const grob = (x) => { const v = klemm(x / f - 0.5, 0, a - 1.001), i = v | 0; return (weg[i] + (weg[i + 1] - weg[i]) * (v - i) + 0.5) * f; }, papier = (x) => { const g2 = grob(x), v = []; for (let d = R; d <= 2 * R; d += 3) v.push(lum(x, g2 - d), lum(x, g2 + d)); v.sort((u, w2) => u - w2); return v[(v.length * 0.8) | 0] || 1; };
+        const profil = (von, bis, lage) => { const xs = []; for (let x = Math.max(0, von); x < Math.min(A, bis); x += Math.max(2, Math.round((bis - von) / 90))) xs.push([x, papier(x), lage(x)]); const o = []; for (let d = -R; d <= R; d++) o.push(med(xs.map(([x, p, l]) => lum(x, l + d) / p))); return o; };
+        const lagen = []; for (let b = 0; b < nb; b++) { const P = profil((b - 2) * B, (b + 3) * B, grob); let s = 0, z = 1e-6; const tief = Math.min(...P.slice(Math.round(R - 0.9 * mm), Math.round(R + 0.9 * mm) + 1)); P.forEach((v, i) => { if (Math.abs(i - R) > 0.9 * mm) return; const g2 = Math.max(0, 1 - v - (1 - tief) * 0.5); s += g2 * (i - R); z += g2; }); lagen.push(s / z); }
+        const glatt = lagen.map((_, i) => med([lagen[i - 3], lagen[i - 2], lagen[i - 1], lagen[i], lagen[i + 1], lagen[i + 2], lagen[i + 3]].filter((v) => v !== undefined))), lage = (x) => { const v = klemm(x / B - 0.5, 0, nb - 1.001), i = v | 0, j = Math.min(nb - 1, i + 1); return grob(x) + glatt[i] + (glatt[j] - glatt[i]) * (v - i); };
+        const ganz = profil(0, A, lage); if (Math.min(...ganz) < 0.3 || Math.min(...ganz) > 0.97) continue;   // tiefschwarz über die ganze Breite: gedruckt, bleibt
+        const T = []; for (let b = 0; b < nb; b++) T.push(profil((b - 2.5) * B, (b + 3.5) * B, lage).map((v, i) => klemm(0.7 * v + 0.3 * ganz[i], 0.3, 1)));
+        // Rest für zitternde Stellen: im schmalen Band graue Bildpunkte, die waagrecht zusammenhängen (Knick), nicht aber Schrift und ihre Kanten
+        const BR = Math.round(1.1 * mm), nr2 = 2 * BR + 1, V = new Float32Array(A * nr2), oben = new Int32Array(A), blatt = new Float32Array(A), dunkel = 0.72 * Math.min(...ganz), rein = new Uint8Array(A * nr2);
+        for (let x = 0; x < A; x++) { oben[x] = Math.round(lage(x)) - BR; blatt[x] = x % 8 ? blatt[x - 1] : papier(x); for (let k = 0; k < nr2; k++) V[x * nr2 + k] = lum(x, oben[x] + k) / blatt[x]; }
+        const hw = Math.round(1.3 * mm); for (let k = 0; k < nr2; k++) for (let x = 0; x < A; x++) { const v = V[x * nr2 + k]; if (v < dunkel || v > 0.985) continue; let grau = 0, z = 0; for (let u = Math.max(0, x - hw); u <= Math.min(A - 1, x + hw); u += 2) { z++; const s = k + oben[x] - oben[u]; for (let d = -2; d <= 2; d++) { const e2 = klemm(s + d, 0, nr2 - 1); if (V[u * nr2 + e2] < 0.93) { grau++; break; } } } if (grau < 0.75 * z) continue;
+          let schrift = false; for (let u = Math.max(0, x - 2); u <= Math.min(A - 1, x + 2) && !schrift; u++) for (let d = -2; d <= 2; d++) if (V[u * nr2 + klemm(k + d, 0, nr2 - 1)] < dunkel) { schrift = true; break; } if (!schrift) rein[x * nr2 + k] = 1; }
+        for (let x = 0; x < A; x++) { const l = lage(x), v = klemm(x / B - 0.5, 0, nb - 1.001), i = v | 0, j = Math.min(nb - 1, i + 1), t = v - i, y0 = Math.ceil(l - R + 1), y1 = Math.floor(l + R - 1);
+          for (let y2 = Math.max(0, y0); y2 <= Math.min(Q - 1, y1); y2++) { const o = y2 - l + R, k = o | 0, g2 = o - k, w = (T[i][k] * (1 - g2) + T[i][k + 1] * g2) * (1 - t) + (T[j][k] * (1 - g2) + T[j][k + 1] * g2) * t, p = ort(x, y2); const kr = y2 - oben[x], w3 = kr >= 0 && kr < nr2 && rein[x * nr2 + kr] ? Math.min(w, V[x * nr2 + kr]) : w; if (w3 < 0.995) for (let c = 0; c < 3; c++) px[p + c] = Math.min(255, px[p + c] / w3); } }
+        zahl++;
+      }
+    }
+    return zahl;
+  }
+  const klemm = (v, a, b) => Math.min(b, Math.max(a, v));
+
   function verbessern(canvas, modus) {
     const W = canvas.width, H = canvas.height, g = canvas.getContext("2d", { willReadFrequently: true }), bild = g.getImageData(0, 0, W, H), d = bild.data, n = W * H, bg = papierkarte(d, W, H);
     const N = new Float32Array(n), C = new Float32Array(n);   // N: Helligkeit (1 = Papier), C: Farbigkeit
@@ -168,7 +253,7 @@
   // Tischkante, Blattschatten: was am Bildrand beginnt und im schmalen Randstreifen bleibt, wird weiß. Reicht es weiter hinein (Balken, Bild), bleibt es.
   function randreste(d, W, H) {
     const tief = Math.round(W * 0.035), start = Math.round(W * 0.008), n = W * H, m = new Uint8Array(n), dunkel = (p) => d[p * 4] < 236 || d[p * 4 + 1] < 236 || d[p * 4 + 2] < 236;
-    const seiten = [[(x, y) => y, 0], [(x, y) => H - 1 - y, 0], [(x, y) => x, 0], [(x, y) => W - 1 - x, 0]];
+    const nah = (x, y) => Math.min(x, y, W - 1 - x, H - 1 - y), seiten = [[nah], [nah], [nah], [nah]];   // Abstand zum nächsten Rand: Reste dürfen auch um die Ecke laufen
     seiten.forEach(([abstand], s) => { const L = s < 2 ? W : H, pos = (a, t) => s === 0 ? t * W + a : s === 1 ? (H - 1 - t) * W + a : s === 2 ? a * W + t : a * W + W - 1 - t;
       for (let a = 0; a < L; a++) for (let t = 0; t <= start; t++) { const p0 = pos(a, t); if (m[p0] || !dunkel(p0)) continue;
         const st = [p0], teil = []; let bleibt = false; m[p0] = 1;
@@ -310,5 +395,5 @@
     zeichnen();
   }
 
-  globalThis.KAMERA = { leinwand, bildLaden, eckenFinden, homographie, entzerren, verbessern, schraeglage, ocr, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
+  globalThis.KAMERA = { leinwand, bildLaden, eckenFinden, homographie, entzerren, verbessern, retusche, schraeglage, ocr, pdfBauen, jpegVon, eckenEditor, originalSeite, jpegInfo };
 })();

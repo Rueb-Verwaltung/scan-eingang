@@ -49,10 +49,10 @@ Eingang → „Dokument scannen“. Alles läuft auf dem Gerät und nur im Arbei
 | Datei | Inhalt |
 |---|---|
 | `scan-live.js` | Oberfläche: Live-Rahmen, Aufnahme nur per Knopf, Serie, Seitenübersicht, Ecken anpassen |
-| `scan-rechnen.js` | Rechenteil: Blatt finden (Kantenlinien und Papierfläche), Seitenverhältnis, gebogene Kanten und Textzeilen glätten |
+| `scan-rechnen.js` | Rechenteil: Blatt finden (Kantenlinien und Papierfläche), Seitenverhältnis, gebogene Kanten glätten, jede Textzeile einzeln gerade ziehen |
 | `scan-seite.js` | ein Foto → eine fertige Seite |
 | `scan-werker.js` | dasselbe im Hintergrund-Prozess, damit die Kamera flüssig bleibt |
-| `kamera.js` | Darstellung Farbe / S/W (jeder neue Scan beginnt mit Farbe: Papier weiß, Schrift satt, Farben bleiben), Texterkennung, PDF |
+| `kamera.js` | Darstellung Farbe / S/W (jeder neue Scan beginnt mit Farbe: Papier weiß, Schrift satt, Farben bleiben), Retusche (Finger am Rand, DIN-Lochung, Knicke; im Zweifel bleibt alles stehen), Texterkennung, PDF |
 
 Das PDF enthält nur die aufbereiteten Seiten mit Textebene. Die Originalfotos liegen unverändert im Unterordner „Original“ des bestätigten Ordners, mit demselben Namen wie das PDF („Name.jpg“, bei mehreren „Name - Foto 1.jpg“). Ging der Scan erst in den Eingang, ziehen die Fotos beim Ablegen mit um. Aufbereitet werden nur Form, Helligkeit und Farbe; Zeichen werden nie ergänzt. Ist ein Blatt nicht sicher erkannt, steht „Kanten prüfen“ an der Seite. Aufgenommen wird nur per Knopf, nie automatisch.
 Ohne Kamerafreigabe öffnet der Auslöser ersatzweise die Kamera-App; ob diese das Foto selbst speichert, bestimmt das Handy.
