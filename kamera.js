@@ -100,7 +100,7 @@
      1. Papierfarbe je Bildbereich schätzen und herausrechnen → Schatten, Falten, Lichtverlauf, Farbstich weg
      2. leicht schärfen  3. Tonkurve: Papier reinweiß, Schrift satt, Farben (Logo, Stempel, Unterschrift) bleiben
      4. Staubpunkte und Kantenreste entfernen  5. Schräglage gerade drehen
-     Es wird nur Helligkeit und Farbe verändert, nie ein Zeichen ergänzt. modus: digital | dokument (schwarzweiß) | farbe */
+     Es wird nur Helligkeit und Farbe verändert, nie ein Zeichen ergänzt. modus: digital (Farbe, Standard) | dokument (S/W) */
   function papierkarte(d, W, H) {   // Papierfarbe (R, G, B) in Kacheln zu 8 Bildpunkten
     const F = 8, w = Math.ceil(W / F), h = Math.ceil(H / F), n = w * h, k = [0, 1, 2].map(() => new Float32Array(n)), hell = new Float32Array(n);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = ((y / F) | 0) * w + ((x / F) | 0), p = (y * W + x) * 4, l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; if (l > hell[i]) { hell[i] = l; k[0][i] = d[p]; k[1][i] = d[p + 1]; k[2][i] = d[p + 2]; } }
@@ -145,25 +145,22 @@
     const N = new Float32Array(n), C = new Float32Array(n);   // N: Helligkeit (1 = Papier), C: Farbigkeit
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4, b = bg(x, y), R = Math.min(1.15, d[i] / b[0]), G = Math.min(1.15, d[i + 1] / b[1]), B = Math.min(1.15, d[i + 2] / b[2]);
       N[p] = 0.299 * R + 0.587 * G + 0.114 * B; C[p] = Math.max(R, G, B) - Math.min(R, G, B); d[i] = Math.min(255, R * 222); d[i + 1] = Math.min(255, G * 222); d[i + 2] = Math.min(255, B * 222); }
-    if (modus === "farbe") { for (let i = 0; i < n * 4; i++) { if (i % 4 === 3) continue; const v = d[i] / 222 / 0.95; d[i] = v >= 1 ? 255 : Math.pow(v, 1.2) * 255; } }
-    else {
-      // Wenig Licht: Bildrauschen auf dem Papier messen und vor dem Schärfen glätten, Schriftkanten bleiben
-      let zN = 0, sN = 0; for (let y = 2; y < H - 2; y += 5) for (let x = 2; x < W - 2; x += 5) { const p = y * W + x; if (N[p] < 0.75) continue; zN++; sN += Math.abs(N[p] - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W]) / 4); }
-      const koernig = zN && sN / zN > 0.022;
-      if (koernig) for (let lauf = 0; lauf < 2; lauf++) { const A = N.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x, a = A[p]; let s = a, z = 1; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (Math.abs(A[q] - a) < 0.24) { s += A[q]; z++; } N[p] = s / z; } }
-      const WEISS = koernig ? 0.76 : modus === "digital" ? 0.8 : 0.84, SCHWARZ = modus === "digital" ? 0.34 : 0.32, farbig = modus === "digital";
-      const T = new Uint8ClampedArray(n);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; let s = N[p];
-        if (x && y && x < W - 1 && y < H - 1) s += 0.7 * (s - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + s) / 9);   // Schärfen
-        const v = (s - SCHWARZ) / (WEISS - SCHWARZ); T[p] = v >= 1 ? 255 : v <= 0 ? 0 : Math.pow(v, 1.35) * 255; }
-      // Farbe über 3×3 gemittelt entscheiden: Farbsäume an schwarzer Schrift zählen nicht
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4; let a = 0;
-        if (farbig && C[p] > 0.1 && x && y && x < W - 1 && y < H - 1) { const c = (C[p] + C[p - 1] + C[p + 1] + C[p - W] + C[p + W]) / 5; a = Math.min(1, Math.max(0, (c - 0.13) / 0.12)); }
-        for (let c = 0; c < 3; c++) { let f = 0; if (a) { const v = d[i + c] / 222; f = v > 0.93 ? 255 : Math.pow(Math.max(0, (v - 0.04) / 0.89), 1.15) * 255; } d[i + c] = T[p] * (1 - a) + f * a; } }
-      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (d[p * 4 + 1] > 170) continue;   // Staub: einzelne dunkle Punkte
-        let nb = 0; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (d[q * 4 + 1] < 205) nb++; if (nb <= 1) d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = 255; }
-      randreste(d, W, H);
-    }
+    // Wenig Licht: Bildrauschen auf dem Papier messen und vor dem Schärfen glätten, Schriftkanten bleiben
+    let zN = 0, sN = 0; for (let y = 2; y < H - 2; y += 5) for (let x = 2; x < W - 2; x += 5) { const p = y * W + x; if (N[p] < 0.75) continue; zN++; sN += Math.abs(N[p] - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W]) / 4); }
+    const koernig = zN && sN / zN > 0.022;
+    if (koernig) for (let lauf = 0; lauf < 2; lauf++) { const A = N.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x, a = A[p]; let s = a, z = 1; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (Math.abs(A[q] - a) < 0.24) { s += A[q]; z++; } N[p] = s / z; } }
+    const WEISS = koernig ? 0.76 : modus === "digital" ? 0.8 : 0.84, SCHWARZ = modus === "digital" ? 0.34 : 0.32, farbig = modus === "digital";
+    const T = new Uint8ClampedArray(n);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; let s = N[p];
+      if (x && y && x < W - 1 && y < H - 1) s += 0.7 * (s - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + s) / 9);   // Schärfen
+      const v = (s - SCHWARZ) / (WEISS - SCHWARZ); T[p] = v >= 1 ? 255 : v <= 0 ? 0 : Math.pow(v, 1.35) * 255; }
+    // Farbe über 3×3 gemittelt entscheiden: Farbsäume an schwarzer Schrift zählen nicht
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4; let a = 0;
+      if (farbig && C[p] > 0.1 && x && y && x < W - 1 && y < H - 1) { const c = (C[p] + C[p - 1] + C[p + 1] + C[p - W] + C[p + W]) / 5; a = Math.min(1, Math.max(0, (c - 0.13) / 0.12)); }
+      for (let c = 0; c < 3; c++) { let f = 0; if (a) { const v = d[i + c] / 222; f = v > 0.93 ? 255 : Math.pow(Math.max(0, (v - 0.04) / 0.89), 1.15) * 255; } d[i + c] = T[p] * (1 - a) + f * a; } }
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (d[p * 4 + 1] > 170) continue;   // Staub: einzelne dunkle Punkte
+      let nb = 0; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (d[q * 4 + 1] < 205) nb++; if (nb <= 1) d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = 255; }
+    randreste(d, W, H);
     const r = Math.round(W * 0.006); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (y >= r && y < H - r && x === r) x = W - r; const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; }
     g.putImageData(bild, 0, 0);
     return begradigen(canvas);
