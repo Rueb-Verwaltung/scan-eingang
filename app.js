@@ -1145,7 +1145,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const nameVon = (t, i) => sichererName($(`[data-tn="${i}"]`, dlg).value.replace(/\s+/g, " ").trim() || t.name, t.name);
   const gewaehlt = () => teile.map((t, i) => ({ ...t, name: nameVon(t, i), i })).filter((t) => $(`[data-teil="${t.i}"]`, dlg).checked);
   const ordnerVon = (t) => { const f = $(`[data-tf="${t.i}"]`, dlg); return pfadSauber(!f.hidden && f.value.trim() ? f.value : feld.value); };
-  // C189: Jedes Dokument vor dem Ablegen ansehen; das Vollbild trägt den Namen, unter dem es gespeichert wird
+  // C190: Jedes Dokument vor dem Ablegen ansehen; das Vollbild trägt den Namen, unter dem es gespeichert wird
   const inhalt = (t) => t.art === "mail" ? OUTLOOK.emlDatei(m, emlName) : anhangHolen(m, t.anh);
   $$("[data-ansehen]", dlg).forEach((b) => {
     const t = teile[+b.dataset.ansehen], q = { name: t.art === "mail" ? emlName : t.anh.name, typ: t.anh?.contentType, holen: () => inhalt(t), titel: () => nameVon(t, +b.dataset.ansehen) };

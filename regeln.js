@@ -204,7 +204,7 @@
     const t = " " + katNorm((info.betreff || "") + " " + (info.text || "")) + " ";
     const beleg = info.beleg || null;
     let regel = KATALOG.find((k) => k.wort.test(t));
-    // C189: Ist ein Beleg ausgelesen, zählt er. Ein Stichwort irgendwo im Text („ohne Mahnung in Verzug“, „Azure-Gutschrift 0“,
+    // C190: Ist ein Beleg ausgelesen, zählt er. Ein Stichwort irgendwo im Text („ohne Mahnung in Verzug“, „Azure-Gutschrift 0“,
     // „Vertrag: 123“) macht daraus nichts anderes; Besonderes wie Mahnung oder Versicherung muss oben im Dokument stehen.
     if (beleg) {
       // Fußzeilen- und Kleingedrucktes-Wörter zählen auch im Kopf nicht („Finanzamt Musterstadt“, „ohne Mahnung in Verzug“)

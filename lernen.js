@@ -30,7 +30,7 @@ const LERNEN = (() => {
   }
   // In der Liste ist nur der Textanfang da; er reicht, um bei „WG:“ den ursprünglichen Absender zu finden
   const absenderVon = (m) => echterAbsender(m.body ? m : { ...m, body: { content: m.bodyPreview || "" } }, m.from?.emailAddress || {});
-  // C189: Selbst weitergeleitete Belege: Statt der eigenen Adresse zählt der Lieferant aus dem Beleg
+  // C190: Selbst weitergeleitete Belege: Statt der eigenen Adresse zählt der Lieferant aus dem Beleg
   const kurzName = (n) => nameOhneForm(n).replace(/\s+(?:Deutschland|Germany|Europe|Niederlassung.*|S\.? ?à.*)$/i, "").trim();
   function lieferant(b) {
     const w = klein(b?.lieferant); if (w.length < 3) return null;

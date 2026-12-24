@@ -232,7 +232,7 @@ const euerBlockHtml = (id) => `<section class="eu-block" data-eu-block hidden>
   <h3 class="post-abschnitt">Business: EÜR</h3>
   <label class="post-alle"><input type="checkbox" data-eu-an> In die EÜR eintragen</label>
   <div data-eu-felder hidden>${euerFelderHtml(id)}</div></section>`;
-// C189: Was der Beleg sonst noch hergibt. Leistungsdatum nur bei anderem Monat, Zukünftiges nimmt die EÜR nicht an
+// C190: Was der Beleg sonst noch hergibt. Leistungsdatum nur bei anderem Monat, Zukünftiges nimmt die EÜR nicht an
 function ausBelegFelder(b) {
   if (!b) return {};
   const h = heuteIso(), s = BELEG.schluessel(b), e = { nr: b.nr };

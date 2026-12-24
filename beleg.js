@@ -1,4 +1,4 @@
-/* Büro – Belege für die Buchhaltung auslesen (C189), ohne KI und nur auf dem Gerät.
+/* Büro – Belege für die Buchhaltung auslesen (C190), ohne KI und nur auf dem Gerät.
    Reihenfolge: 1. E-Rechnung (XML nach EN 16931: CII/ZUGFeRD oder UBL/XRechnung), einzeln oder im PDF eingebettet,
    2. Text des Dokuments mit Lage der Wörter (Beschriftung und Wert stehen oft in getrennten Spalten),
    3. Rechenprobe Netto + Umsatzsteuer = Brutto. Was nicht sicher ist, steht in „unsicher“, was auffällt in „hinweise“.
