@@ -5,7 +5,7 @@
    Dazu ein Stichwortkatalog (KATALOG): Dokumentart, Ordner, To-Do, Frist und Betrag – ganz ohne Claude.
    Claude bleibt Rückfall: ein Vorschlag von Claude ersetzt die Regel. */
 (function () {
-  const CACHE = "se.regeltext2";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
+  const CACHE = "se.regeltext3";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
   const MAX_TEXT = 6000;
   const norm = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9@.]+/g, " ").trim();
   const endung = (n) => (String(n).match(/\.[A-Za-z0-9]{2,5}$/) || [""])[0];
@@ -50,7 +50,8 @@
     }
     return pdfjs;
   }
-  async function pdfText(url) {
+  // Text der ersten Seiten für die Regeln, dazu der ausgelesene Beleg (beleg.js) aus allen Seiten
+  async function pdfLesen(url, wahl) {
     await pdfBibliothek();
     const doc = await pdfjs.getDocument({ ...(typeof url === "string" ? { url } : { data: url }), isEvalSupported: false }).promise;
     let text = "";
@@ -58,8 +59,10 @@
       const seite = await (await doc.getPage(i)).getTextContent();
       text += seite.items.map((x) => x.str + (x.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+/g, " ") + "\n";
     }
+    let beleg = null;
+    try { beleg = await BELEG.ausPdf(doc, wahl); } catch (e) { console.warn("Beleg", e); }
     doc.destroy();
-    return text.slice(0, MAX_TEXT);
+    return { text: text.slice(0, MAX_TEXT), beleg };
   }
   // C145: Textteil einer .eml entschlüsseln (Quoted-Printable, Base64, Zeichensatz); reiner Text vor HTML
   function mimeText(roh, tiefe = 0) {
@@ -100,7 +103,7 @@
     const url = await downloadUrl(d.id); if (!url) return null;
     let erg;
     if (e === ".eml") { const roh = await (await fetch(url)).text(); erg = emlText(roh.slice(0, 60000)); }
-    else erg = { text: await pdfText(url) };
+    else erg = await pdfLesen(url);
     // Cache klein halten: nur die letzten 40 Dateien
     const ids = Object.keys(cache); if (ids.length > 40) delete cache[ids[0]];
     cache[d.id] = erg; try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch {}
@@ -199,17 +202,29 @@
   // Katalog anwenden: gibt Art, To-Do, Frist, Betrag zurück (oder null)
   function erkennen(info, belegDatum) {
     const t = " " + katNorm((info.betreff || "") + " " + (info.text || "")) + " ";
-    const regel = KATALOG.find((k) => k.wort.test(t));
+    const beleg = info.beleg || null;
+    let regel = KATALOG.find((k) => k.wort.test(t));
+    // C189: Ist ein Beleg ausgelesen, zählt er. Ein Stichwort irgendwo im Text („ohne Mahnung in Verzug“, „Azure-Gutschrift 0“,
+    // „Vertrag: 123“) macht daraus nichts anderes; Besonderes wie Mahnung oder Versicherung muss oben im Dokument stehen.
+    if (beleg) {
+      // Fußzeilen- und Kleingedrucktes-Wörter zählen auch im Kopf nicht („Finanzamt Musterstadt“, „ohne Mahnung in Verzug“)
+      const kopf = " " + katNorm((info.betreff || "") + " " + String(info.text || "").slice(0, 500)).replace(/\b(?:ohne|keine[rn]?|nach) (?:\w+ ){0,2}mahnung(?:en)?\b|\b(?:finanzamt|festsetzung|bescheid|versicherung|police|kontostand|nebenkosten|betriebskosten)\b/g, " ") + " ";
+      regel = (beleg.art === "rechnung" && KATALOG.find((k) => !/^(gutschrift|rechnung|vertrag|kuendigung|angebot|lieferschein|preiserhoehung)$/.test(k.id) && k.wort.test(kopf))) || KATALOG.find((k) => k.id === beleg.art);
+    }
     if (!regel) return null;
-    const betrag = ["rechnung", "mahnung", "nebenkosten", "gutschrift"].includes(regel.id) ? betragIn(t) : null;
+    const betrag = beleg ? (beleg.euro === null ? null : Math.abs(beleg.euro)) : ["rechnung", "mahnung", "nebenkosten", "gutschrift"].includes(regel.id) ? betragIn(t) : null;
     let frist = null, todo = null, hinweis = "", fristImText = false;
     if (regel.einspruch && belegDatum) {
       // Bekanntgabe am 4. Tag nach Aufgabe zur Post (§ 122 Abs. 2 Nr. 1 AO, seit 2025), Einspruch 1 Monat (§ 355 Abs. 1 AO)
       frist = werktag(plusMonat(werktag(plusTage(belegDatum, 4))));
       todo = regel.todo;
       hinweis = "Frist geschätzt: Bekanntgabe 4 Tage nach Bescheiddatum (§ 122 Abs. 2 AO) + 1 Monat (§ 355 AO). Maßgeblich ist die Rechtsbehelfsbelehrung.";
+    } else if (regel.id === "rechnung" && beleg?.zahlung.bezahlt) {
+      hinweis = `Laut Beleg schon bezahlt${beleg.zahlung.datum ? ` am ${beleg.zahlung.datum.split("-").reverse().join(".")}` : ""}.`;
+    } else if (regel.id === "rechnung" && beleg?.zahlung.auto && beleg.zahlung.art !== "Lastschrift") {
+      hinweis = `Wird automatisch abgebucht (${beleg.zahlung.art}), es ist nichts zu überweisen.`;
     } else if (regel.todo) {
-      const f = faelligIn(t, belegDatum); fristImText = !!f;
+      const f = beleg?.faellig ? { frist: beleg.faellig, grund: "laut Schreiben" } : faelligIn(t, belegDatum); fristImText = !!f;
       if (regel.id === "rechnung" && lastschrift(t) && !/(mahnung|ruckstand)/.test(t)) {
         todo = "Abbuchung kontrollieren"; frist = f ? f.frist : (belegDatum ? plusTage(belegDatum, 14) : ""); hinweis = "Wird per Lastschrift eingezogen – nur Kontoauszug prüfen.";
       } else {
@@ -236,6 +251,8 @@
 
   function vorschlag(d, info, gelernt, ordnerListe) {
     if (!info || !gelernt) return null;
+    const beleg = info.beleg !== undefined ? info.beleg : info.von ? null : BELEG.ausText(info.text);
+    info = { ...info, beleg };
     const t = " " + norm(info.text) + " ", von = norm(info.von);
     let treffer = null;
     // 1. E-Mail-Adresse oder Domain, die schon einmal abgelegt wurde (Post → „In OneDrive ablegen“)
@@ -252,11 +269,12 @@
       }
       if (best) treffer = { ...best, grund: "Absender" };
     }
-    const datum = info.belegtag || datumAus(info, d);
+    const datum = info.belegtag || (beleg && !beleg.unsicher.includes("datum") && beleg.datum) || datumAus(info, d);
     const kat = erkennen(info, datum);
     if (!treffer && !kat) return null;
-    const absender = treffer ? treffer.absender : absenderRaten(info);
-    const art = (treffer && treffer.art) || (kat && kat.art) || "";
+    const absender = treffer ? treffer.absender : (!info.von && beleg?.lieferant) || absenderRaten(info);
+    // Rechnung oder Gutschrift steht im Beleg; das zuletzt Gelernte gilt nur für andere Arten
+    const art = beleg && /^[RG]?$/.test((treffer && treffer.art) || "") && kat ? kat.art : (treffer && treffer.art) || (kat && kat.art) || "";
     const ordnerKat = kat ? ordnerFuer(kat.regel.ordner, ordnerListe) : "";
     const zielordner = (treffer && treffer.ordner) || ordnerKat;
     const roh = (treffer && treffer.thema) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
@@ -273,7 +291,7 @@
     if (kat && kat.hinweis) teile.push(kat.hinweis);
     return {
       id: d.id, datei: d.name, quelle: "regel", datum, absender, art, person, betrag: kat ? kat.betrag : null, typ: kat ? kat.regel.id : "", typName: kat ? kat.regel.name : "", fachhinweis: (kat && kat.hinweis) || "",
-      dateiname, zielordner, zweitordner: (treffer && treffer.zweitordner) || "", todo: todo || null, gelernt: !!treffer, fristImText: !!(kat && kat.fristImText),
+      dateiname, zielordner, zweitordner: (treffer && treffer.zweitordner) || "", todo: todo || null, beleg, gelernt: !!treffer, fristImText: !!(kat && kat.fristImText),
       sicherheit: treffer && kat ? "hoch" : "mittel", dringend: kat ? kat.dringend : false,
       empfehlung: teile.join(" "),
       hinweis: `Vorschlag aus ${[treffer && `euren Ablagen (${treffer.grund} „${treffer.absender}“)`, kat && `dem Stichwortkatalog (${kat.regel.name})`].filter(Boolean).join(" und ")}, ohne Claude. Claude kann bei Bedarf nachprüfen.`,
@@ -286,7 +304,7 @@
   const ZITAT = /^\s*(?:-{2,}\s*(?:urspr|original|weitergeleitet)|_{10,}|am .{5,120} schrieb|von: .+|from: .+|on .{5,120} wrote:|>)/im;
   const ohneZitat = (s) => { const t = String(s || ""), m = ZITAT.exec(t); return m && t.slice(0, m.index).trim().length > 20 ? t.slice(0, m.index) : t; };
   const BEIPACK = /(\bagb\b|bedingungen|datenschutz|widerruf|merkblatt|informationsblatt|flyer|prospekt)/i;
-  async function mail(m, anhaenge, holen, gelernt, ordnerListe) {
+  async function mail(m, anhaenge, holen, gelernt, ordnerListe, bildLesen = null) {
     const abs = (m.from && m.from.emailAddress) || {}, von = `${abs.name || ""} <${abs.address || ""}>`;
     const basis = { von, betreff: m.subject || "", datum: m.receivedDateTime };
     const tag = String(m.receivedDateTime || "").slice(0, 10);
@@ -295,22 +313,42 @@
     const eigen = vorschlag({ id: m.id, name: "x.eml", createdDateTime: m.receivedDateTime }, { ...basis, text: text.slice(0, MAX_TEXT), belegtag: tag }, gelernt, ordnerListe);
     // Eine IBAN allein (Signatur) macht aus einer Mail noch keine Rechnung
     const schwach = eigen && eigen.typ === "rechnung" && !eigen.gelernt && !/(rechnung|zahlbar|fällig|überweis)/i.test(`${m.subject || ""} ${text}`);
-    const namen = {}, belege = [], texte = {}; let ungelesen = 0;
+    const namen = {}, belege = [], texte = {}, ausgelesen = {}; let ungelesen = 0;
     const pdfs = (anhaenge || []).filter((a) => /\.pdf$/i.test(a.name) || /pdf/i.test(a.contentType || "")).filter((a) => !BEIPACK.test(String(a.name).replace(/_/g, " ")));
-    for (const [i, a] of pdfs.entries()) {
+    // Erst alles lesen, dann zusammenführen: E-Rechnung (XML) neben dem PDF, Euro-Betrag im Zahlungsbeleg neben der Dollar-Rechnung
+    const xml = (anhaenge || []).filter((a) => /\.xml$/i.test(a.name) && (a.size || 0) < 5e6).slice(0, 4), fotos = bildLesen ? (anhaenge || []).filter((a) => /\.(jpe?g|png|webp)$/i.test(a.name) && !a.isInline).slice(0, 3) : [];
+    for (const a of xml) { try { const b = BELEG.ausXml(await (await holen(a)).text()); if (b) ausgelesen[a.id] = b; } catch (e) { console.warn("E-Rechnung", a.name, e); } }
+    for (const [i, a] of [...pdfs, ...fotos].entries()) {
       if (i >= 4 || (a.size || 0) > 10e6) { ungelesen++; continue; }
       try {
-        const text = await pdfText(new Uint8Array(await (await holen(a)).arrayBuffer()));
-        if (text.trim().length < 20) { ungelesen++; continue; }   // Bild-PDF ohne Textebene
-        texte[a.id] = text;
-        const v = vorschlag({ id: a.id, name: a.name, createdDateTime: m.receivedDateTime }, { ...basis, betreff: "", thema: m.subject || "", text }, gelernt, ordnerListe);
-        if (v) { belege.push({ ...v, anhang: a.name }); if (!Object.values(namen).includes(v.dateiname)) namen[a.id] = v.dateiname; }
+        const foto = fotos.includes(a), blob = await holen(a);
+        let erg = foto ? { text: "", beleg: null } : await pdfLesen(new Uint8Array(await blob.arrayBuffer()), { absender: von });
+        if (erg.text.trim().length < 20 && !erg.beleg) { if (!bildLesen) { ungelesen++; continue; } erg = await bildLesen(blob, a); if (erg.text.trim().length < 20) { if (!foto) ungelesen++; continue; } }   // Bild-PDF ohne Textebene
+        texte[a.id] = erg.text; if (erg.beleg) ausgelesen[a.id] = erg.beleg;
       } catch (e) { ungelesen++; console.warn("Regel Anhang", a.name, e); }
     }
+    const lx = xml.filter((a) => ausgelesen[a.id]), lp = [...pdfs, ...fotos].filter((a) => ausgelesen[a.id]);
+    for (const a of lp) {
+      const p = ausgelesen[a.id], x = lx.find((y) => ausgelesen[y.id].nr === p.nr) || (lx.length === 1 && lp.length === 1 && Math.abs(Math.abs(ausgelesen[lx[0].id].betrag) - Math.abs(p.betrag)) < 0.06 ? lx[0] : null);
+      if (x) ausgelesen[a.id] = ausgelesen[x.id] = BELEG.verbinden(ausgelesen[x.id], p);
+    }
+    const textBeleg = Object.values(ausgelesen).some((b) => b.euro === null) ? BELEG.ausText(text) : null;
+    for (const b of Object.values(ausgelesen)) if (b.euro === null && b.art === "rechnung") {   // „Charged €18.50 using 1 USD = …“ steht oft nur in der Mail
+      const e = BELEG.euroIn(text); if (e && BELEG.betraege(text).some((x) => Math.abs((x.wert ?? x) - Math.abs(b.betrag)) < 0.005)) { b.euro = e; b.unsicher = b.unsicher.filter((u) => u !== "betrag"); b.hinweise = b.hinweise.filter((h) => !/^Rechnung in /.test(h)); b.zahlung = { ...b.zahlung, art: b.zahlung.art || "Karte", bezahlt: true }; }
+    }
+    for (const b of Object.values(ausgelesen)) if (b.euro === null) {
+      const q = [...Object.values(ausgelesen), textBeleg].find((y) => y && y !== b && y.euro !== null && y.waehrung === b.waehrung && Math.abs(y.betrag) === Math.abs(b.betrag));
+      if (q) { b.euro = Math.abs(q.euro) * Math.sign(b.betrag); b.unsicher = b.unsicher.filter((u) => u !== "betrag"); b.hinweise = b.hinweise.filter((h) => !/^Rechnung in /.test(h)); if (q.zahlung.bezahlt) b.zahlung = q.zahlung; }
+    }
+    for (const a of [...lx.filter((x) => !lp.some((p) => ausgelesen[p.id] === ausgelesen[x.id])), ...pdfs, ...fotos]) {
+      if (texte[a.id] === undefined && !ausgelesen[a.id]) continue;
+      const v = vorschlag({ id: a.id, name: a.name, createdDateTime: m.receivedDateTime }, { ...basis, betreff: "", thema: m.subject || "", text: texte[a.id] || "", beleg: ausgelesen[a.id] || null }, gelernt, ordnerListe);
+      if (v) { belege.push({ ...v, anhang: a.name }); if (!Object.values(namen).includes(v.dateiname)) namen[a.id] = v.dateiname; }
+    }
     // Vorrang: Beleg mit echter Frist, dann Beleg mit Aufgabe, dann die Mail selbst
-    const wert = (v) => (v.todo ? 2 : 0) + (v.fristImText ? 2 : 0) + (v.betrag ? 1 : 0) + (v.anhang ? 0.5 : 0);
+    const wert = (v) => (v.todo ? 2 : 0) + (v.fristImText ? 2 : 0) + (v.betrag ? 1 : 0) + (v.beleg ? 3 : 0) + (v.anhang ? 0.5 : 0);
     const haupt = [...belege, schwach ? null : eigen].filter(Boolean).sort((x, y) => wert(y) - wert(x))[0] || null;
-    return { haupt, namen, ungelesen, texte };
+    return { haupt, namen, ungelesen, texte, belege: ausgelesen };
   }
 
   // Für alle Scans ohne Claude-Vorschlag: Regelvorschläge erzeugen (nacheinander, damit das Handy nicht stockt)
@@ -325,5 +363,5 @@
     return erg;
   }
 
-  window.REGELN = { pdfBibliothek, textVon, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG };
+  window.REGELN = { pdfBibliothek, textVon, lernen, vorschlag, anwenden, mail, zerlegeName, emlText, datumAus, erkennen, ordnerFuer, KATALOG, BEIPACK };
 })();

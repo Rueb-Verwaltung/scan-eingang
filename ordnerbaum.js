@@ -139,14 +139,17 @@ const BAUM = (() => {
     return teile.length === 1 ? $(`[data-tn="${teile[0]}"]`, form) : null;
   }
   // Baum unter ein Ordnerfeld hängen; offen = sofort zeigen, sonst hinter einem Knopf (z. B. zweiter Ordner)
-  function anhaengen(inp, nach, offen = true) {
+  // ansicht „ordner“ (C189): wie im OneDrive ein Ordner nach dem anderen, mit Weg nach oben, Unterordnern und Dateien
+  function anhaengen(inp, nach, offen = true, ansicht = inp.dataset.ansicht || "baum") {
     const box = document.createElement("div"); box.className = "ordner-wahl";
     box.innerHTML = `${offen ? "" : `<button type="button" class="knopf-klein ob-auf" aria-expanded="false">Ordner auswählen ›</button>`}
       <div class="ob"${offen ? "" : " hidden"}><p class="ob-info" role="status" hidden></p><div class="ob-baum" role="group" aria-label="Ordner im OneDrive"><p class="leise">Ordner werden gelesen …</p></div><div class="ob-dateien" hidden></div></div>`;
     nach.after(box);
     const feld = $(".ob", box), baum = $(".ob-baum", box), info = $(".ob-info", box), dateien = $(".ob-dateien", box), auf = $(".ob-auf", box);
     const aufgeklappt = new Set();
-    let gewaehlt = null, lauf = 0, gestartet = false;
+    if (ansicht === "ordner") feld.classList.add("ob-einzeln");
+    let gewaehlt = null, lauf = 0, gestartet = false, hier = "", alleDateien = false;
+    const WENIGE = 5;
     const sagen = (t) => { info.textContent = t || ""; info.hidden = !t; };
     let dateiLauf = 0;
     async function dateienZeigen(da = true) {
@@ -160,9 +163,10 @@ const BAUM = (() => {
       if (!liste.length) { dateien.innerHTML = `${kopf}</p><p class="leise">Noch keine Dateien.</p>`; return; }
       liste = [...liste].sort((a, b) => dateiZeit(b).localeCompare(dateiZeit(a)) || a.name.localeCompare(b.name, "de", { numeric: true }));
       dateien.innerHTML = `${kopf} (${liste.length}) <small>Antippen übernimmt den Namen als Vorlage</small></p>
-        <ul class="ob-dateiliste">${liste.slice(0, MAX_DATEIEN).map((d) => `<li><button type="button" class="ob-datei" data-ob-datei="${esc(d.name)}">${esc(d.name)}</button></li>`).join("")}</ul>${liste.length > MAX_DATEIEN ? `<p class="leise">Die neuesten ${MAX_DATEIEN} werden gezeigt.</p>` : ""}`;
+        <ul class="ob-dateiliste">${liste.slice(0, ansicht === "ordner" && !alleDateien ? WENIGE : MAX_DATEIEN).map((d) => `<li><button type="button" class="ob-datei" data-ob-datei="${esc(d.name)}">${esc(d.name)}</button></li>`).join("")}</ul>${ansicht === "ordner" && !alleDateien && liste.length > WENIGE ? `<button type="button" class="ob-mehr" data-ob-alle>Alle ${liste.length} Dateien zeigen</button>` : liste.length > MAX_DATEIEN ? `<p class="leise">Die neuesten ${MAX_DATEIEN} werden gezeigt.</p>` : ""}`;
     }
     dateien.addEventListener("click", (e) => {
+      if (e.target.closest("[data-ob-alle]")) { alleDateien = true; dateienZeigen(); return; }
       const kn = e.target.closest("[data-ob-datei]"); if (!kn) return;
       const ziel = namensFeld(inp);
       if (!ziel) { status("Bitte genau einen Teil anhaken, dann lässt sich der Name übernehmen.", true); return; }
@@ -184,9 +188,18 @@ const BAUM = (() => {
       }));
       return `<ul>${teile.join("")}</ul>`;
     }
+    async function einOrdner() {
+      let liste = await kinder(hier);
+      while (!liste && hier) { hier = hier.split("/").slice(0, -1).join("/"); liste = await kinder(hier); }
+      const teile = hier.split("/").filter(Boolean), da = ordnerKlein(hier) === gewaehlt && hier;
+      const weg = ["", ...teile].slice(0, teile.length ? -1 : 1).map((n, i) => `<button type="button" data-ob="${esc(teile.slice(0, i).join("/"))}">${esc(n || "OneDrive")}</button>`).join(`<span aria-hidden="true">›</span>`);
+      return `${teile.length ? `<nav class="ob-weg" aria-label="Übergeordnete Ordner">${weg}</nav>` : ""}
+        <div class="ob-zeile ob-hier${da ? " gewaehlt" : ""}"><span class="ob-name" ${da ? 'aria-current="true"' : ""}>${ic("ordner")}<span>${esc(teile.at(-1) || "OneDrive")}</span>${da ? "<small>Ablage hier</small>" : ""}</span></div>
+        ${liste?.length ? `<ul>${liste.map((o) => `<li><div class="ob-zeile"><button type="button" class="ob-name" data-ob="${esc(hier ? `${hier}/${o.name}` : o.name)}">${ic("ordner")}<span>${esc(o.name)}</span><svg class="ob-rein" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div></li>`).join("")}</ul>` : hier ? "" : `<p class="leise">Keine Ordner gefunden.</p>`}`;
+    }
     async function zeichnen(hin = false) {
       const nr = ++lauf; let html;
-      try { html = await ebene("", 0); } catch (e) { if (nr === lauf) baum.innerHTML = `<p class="leise">Ordner konnten nicht gelesen werden. <button type="button" class="knopf-klein" data-ob-neu>Nochmal</button></p>`; return; }
+      try { html = ansicht === "ordner" ? await einOrdner() : await ebene("", 0); } catch (e) { if (nr === lauf) baum.innerHTML = `<p class="leise">Ordner konnten nicht gelesen werden. <button type="button" class="knopf-klein" data-ob-neu>Nochmal</button></p>`; return; }
       if (nr !== lauf) return;
       const a = document.activeElement, fokus = baum.contains(a) ? (a.dataset.ob !== undefined ? `[data-ob="${CSS.escape(a.dataset.ob)}"]` : a.dataset.obKlapp !== undefined ? `[data-ob-klapp="${CSS.escape(a.dataset.obKlapp)}"]` : "") : "";
       const oben = baum.scrollTop;
@@ -201,11 +214,12 @@ const BAUM = (() => {
       if (gestartet && ordnerKlein(ziel) === (gewaehlt ?? "")) return;
       gestartet = true; gewaehlt = ordnerKlein(ziel); sagen(""); let da = true;
       const teile = ziel.split("/").filter(Boolean);
+      hier = ziel; alleDateien = false;
       try {
         const ebenen = await Promise.all(teile.map((_, i) => kinder(teile.slice(0, i).join("/"))));
         if (gewaehlt !== ordnerKlein(ziel)) return;
         for (let i = 0; i < teile.length; i++) {
-          if (!ebenen[i]?.some((o) => o.name.toLowerCase() === teile[i].toLowerCase())) { sagen(`„${teile[i]}“ gibt es ${i ? `in „${teile[i - 1]}“` : "im OneDrive"} nicht.`); da = false; break; }
+          if (!ebenen[i]?.some((o) => o.name.toLowerCase() === teile[i].toLowerCase())) { sagen(`„${teile[i]}“ gibt es ${i ? `in „${teile[i - 1]}“` : "im OneDrive"} nicht.`); da = false; hier = teile.slice(0, i).join("/"); break; }
           if (i < teile.length - 1) aufgeklappt.add(ordnerKlein(teile.slice(0, i + 1).join("/")));
         }
       } catch { /* zeichnen meldet die Störung */ }
@@ -228,6 +242,12 @@ const BAUM = (() => {
       if (inp.readOnly) return;
       const p = kn.dataset.ob, k = ordnerKlein(p), schon = k === gewaehlt;
       gewaehlt = k; sagen("");
+      if (ansicht === "ordner") {   // hineingehen heißt auswählen
+        hier = p; alleDateien = false;
+        inp.value = p; inp.dispatchEvent(new Event("input", { bubbles: true }));
+        dateienZeigen(!!p); zeichnen().then(() => { if (box.getBoundingClientRect().top < 0) box.scrollIntoView({ block: "start" }); });
+        return;
+      }
       if (!schon) { inp.value = p; inp.dispatchEvent(new Event("input", { bubbles: true })); dateienZeigen(); }
       if (schon || !aufgeklappt.has(k)) klappen(p); else zeichnen();
     });

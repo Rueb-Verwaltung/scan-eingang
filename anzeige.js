@@ -34,9 +34,9 @@ const ANZEIGE = (() => {
   });
 
   // Vorschau in „box“: erste Seite, Seitenzahl. Antippen öffnet das Vollbild.
-  async function vorschau(box, { name, typ, holen, extern, id }) {
+  async function vorschau(box, { name, typ, holen, extern, id, titel }) {
     const a = art(name, typ), flaeche = box.querySelector(".dv-bild"), text = box.querySelector(".dv-text");
-    box.addEventListener("click", () => vollbild({ name, typ, holen, extern, id }));
+    box.addEventListener("click", () => vollbild({ name, typ, holen, extern, id, titel: titel?.() }));   // titel(): aktueller Dateiname
     if (laeuft(name, typ)) { text.textContent = "Antippen zum Abspielen"; return; }
     try {
       if (!a) { text.textContent = "Keine Vorschau für dieses Format – antippen zum Öffnen"; return; }

@@ -16,7 +16,7 @@ const LERNEN = (() => {
   function artVon(m) {
     const b = String(m?.subject || "").toLowerCase();
     if (/mahnung|zahlungserinnerung|payment (?:failed|overdue)|past due/.test(b)) return "mahnung";
-    if (/(?<!be)rechnung|invoice|\breceipt\b|\bbeleg|quittung|gutschrift|credit note|zahlungsbest(?:ä|ae)tigung/.test(b)) return "beleg";
+    if (/(?<!be)rechnung|invoice|\breceipt\b|\bbeleg|quittung|gutschrift|credit note|\brg\b|zahlungsbest(?:ä|ae)tigung/.test(b)) return "beleg";
     return "sonst";
   }
   // „mail.anthropic.com“ → „anthropic“; bei Zahlungsdiensten (Stripe …) zählt der Anbietername, bei Freemail die Adresse
@@ -30,7 +30,16 @@ const LERNEN = (() => {
   }
   // In der Liste ist nur der Textanfang da; er reicht, um bei „WG:“ den ursprünglichen Absender zu finden
   const absenderVon = (m) => echterAbsender(m.body ? m : { ...m, body: { content: m.bodyPreview || "" } }, m.from?.emailAddress || {});
+  // C189: Selbst weitergeleitete Belege: Statt der eigenen Adresse zählt der Lieferant aus dem Beleg
+  const kurzName = (n) => nameOhneForm(n).replace(/\s+(?:Deutschland|Germany|Europe|Niederlassung.*|S\.? ?à.*)$/i, "").trim();
+  function lieferant(b) {
+    const w = klein(b?.lieferant); if (w.length < 3) return null;
+    const bekannt = Object.entries(S.status?.gewohnheiten || {}).filter(([k, g]) => k.endsWith("|beleg") && !k.includes("@") && w.includes(k.split("|")[0]) && g.letzte?.length).sort((x, y) => y[0].length - x[0].length)[0];
+    if (bekannt) { const id = bekannt[0].split("|")[0]; return { id, wort: id, name: bekannt[1].vorlage?.rest || bekannt[1].name }; }
+    const name = kurzName(b.lieferant); return klein(name).length > 2 ? { id: klein(name), wort: klein(name), name } : null;
+  }
   function schluessel(m, absender = absenderVon(m)) {
+    if (absender?.lieferant) return { art: "beleg", wer: absender.lieferant, id: `${absender.lieferant.id}|beleg` };
     const w = anbieter(absender); if (!w) return null;
     const art = artVon(m);
     return { art, wer: w, id: art === "sonst" ? `${String(absender.address).toLowerCase()}|sonst` : `${w.id}|${art}` };
@@ -140,17 +149,19 @@ const LERNEN = (() => {
     return "";
   }
   // texte: Anhang-Kennung → Text des PDFs. Ergebnis: Anhang-Kennung → Name (nur für PDFs, nur bei bekanntem Format)
-  function belegNamen(m, anhaenge, texte, v, wer) {
-    const muster = v?.vorlage || (artVon(m) === "beleg" && Object.values(S.status?.gewohnheiten || {}).some((g) => g.vorlage?.betrag) && wer ? { betrag: true, rest: wer.name } : null);
-    if (!muster) return {};
-    const pdfs = (anhaenge || []).filter((a) => /\.pdf$/i.test(a.name) && texte?.[a.id]), quittung = (a) => /receipt|quittung|zahlungsbeleg/i.test(a.name), erg = {}, weg = new Set();
+  function belegNamen(m, anhaenge, texte, v, wer, belege = {}, weitergeleitet = false) {
+    const muster = v?.vorlage || ((artVon(m) === "beleg" || Object.keys(belege).length) && Object.values(S.status?.gewohnheiten || {}).some((g) => g.vorlage?.betrag) && wer ? { betrag: true, rest: wer.name } : null), eigen = (b) => weitergeleitet && b && !b.unsicher.includes("lieferant") && kurzName(b.lieferant) ? { betrag: true, rest: kurzName(b.lieferant) } : null;
+    const pdfs = (anhaenge || []).filter((a) => (/\.pdf$/i.test(a.name) && texte?.[a.id]) || (belege[a.id] && /\.(?:jpe?g|png|webp)$/i.test(a.name))), quittung = (a) => /receipt|quittung|zahlungsbeleg/i.test(a.name), erg = {}, weg = new Set();
     for (const a of pdfs.slice().sort((x, y) => quittung(x) - quittung(y))) {
-      const t = texte[a.id], betrag = muster.betrag ? betragAus(t) : "";
-      const gut = /gutschrift|credit note/i.test(`${m.subject || ""} ${t.slice(0, 250)}`);
+      const b = belege[a.id], art = muster || eigen(b); if (!art) continue;
+      const t = texte[a.id] || "", betrag = !art.betrag ? "" : b ? Math.abs(b.betrag).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + ({ EUR: "€", USD: "$", GBP: "£" }[b.waehrung] || b.waehrung) : betragAus(t);
+      const gut = b ? b.art === "gutschrift" : /gutschrift|credit note/i.test(`${m.subject || ""} ${t.slice(0, 250)}`);
       const zusatz = quittung(a) && pdfs.length > 1 ? " Zahlungsbeleg" : "";
-      const n = sichererName(`${datumAus(t) || String(m.receivedDateTime || "").slice(0, 10)} ${gut ? "G" : "R"} ${betrag ? betrag + " " : ""}${muster.rest}${zusatz}.pdf`, "x.pdf");
+      const n = sichererName(`${(b && !b.unsicher.includes("datum") && b.datum) || datumAus(t) || String(m.receivedDateTime || "").slice(0, 10)} ${gut ? "G" : "R"} ${betrag ? betrag + " " : ""}${art.rest}${zusatz}${/\.[a-z]+$/i.exec(a.name)[0].toLowerCase()}`, a.name);
       if (!weg.has(n)) { weg.add(n); erg[a.id] = n; }
     }
+    // Die E-Rechnung heißt wie ihr PDF
+    for (const a of (anhaenge || []).filter((x) => /\.xml$/i.test(x.name) && belege[x.id])) { const p = pdfs.find((x) => belege[x.id] === belege[a.id]); if (p && erg[p.id]) erg[a.id] = erg[p.id].replace(/\.pdf$/i, ".xml"); }
     return erg;
   }
 
@@ -201,5 +212,5 @@ const LERNEN = (() => {
       catch (e) { fehler(e); }
     }));
   }
-  return { text, symbol: (v) => SYMBOL[v.tu], artVon, anbieter, vorlageAus, betragAus, datumAus, eintragen, merken, fuer, grund, text, knopf, nachschlagen, belegNamen, weiterleiten, gesendet, mehrHtml, binden };
+  return { lieferant, text, symbol: (v) => SYMBOL[v.tu], artVon, anbieter, vorlageAus, betragAus, datumAus, eintragen, merken, fuer, grund, text, knopf, nachschlagen, belegNamen, weiterleiten, gesendet, mehrHtml, binden };
 })();

@@ -575,6 +575,27 @@ details.anleitung[open] > summary .pfeil { transform: rotate(90deg); }
 .ob-datei { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-top: 1px solid var(--linie, rgba(127,127,127,.2)); background: none; color: var(--text); font: inherit; font-size: 14px; line-height: 1.3; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .ob-datei:focus-visible { outline: 2px solid var(--akzent); outline-offset: -2px; }
 .teil-ordner .ordner-wahl { padding: 6px 0 4px; }
+/* C189: Ordner für Ordner statt Baum, ohne eigenes Rollfenster */
+.ob-einzeln .ob-baum, .ob-einzeln .ob-dateiliste { max-height: none; overflow: visible; }
+.ob-weg { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; padding: 2px 6px; color: var(--text-2); }
+.ob-weg button { min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-decoration: underline; text-decoration-color: var(--linie); text-underline-offset: 3px; cursor: pointer; }
+.ob-weg button:focus-visible { outline: 2px solid var(--akzent); outline-offset: -2px; }
+.ob-einzeln .ob-name { padding-left: 12px; }
+.ob-einzeln ul .ob-zeile { border-top: 1px solid var(--linie); }
+.ob-einzeln .ob-hier .ob-name { font-weight: 600; }
+.ob-hier .ob-name svg:last-child:not(:first-child) { margin-left: 8px; }
+.ob-hier small { margin-left: auto; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ob-name .ob-rein { width: 14px; height: 14px; margin-left: auto; }
+.ob-mehr { width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--linie); background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+/* C189: ausgelesener Beleg */
+dialog.blatt.hoch { height: 100dvh; max-height: calc(100dvh - env(safe-area-inset-top, 0px)); }
+.bg-felder { margin: 8px 0 4px; font-size: 14px; line-height: 1.35; }
+.bg-felder div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+.bg-felder dt { color: var(--text-2); }
+.bg-felder dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.bg-felder em { padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--akzent) 18%, transparent); font-size: 12px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.empfehlung .bg-probe, .empfehlung .bg-hinweis { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.empfehlung .bg-hinweis { color: var(--text); }
 
 /* Kamera-Scan (C98) */
 .knopf-reihe { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -608,15 +629,24 @@ html.touch .nur-touch { display: inline; }
 .anh-kachel .anh-bild { width: 40px; height: 48px; }
 /* Ablage-Teile */
 .ablage-teile { list-style: none; margin: 0 0 8px; padding: 0; }
-.ablage-teil { padding: 8px 2px; border-bottom: 1px solid var(--linie); }
-.teil-kopf { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.ablage-teil { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 10px; margin-bottom: 8px; border: 1px solid var(--linie); border-radius: var(--r-klein); background: var(--flaeche); }
+.teil-ansehen { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 76px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.teil-ansehen .dv-bild { min-height: 0; }
+.teil-ansehen .dv-bild canvas, .teil-ansehen .dv-bild img { width: 76px; max-width: 76px; height: auto; max-height: 108px; object-fit: cover; object-position: top; border-radius: 4px; }
+.teil-ansehen .anh-bild { width: 44px; height: 52px; }
+.teil-ansehen small { font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.teil-ansehen:disabled small { font-weight: 400; text-decoration: none; color: var(--text-2); }
+.teil-ansehen:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 6px; }
+.teil-rechts { min-width: 0; }
+.teil-lbl { display: block; font-size: 12px; color: var(--text-2); }
+.teil-kopf { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .teil-kopf input { width: 22px; height: 22px; flex: none; }
 .teil-kopf .anh-bild { width: 32px; height: 38px; }
 .teil-kopf .anh-bild b { font-size: 8px; margin-top: 10px; }
 .teil-text { display: grid; min-width: 0; }
 .teil-text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .teil-text small { font-size: 12px; color: var(--text-2); }
-.teil-ordner { padding-left: 32px; }
+.teil-feld.teil-name { display: block; padding: 10px; line-height: 1.35; resize: none; overflow: hidden; overflow-wrap: anywhere; }
 .teil-ordner[hidden] { display: none; }
 .teil-feld { width: 100%; min-height: 44px; margin: 4px 0; border-radius: 10px; padding: 0 10px; font: inherit; background: transparent; color: inherit; border: 1px solid var(--linie); }
 .knopf-text.klein { min-height: 36px; font-size: 13px; padding: 0 6px; }
@@ -769,11 +799,11 @@ html.touch .ablage { display: none; }
 .eu-knoepfe .knopf-reihe { margin: 0; }
 
 /* C161: Name und Ordner über dem OK-Knopf im Ablagefenster */
-.a-ziel { flex: none; padding: 8px 16px 4px; border-top: 1px solid var(--linie); background: var(--flaeche); font-size: 13px; color: var(--text-2); }
+.a-ziel { flex: none; padding: 6px 16px 2px; border-top: 1px solid var(--linie); background: var(--flaeche); font-size: 13px; color: var(--text-2); }
 .a-ziel[hidden] { display: none; }
 .a-ziel-kopf, .a-ziel-ort { display: block; }
 .a-ziel button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 44px; padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.a-ziel button b { font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--linie); text-underline-offset: 3px; }
+.a-ziel button b { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--linie); text-underline-offset: 3px; }
 .a-ziel button small { font-size: 12px; color: var(--text-2); }
 .a-ziel button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
 

@@ -151,7 +151,7 @@ const euerFelderHtml = (id) => `
 
 function euerFelder(el, { werte = {}, richtung = "aus" } = {}) {
   const f = (k) => $(`[data-eu="${k}"]`, el), beruehrt = new Set();
-  let r = richtung, daten = null;
+  let r = richtung, daten = null; const vorgabe = {};   // zuletzt Vorgegebenes; der Steuerschlüssel aus dem Beleg geht dem der letzten Buchung vor
   const setzen = (k, w) => { const x = f(k); if (x && w !== undefined && w !== null && w !== "" && !beruehrt.has(k)) x.value = w; };
   const hinweis = () => {
     const kst = f("kst").value, k = daten?.kst.zeilen.find((z) => z.werte.Kostenstelle === kst), leer = k && typeof k.werte["Standard-Anteil"] !== "number";
@@ -189,8 +189,10 @@ function euerFelder(el, { werte = {}, richtung = "aus" } = {}) {
     const n = f("name").value.trim().toLowerCase().split(/\s+/)[0]; if (!daten || n.length < 3) return;
     const sp = EUER_SP[r], z = EUER.belegt(daten[r]).reverse().find((x) => String(x.werte[sp.name]).toLowerCase().split(/\s+/)[0] === n); if (!z) return;
     setzen("kst", z.werte[sp.kst]); if (sp.art) setzen("art", z.werte[sp.art]); setzen("satz", String(z.werte[sp.satz])); setzen("schl", z.werte[sp.schl]);
+    ausBeleg();
   };
-  const vorgeben = (w) => { if (w.richtung && !beruehrt.has("r")) r = w.richtung; schluessel(); for (const k of Object.keys(w)) if (k !== "richtung") setzen(k, w[k]); wieZuletzt(); zeigen(); };
+  const ausBeleg = () => { if (vorgabe.schl && daten?.schl && r === "aus" && [...f("schl").options].some((o) => o.value === vorgabe.schl)) setzen("schl", vorgabe.schl); if (vorgabe.satz !== undefined) setzen("satz", vorgabe.satz); };
+  const vorgeben = (w) => { if (w.richtung && !beruehrt.has("r")) r = w.richtung; Object.assign(vorgabe, w); schluessel(); for (const k of Object.keys(w)) if (k !== "richtung") setzen(k, w[k]); wieZuletzt(); zeigen(); };
   const listen = (d) => {
     daten = d; const kst = f("kst"), art = f("art"), vor = [kst.value, art.value];
     const opt = (liste) => `<option value="">bitte wählen</option>` + liste.map((x) => `<option>${esc(x)}</option>`).join("");
@@ -230,6 +232,16 @@ const euerBlockHtml = (id) => `<section class="eu-block" data-eu-block hidden>
   <h3 class="post-abschnitt">Business: EÜR</h3>
   <label class="post-alle"><input type="checkbox" data-eu-an> In die EÜR eintragen</label>
   <div data-eu-felder hidden>${euerFelderHtml(id)}</div></section>`;
+// C189: Was der Beleg sonst noch hergibt. Leistungsdatum nur bei anderem Monat, Zukünftiges nimmt die EÜR nicht an
+function ausBelegFelder(b) {
+  if (!b) return {};
+  const h = heuteIso(), s = BELEG.schluessel(b), e = { nr: b.nr };
+  if (b.von && b.datum && b.von.slice(0, 7) !== b.datum.slice(0, 7) && b.von <= h) e.leist = b.von;
+  if (b.zahlung.bezahlt && b.zahlung.datum && b.zahlung.datum <= h) e.zahl = b.zahlung.datum;
+  if (s) { e.schl = s; e.satz = String(b.satz / 100); }
+  else if (b.satz === 0 && !b.unsicher.includes("satz")) e.satz = "0";
+  return e;
+}
 // ordner(): alle Zielordner im Fenster. Der Block erscheint nur, wenn einer unter „Business“ liegt.
 function euerBlock(form, ordner, beiAenderung = () => {}) {
   const el = $("[data-eu-block]", form), an = $("[data-eu-an]", el), box = $("[data-eu-felder]", el), felder = euerFelder(box);
@@ -261,7 +273,7 @@ function euerBlock(form, ordner, beiAenderung = () => {}) {
       if (!v) return;
       const gut = v.typ === "gutschrift" || v.art === "G", betrag = Number(v.betrag) || 0;
       if (betrag || gut || v.typ === "rechnung" || v.art === "R") vorwahl = true;
-      felder.vorgeben({ betrag: betrag ? (gut ? -Math.abs(betrag) : betrag).toLocaleString("de-DE", { minimumFractionDigits: 2, useGrouping: false }) : "", datum: /^\d{4}-\d{2}-\d{2}$/.test(v.datum || "") ? v.datum : "", name: v.absender || "", text: v.text || "" });
+      felder.vorgeben({ betrag: betrag ? (gut ? -Math.abs(betrag) : betrag).toLocaleString("de-DE", { minimumFractionDigits: 2, useGrouping: false }) : "", datum: /^\d{4}-\d{2}-\d{2}$/.test(v.datum || "") ? v.datum : "", name: v.absender || "", text: v.text || "", ...ausBelegFelder(v.beleg) });
       folgen();
     },
     lesen() {
