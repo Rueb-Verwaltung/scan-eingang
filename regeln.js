@@ -38,10 +38,6 @@
     return { regeln, adressen };
   }
 
-  async function downloadUrl(id) {
-    const meta = await graph(`${GRAPH}/items/${encodeURIComponent(id)}?select=id,@microsoft.graph.downloadUrl`);
-    return meta && meta["@microsoft.graph.downloadUrl"];
-  }
   let pdfjs = null;
   async function pdfBibliothek() {
     if (!pdfjs) {
@@ -106,10 +102,10 @@
     if (cache[d.id]) return cache[d.id];
     const e = endung(d.name).toLowerCase();
     if (![".pdf", ".eml"].includes(e) || d.size > 15e6) return null;
-    const url = await downloadUrl(d.id); if (!url) return null;
+    const res = await window.RB_LADEN.datei({ id: d.id }); if (!res.ok) return null;
     let erg;
-    if (e === ".eml") { const roh = await (await fetch(url)).text(); erg = emlText(roh.slice(0, 60000)); }
-    else erg = await pdfLesen(url);
+    if (e === ".eml") { const roh = await res.text(); erg = emlText(roh.slice(0, 60000)); }
+    else erg = await pdfLesen(new Uint8Array(await res.arrayBuffer()));
     // Cache klein halten: nur die letzten 40 Dateien
     const ids = Object.keys(cache); if (ids.length > 40) delete cache[ids[0]];
     cache[d.id] = erg; try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch {}

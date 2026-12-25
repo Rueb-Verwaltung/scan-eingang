@@ -102,7 +102,7 @@ const ANZEIGE = (() => {
       if (medium) { const k = document.createElement("button"); k.type = "button"; k.className = "knopf"; k.textContent = "Abspielen"; k.addEventListener("click", abspielen); inhalt.replaceChildren(k); return; }
       let a = art(name, typ);
       // Was die App nicht selbst zeigen kann, liefert OneDrive: Office als PDF mit allen Seiten, sonst ein Bild der ersten Seite
-      const bildDavon = async () => { const u = ersatz && await ersatz.bild().catch(() => null); if (!u || zu) return false; const i = new Image(); i.alt = ""; i.className = "az-blatt"; i.src = u; await i.decode(); if (!zu) inhalt.replaceChildren(i); return true; };
+      const bildDavon = async () => { const u = ersatz && await ersatz.bild().catch(() => null); if (!u || zu) return false; const i = new Image(); i.alt = ""; i.className = "az-blatt"; if (u instanceof Blob) { urls.push(URL.createObjectURL(u)); i.src = urls.at(-1); } else i.src = u; await i.decode(); if (!zu) inhalt.replaceChildren(i); return true; };
       if (!a && ersatz && OFFICE.test(name)) { inhalt.firstElementChild.textContent = "Dokument wird umgewandelt …"; blob = await ersatz.pdf().catch((e) => { console.warn("Umwandeln", e); return null; }); if (zu) return; if (blob) a = "pdf"; }
       if (!a && ersatz) { if (await bildDavon().catch(() => false)) { const h = document.createElement("p"); h.className = "az-info"; h.textContent = "Nur die erste Seite. "; const l = document.createElement("a"); l.className = "knopf"; l.href = extern; l.target = "_blank"; l.rel = "noopener"; l.textContent = "In OneDrive öffnen"; h.append(l); inhalt.append(h); return; } if (zu) return; }
       if (!a && extern) return nichtMoeglich("Dieses Format lässt sich hier nicht anzeigen.");

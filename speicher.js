@@ -157,7 +157,12 @@ const OD = {
   },
   // C165: Anzeige für Formate, die der Browser nicht kennt – Umwandlung in PDF bzw. Bild der ersten Seite
   alsPdf(id) { return OUTLOOK.roh(`${GRAPH}/items/${encodeURIComponent(id)}/content?format=pdf`); },
-  async bildAdresse(id) { const j = await graph(`${GRAPH}/items/${encodeURIComponent(id)}/thumbnails?select=c1600x2264`); return j?.value?.[0]?.c1600x2264?.url || null; },
+  // Bild der ersten Seite: mit Anmeldung (laden.js, C208), sonst über die alte Adresse. Ergebnis: Blob, Adresse oder null = gibt es nicht
+  async bildVon(id) {
+    try { return await window.RB_LADEN.bild(id, "c1600x2264"); } catch (e) { if (e.anmelden) throw new NichtAngemeldet(); }
+    const j = await graph(`${GRAPH}/items/${encodeURIComponent(id)}/thumbnails?select=c1600x2264`), adr = j?.value?.[0]?.c1600x2264?.url, r = adr && await fetch(adr).catch(() => null);
+    return r?.ok ? r.blob() : r === null ? adr : null;   // Abruf gesperrt: Als Bild anzeigen darf der Browser es trotzdem
+  },
   // In den Papierkorb von OneDrive (dort wiederherstellbar)
   async loeschen(id) { return graph(`${GRAPH}/items/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   // Kopie in einen zweiten Ordner. OneDrive kopiert im Hintergrund; danach wird geprüft, ob die Kopie angekommen ist.
@@ -179,9 +184,8 @@ const OD = {
   },
   // Inhalt einer Datei als File (für E-Mail-Anhänge)
   async inhalt(d) {
-    const meta = await graph(`${GRAPH}/items/${encodeURIComponent(d.id)}?select=id,@microsoft.graph.downloadUrl`), url = meta?.["@microsoft.graph.downloadUrl"];
-    const res = url ? await fetch(url) : null;
-    if (!res?.ok) throw new Error(`„${d.name}“ konnte nicht gelesen werden.`);
+    const res = await window.RB_LADEN.datei({ id: d.id });
+    if (!res.ok) throw new Error(`„${d.name}“ konnte nicht gelesen werden.`);
     const blob = await res.blob();
     return new File([blob], d.name, { type: d.file?.mimeType || blob.type || "application/octet-stream" });
   },
@@ -205,7 +209,13 @@ const OD = {
     for (let start = 0; start < datei.size; start += teil) {
       const ende = Math.min(start + teil, datei.size);
       // Die Upload-Adresse enthält ihre eigene Berechtigung: kein Anmelde-Token mitschicken
-      const res = await fetch(sitzung.uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${start}-${ende - 1}/${datei.size}` }, body: datei.slice(start, ende) });
+      let res = null, f = null;
+      try { res = await fetch(sitzung.uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${start}-${ende - 1}/${datei.size}` }, body: datei.slice(start, ende) }); } catch (e) { f = e; }
+      // C208: Nimmt OneDrive die Teilstück-Adresse gar nicht an, geht die Datei in einem Stück mit Anmeldung
+      if (!start && (f || [401, 403].includes(res.status)) && navigator.onLine !== false) {
+        res = await window.RB_LADEN.ganzHochladen(`${ziel}:/content?@microsoft.graph.conflictBehavior=rename`, datei);
+        if (res.ok) { fortschritt(1); return res.json(); }
+      } else if (f) throw f;
       if (!res.ok && res.status !== 202) throw new Error(`„${datei.name}“ konnte nicht hochgeladen werden (${res.status}).`);
       if (res.status === 200 || res.status === 201) ergebnis = await res.json();
       fortschritt(ende / datei.size);
@@ -216,7 +226,7 @@ const OD = {
   async jsonLesen(pfad) {
     const meta = await graph(`${pfadUrl(pfad)}?select=id,eTag,@microsoft.graph.downloadUrl`);
     if (!meta) return null;
-    const res = await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" });
+    const res = await window.RB_LADEN.datei(meta);
     if (!res.ok) throw new Error(`„${pfad}“ konnte nicht geladen werden (${res.status})`);
     const text = await res.text();
     try { return { daten: JSON.parse(text), etag: meta.eTag, text }; }

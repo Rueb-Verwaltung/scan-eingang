@@ -315,8 +315,8 @@ function scanText(d) {
     try { erg = await BELEG.ausBild(blob, d.name, melden); }
     catch (e) {   // HEIC kann nicht jeder Browser öffnen: dann das Bild, das OneDrive daraus macht
       if (/\.pdf$/i.test(d.name)) throw e;
-      const adr = await OD.bildAdresse(d.id), r = adr && await fetch(adr); if (!r?.ok) throw e;
-      erg = await BELEG.ausBild(await r.blob(), "bild.jpg", melden);
+      const bild = await OD.bildVon(d.id); if (!(bild instanceof Blob)) throw e;
+      erg = await BELEG.ausBild(bild, "bild.jpg", melden);
     }
     const info = REGELN.textMerken(d.id, erg); d._gelesen = info.text.trim().length >= 20;
     const v = d._gelesen ? REGELN.vorschlag(d, info, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()) : null;
@@ -329,7 +329,7 @@ function scanOeffnen(d) {
   const v = vorschlagFuer(d) || {};
   scanText(d).catch((e) => console.warn("Texterkennung", d.name, e));   // schon beim Ansehen beginnen
   const titel = v.dateiname || d.name, unter = [titel === d.name ? "" : d.name, d.size ? groesseText(d.size) : ""].filter(Boolean).join(" · ");
-  d._ansicht = ANZEIGE.vollbild({ ...scanQuelle(d), titel, ersatz: { pdf: () => OD.alsPdf(d.id), bild: () => OD.bildAdresse(d.id) },
+  d._ansicht = ANZEIGE.vollbild({ ...scanQuelle(d), titel, ersatz: { pdf: () => OD.alsPdf(d.id), bild: () => OD.bildVon(d.id) },
     vorspann: `<div class="post-absender">${SCAN_SYMBOL}<div class="post-absender-text"><b>${esc(v.absender || "Scan")}</b><span>${esc(unter)}</span></div><span class="post-zeit">${esc(mailDatum(d.createdDateTime))}</span></div>`, aktionen: {
     loeschen: () => scanLoeschen(d),
     aktion: () => { const v = vorschlagFuer(d) || {}, emp = v.zielordner ? empfehlungText(v) : ""; aktionsMenue("Aktion", [
