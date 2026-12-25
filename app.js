@@ -1604,7 +1604,8 @@ function status(t, istFehler = false) {
   const el = $("#meldung");
   el.textContent = t; el.classList.toggle("fehler", istFehler); el.classList.add("an");
   const blatt = $("dialog[open] .blatt-meldung"); if (blatt) { blatt.textContent = t; blatt.classList.toggle("neg", istFehler); }   // die Meldung unten liegt hinter dem Vollbild-Scanner
-  clearTimeout(status.t); status.t = setTimeout(() => el.classList.remove("an"), istFehler ? 6000 : 2200);
+  clearTimeout(status.t);
+  if (window.RB_MELDUNG) RB_MELDUNG.unten(el, t, istFehler); else status.t = setTimeout(() => el.classList.remove("an"), istFehler ? 6000 : 2200);
 }
 function fehler(e) {
   console.error(e);
