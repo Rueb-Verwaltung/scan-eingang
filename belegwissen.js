@@ -34,7 +34,9 @@ const BELEGWISSEN = (() => {
   const kennungen = (b) => [b.ustid && "u:" + knapp(b.ustid), eng(b.lieferant).length > 3 && "n:" + eng(b.lieferant)].filter(Boolean);
   function finden(b, wissen = alle()) {
     const l = Object.entries(wissen).filter(([k]) => k !== "_gesperrt"), n = eng(b.lieferant), ust = b.ustid && "u:" + knapp(b.ustid);
-    for (const k of kennungen(b)) { const t = l.filter(([, w]) => w.ids?.includes(k) && (k === ust || !ust || aehnlich(n, eng(w.name)) || !w.ids.some((x) => x.startsWith("u:")))); if (t.length === 1) return { id: t[0][0], w: t[0][1] }; }
+    // Auf Marktplätzen steht bei vielen Händlern dieselbe USt-IdNr. der Plattform: Ein sicher gelesener anderer Name geht vor
+    const fremd = (w) => n.length > 3 && !b.unsicher?.includes("lieferant") && !aehnlich(n, eng(w.name)) && !w.ids?.includes("n:" + n);
+    for (const k of kennungen(b)) { const t = l.filter(([, w]) => w.ids?.includes(k) && !(k === ust && fremd(w)) && (k === ust || !ust || aehnlich(n, eng(w.name)) || !w.ids.some((x) => x.startsWith("u:")))); if (t.length === 1) return { id: t[0][0], w: t[0][1] }; }
     if (n.length > 6) { const t = l.filter(([, w]) => aehnlich(n, eng(w.name))); if (t.length === 1) return { id: t[0][0], w: t[0][1] }; }
     // Name nicht erkannt: steht genau ein bekannter Lieferant im Kopf des Belegs?
     if (!b.lieferant && !b.ustid) { const kopf = eng((b.zeilen || []).slice(0, 15).flat().join(" ")), t = l.filter(([, w]) => eng(w.name).length > 6 && kopf.includes(eng(w.name))); if (t.length === 1) return { id: t[0][0], w: t[0][1] }; }
@@ -48,7 +50,7 @@ const BELEGWISSEN = (() => {
     if (feld === "datum") return [isoIn(s)].filter(Boolean);
     if (feld === "betrag") return betraegeIn(s).slice(-1);
     for (const f of wie.formen || []) for (const t of woerterVon(s)) {
-      const x = t.replace(/^[#:.\s]+|[#:.,;\s]+$/g, ""), p = anpassen(x, f) || (wie.kuerzen && anpassen(knapp(x).slice(0, -wie.kuerzen), f)); if (p) return [p];
+      const x = t.replace(/^[#:.\s]+|[#:.,;\s]+$/g, ""), p = wie.genau ? form(x) === f && knapp(x) : anpassen(x, f) || (wie.kuerzen && anpassen(knapp(x).slice(0, -wie.kuerzen), f)); if (p) return [p];
     }
     return [];
   }
@@ -72,10 +74,13 @@ const BELEGWISSEN = (() => {
     const sicher = (k) => { e.unsicher = e.unsicher.filter((x) => x !== k); }, nimm = (k, x) => { if (e[k] !== x) e.wissen.felder.push(k); e[k] = x; sicher(k); };
     nimm("lieferant", w.name);
     const f = w.felder || {};
+    // Verwechselte Zeichen gibt es nur bei Texterkennung: In einem digitalen PDF gilt die Nummer, wie sie dasteht.
+    // Hat fast jede Nummer eine andere Form (z. B. zufällige Zeichen), sagt die Form nichts aus
     if (f.nr?.formen?.length) {
-      const passt = f.nr.formen.includes(form(b.nr)), da = anDerStelle("nr", b, f.nr), glatt = b.nr && f.nr.formen.map((x) => anpassen(b.nr, x)).find(Boolean);
+      const bild = b.quelle === "ocr", frei = f.nr.formen.length >= 3 || (f.nr.formen.length === 2 && w.n <= 2);
+      const passt = f.nr.formen.includes(form(b.nr)) || (frei && !!b.nr), da = anDerStelle("nr", b, { ...f.nr, genau: !bild || frei }), glatt = bild && !frei && b.nr && f.nr.formen.map((x) => anpassen(b.nr, x)).find(Boolean);
       if (da && (f.nr.korr || !passt || b.unsicher.includes("nr"))) nimm("nr", da);
-      else if (!passt && glatt) nimm("nr", glatt);
+      else if (!passt && glatt) { nimm("nr", glatt); if (w.n < 2) e.unsicher.push("nr"); }
       else if (!passt && w.n >= 2) { if (!e.unsicher.includes("nr")) e.unsicher.push("nr"); e.hinweise.push(`Die Belegnummer sieht anders aus als sonst bei ${w.name}.`); }
     }
     const tag = f.datum && (f.datum.korr || !b.datum || b.unsicher.includes("datum")) ? anDerStelle("datum", b, f.datum) : ""; if (tag) nimm("datum", tag);
