@@ -54,6 +54,7 @@ const BELEG = (() => {
       if (!i.str?.trim()) continue;
       const x = i.transform[4], y = i.transform[5], h = Math.abs(i.height || i.transform[3]) || 9;
       let r = z.find((q) => Math.abs(q.y - y) <= Math.min(3.5, h * 0.4));
+      if (r?.l.some((q) => q.s === i.str && Math.abs(q.x - x) < 1.5)) continue;   // Fettschrift durch doppelten Druck
       if (!r) z.push(r = { y, l: [] });
       r.l.push({ s: i.str, x, w: i.width || 0, h });
     }
@@ -75,9 +76,12 @@ const BELEG = (() => {
       for (let k = 0; k < zeilen[i].length; k++) {
         const c = zeilen[i][k], m = wort.exec(c.s); if (!m) continue;
         for (const s of [c.s.slice(m.index + m[0].length), ...zeilen[i].slice(k + 1, k + 3).map((q) => q.s)]) { const w = nimmt(s); if (w) return { wert: w, zeile: i }; }
-        if (darunter && zeilen[i + 1]) {
-          const u = zeilen[i + 1], nah = c.x === null ? u : [...u].sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x));
-          for (const q of nah) { if (c.x !== null && Math.abs(q.x - c.x) > 160) continue; const w = nimmt(q.s); if (w) return { wert: w, zeile: i + 1 }; }
+        // Steht darunter nur Text einer anderen Spalte, zählt die Zeile danach
+        const j = i + 1 + (c.x !== null && zeilen[i + 1] && zeilen[i + 2] && !zeilen[i + 1].some((q) => Math.abs(q.x - c.x) <= 160) ? 1 : 0);
+        if (darunter && zeilen[j]) {
+          const u = zeilen[j], lx = c.x + m.index * 4.5;   // „Kunden-Nr. Beleg-Nr.“ in einer Zelle: Lage der Beschriftung schätzen
+          const nah = c.x === null ? u : [...u].sort((a, b) => Math.abs(a.x - lx) - Math.abs(b.x - lx));
+          for (const q of nah) { if (c.x !== null && Math.abs(q.x - c.x) > 160) continue; const w = nimmt(q.s); if (w) return { wert: w, zeile: j }; }
         }
       }
     }
@@ -85,23 +89,37 @@ const BELEG = (() => {
   }
   const erster = (liste, f) => { for (const x of liste) { const r = f(x); if (r) return r; } return null; };
 
-  const NR = [/steuerrechnungs-?nummer/i, /gutschrifts?-?\s?(?:nummer|nr\.?)|credit note (?:number|no\.?|#)/i, /(?<![a-zäöü])rechnungs?\s?-?\s?(?:nummer|nr\.?|no\.?)(?![a-z])/i, /invoice\s?(?:number|no\.?|nr\.?|#|id)/i, /(?<![a-zäöü])beleg\s?-?(?:nummer|nr\.?)(?![a-z])/i, /receipt\s?(?:number|no\.?|#)/i, /(?<![a-zäöü])abrechnungs-?nummer/i];
+  const NR = [/steuerrechnungs-?nummer/i, /gutschrifts?-?\s?(?:nummer|nr\.?)|credit note (?:number|no\.?|#)/i, /(?<![a-zäöü]|ersetzt )rechnungs?\s?-?\s?(?:nummer|nr\.?|no\.?)(?![a-z])/i, /invoice\s?(?:number|no\.?|nr\.?|#|id)/i, /(?<![a-zäöü])beleg\s?-?(?:nummer|nr\.?)(?![a-z])/i, /receipt\s?(?:number|no\.?|#)/i, /(?<![a-zäöü])abrechnungs-?nummer/i, /(?<![a-zäöü])re(?:ch)?\.?\s?-?\s?(?:nummer|nr\.?)(?![a-z])/i, /(?:schluss|abschlags|teil|jahres|sammel|monats)rechnungs?\s?-?\s?(?:nummer|nr\.?)(?![a-z])/i];
   const nummer = (s) => {
     const m = /^[\s:.#]*([A-Z0-9]+(?:\s?[-/.]\s?[A-Z0-9]+)*)/i.exec(s); if (!m) return "";
     const w = m[1].replace(/\s/g, " ").trim();
-    return /\d/.test(w) && w.length >= 3 && w.length <= 32 && !(daten(w)[0]?.pos === 0) ? w : "";
+    return /\d/.test(w) && w.length >= 3 && w.length <= 32 && !nurDatum(w) ? w : "";
   };
-  const TAG = [/steuerrechnungsdatum|gutschrifts?datum|credit note date/i, /rechnungsdatum|datum der rechnung|invoice date|date of issue|ausstellungsdatum/i, /belegdatum/i];
-  const TAG2 = [/(?<![a-zäöü])rechnung.{0,40}?\bvom\b|^vom\b/i, /^(?:datum|date)\b/i];
+  const nurDatum = (w) => { const d = daten(w)[0]; return !!d && d.pos === 0 && d.ende === w.length; };
+  // Bloßes „Rechnung“ als Beschriftung („Rechnung | 2026123456“): nur wenn die Zelle ganz aus der Nummer besteht
+  const NR_KNAPP = /(?<![a-zäöü-])(?:rechnung|invoice)(?![a-zäöü])/i;
+  const nummerGanz = (s) => { const m = /^[\s:.#]*(?:-\s)?((?=(?:[^\d]*\d){4})[A-Z0-9]+(?:[-/.][A-Z0-9]+)*)\s?\)?[.,]?$/i.exec(s); return m && m[1].length <= 32 && !nurDatum(m[1]) ? m[1] : ""; };
+  // Nummer ohne Beschriftung im Kopf („INV00001234“) und „Rechnung“ mit „Nr. 01/2026“ in der Zeile darunter
+  function nummerImKopf(zeilen) {
+    for (const [i, r] of zeilen.slice(0, 30).entries()) {
+      if (r.length === 1 && /^rechnung$/i.test(r[0].s)) { const m = /^nr\.?\s*:?\s*(.+)$/i.exec(zeilen[i + 1]?.[0]?.s || ""), n = m && nummer(m[1]); if (n) return { wert: n, zeile: i + 1 }; }
+      const j = r.findIndex((q) => /^rechnung$/i.test(q.s)), m2 = j >= 0 && /^nr\.?\s*:?\s*(.+)$/i.exec(r[j + 1]?.s || ""), n2 = m2 && nummer(m2[1]); if (n2) return { wert: n2, zeile: i };
+      const c = i < 6 && r.find((q) => /^(?:INV|RE|RG)-?\d{5,}$/i.test(q.s)); if (c) return { wert: c.s, zeile: i, kopf: true };
+    }
+    return null;
+  }
+  const TAG = [/(?<![a-zäöü])re(?:ch)?\.\s?-?\s?datum|steuerrechnungsdatum|gutschrifts?datum|credit note date/i, /rechnungs-?\s?(?:\+\s?lieferdatum|datum)|quittungsdatum|datum der rechnung|invoice date|date of issue|ausstellungsdatum|erstellungsdatum/i, /belegdatum|(?<![a-zäöü])beleg vom/i];
+  const TAG2 = [/druckdatum|abschlussdatum/i, /(?<![a-zäöü])rechnung.{0,40}?\bvom\b/i, /^(?:datum|date)\b(?!-)/i, /^vom\b/i, /bestellung aufgegeben(?: am)?/i];
   const GUTSCHRIFT = /^(?:korrigierte )?(?:gutschrift|gutschriftsanzeige|rechnungskorrektur|korrekturrechnung|storno-?\s?rechnung|stornierung|credit note|credit memo)\b/i;
 
   // Gesamtbetrag: je genauer die Beschriftung, desto mehr zählt sie
   const SUMME = [
-    [100, /zu zahlen(?:der betrag|de summe)?|zahlbetrag|zahlungsbetrag|rechnungsendbetrag|endbetrag|amount (?:due|paid)|total due|offener betrag|fälliger betrag|gesamtforderung/i],
-    [95, /gesamtbetrag|gesamtsumme|rechnungsbetrag|rechnungssumme|bruttobetrag|bruttosumme|gesamt\s?brutto|summe\s?brutto|gesamtpreis|grand total|invoice total|total amount|gutschrift gesamt|gutschriftsbetrag|gesamt \(?inkl/i],
+    [130, /^beitragsforderung(?![a-zäöüß])/i],
+    [100, /zu bezahlen|zu zahlen(?:der betrag|de summe)?|zahlbetrag|zahlungsbetrag|rechnungsendbetrag|endbetrag|amount (?:due|paid)|total due|offener betrag|fälliger betrag|gesamtforderung/i],
+    [95, /gesamtbetrag|gesamtsumme|rechnungsbetrag|rechnungssumme|bruttobetrag|bruttosumme|gesamt\s?brutto|summe\s?brutto|gesamtpreis|gesamtbeitrag|beitragssumme|betrag (?:eur |in eur )?inkl\.? (?:mwst|ust)|grand total|invoice total|total amount|gutschrift gesamt|gutschriftsbetrag|gesamt \(?inkl/i],
     [70, /(?:^|[^a-zäöü-])(?:total|gesamt|summe|endsumme)(?![a-zäöü])/i],
   ];
-  const NETTO = /netto|vor steuer|ohne (?:ust|mwst|umsatz|mehrwert|steuer)|zzgl|exkl|excl|zwischensumme|sub-?total|summe leistungen|zahlungen|steuerbetrag|rabatt|discount|(?:ust|mwst|steuer|vat|tax)\.?\s?gesamt|versand|shipping/i;
+  const NETTO = /netto|vor steuer|ohne (?:ust|mwst|umsatz|mehrwert|steuer)|zzgl|exkl|excl|zwischensumme|sub-?total|summe leistungen|zahlungen|anzahlung|bisher|steuerbetrag|rabatt|discount|(?:ust|mwst|steuer|vat|tax)\.?\s?gesamt|versand|shipping/i;
   const STEUERWORT = /\b(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax|steuern?)\b/i;
 
   // Rechenprobe: zwei Beträge des Belegs, die zusammen den Gesamtbetrag ergeben und zum Steuersatz passen
@@ -121,12 +139,60 @@ const BELEG = (() => {
   }
 
   /* ---------- Lieferant ---------- */
-  const FORM = "GmbH(?:\\s?&\\s?Co\\.?\\s?KG(?:aA)?)?|gGmbH|mbH|KGaA|AG|KG|OHG|GbR|SE|UG(?:\\s\\(haftungsbeschränkt\\))?|e\\.\\s?K\\.|e\\.\\s?V\\.|eG|S\\.?\\s?[àa]\\s?r\\.?\\s?l\\.?|Inc\\.?|LLC|Ltd\\.?|Limited|PBC|B\\.V\\.|Corp\\.?";
+  const FORM = "GmbH(?:\\s?&\\s?Co\\.?\\s?KG(?:aA)?)?|gGmbH|mbH|KGaA|AG|KG|OHG|GbR|SE|UG(?:\\s\\(haftungsbeschränkt\\))?|e\\.\\s?K\\.|e\\.\\s?V\\.|eG|S\\.?\\s?[àa]\\s?r\\.?\\s?l\\.?|S\\.\\s?A\\.|S\\.R\\.L\\.|SASU|Inc\\.?|LLC|Ltd\\.?|Limited|PBC|B\\.V\\.|Corp\\.?";
   const FIRMA = new RegExp(`((?:[A-ZÄÖÜ0-9][\\wÄÖÜäöüß&.'+-]*,?\\s(?:(?:und|&|of|für|der|the)\\s)?){1,5}?)(${FORM})(?![\\wäöü])`, "g");
-  function firmen(s) { return [...String(s).matchAll(FIRMA)].map((m) => (m[1] + m[2]).replace(/\s+/g, " ").replace(/^(?:Vorstand|Von|An|Firma|Verkauft von|Rechnungsservice|Copyright|Sitz)\s/, "").trim()); }
+  // Kleingeschriebene Marke am Anfang einer Zelle („muster eServices GmbH · Straße 1“) gehört zum Namen
+  const KLEIN = new RegExp(`^((?!(?:der|die|das|den|dem|des|ein|eine|einer|durch|von|vom|an|bei|mit|zu|zur|zum|für|und|oder|im|in|auf|ist|sind|dein|deine|ihr|ihre|unser|unsere|the|by|to|of|from)\\s)[a-zäöü][\\wäöüß&.-]*\\s(?:[\\wÄÖÜäöüß&.-]+\\s){0,3}?)(${FORM})(?=\\s*(?:[·•|,*]|$))`);
+  function firmen(s) { const k = KLEIN.exec(String(s)); if (k) return [(k[1] + k[2]).replace(/\s+/g, " ").trim()]; return [...String(s).matchAll(FIRMA)].map((m) => (m[1] + m[2]).replace(/\s+/g, " ").replace(/^.*Niederlassung der /, "").replace(/^(?:Vorstand|Von|An|Firma|Verkauft von|Rechnungsservice|Copyright|Sitz)\s/, "").replace(/[\s,-]+$/, "").trim()).filter((f) => !/^(?:HR[AB]\b|Amtsgericht|Dienststel|GmbH\b|AG\b|KG\b|Co\b)/.test(f)); }
+  // „Verkauft von …“ und „Verkäufer:“ nennen den Lieferanten auch ohne Rechtsform, manchmal über zwei Zeilen
+  const KEIN_NAME = /ust-?\s?id|umsatzsteuer|datum|rechnung|quittung|zahl|liefer|adresse|käufer|telefon|e-?mail|https?:|www\.|^\/|^[\W\d]*$/i;
+  function verkaeufer(zeilen) {
+    for (let i = 0; i < Math.min(zeilen.length, 40); i++) for (const c of zeilen[i]) {
+      const auftrag = /im namen und (?:auf|für) rechnung (?:von|der)\s+([A-ZÄÖÜ][^.(,]{1,50}?)\s*[.(,]/i.exec(c.s); if (auftrag) return auftrag[1].trim();
+      const m = /^(?:verkauft von|verkauf durch|sold by|verkäufer(?:\/-?in)?)\s*:?\s*(.*)$/i.exec(c.s); if (!m) continue;
+      let n = m[1].trim(), k = i + 1; const naechste = () => { const q = zeilen[k++]?.find((d) => c.x === null || Math.abs(d.x - c.x) < 40)?.s || ""; return q && !KEIN_NAME.test(q) && q.length < 70 && !/\d{3}/.test(q) ? q : ""; };
+      if (!n) n = naechste(); if (!n || KEIN_NAME.test(n)) continue;
+      if (/^(?:verkauft von|sold by)/i.test(c.s) && !/,\s?niederlassung/i.test(n) && zeilen[k]?.length === 1) n = (n + " " + naechste()).trim();
+      n = (firmen(n)[0] || n).replace(/,\s?(?:zweig)?niederlassung.*$/i, "").replace(/[\s,;:-]+$/, ""); if (n.length > 2) return n;
+    }
+    return "";
+  }
+  // Absenderzeile im Briefkopf oder Anschriftenfeld: „Name - Straße 5 - 12345 Ort“
+  function absenderzeile(zeilen) {
+    for (const [i, r] of zeilen.slice(0, 20).entries()) for (const [k, c] of r.entries()) {
+      const s = c.s + (r.length > 1 && k === 0 && /^[A-ZÄÖÜ]/.test(c.s) && !/\d/.test(c.s) && r.slice(1).some((q) => /^(?:[A-Z]{1,2}[- ])?\d{5} [A-ZÄÖÜ]/.test(q.s)) ? " - " + r.slice(1).map((q) => q.s).join(" - ") : "");
+      if (!/(?<!\d)(?:[A-Z]{1,2}[- ]?)?\d{5} [A-ZÄÖÜ][\wäöüßÄÖÜ]/.test(s) || /iban|leistungsempfänger|kunde|bankverbindung|blz/i.test(s) || /(?:empfänger|kunde|adresse|anschrift|bill to)\s*:?$/i.test(zeilen[i - 1]?.[k]?.s || "")) continue;
+      const teile = s.split(/\s*[•·|*;\uE000-\uF8FF]+\s*|\s+-\s+|,\s+/), bis = teile.findIndex((t) => /\d|^postfach/i.test(t)); if (bis < 1) continue;
+      let n = teile.slice(0, bis).join(" ").replace(/\s+/g, " ").trim(); if (n.includes(" / ")) n = n.split(" / ").find((q) => firmen(q).length) || n;
+      if (/^(?:deutschland|germany|österreich|austria|schweiz|niederlande|frankreich)$/i.test(n)) continue;
+      if (n.length < 3 || n.length > 70 || KEIN_NAME.test(n) || /^(?:herrn?|frau|familie|fam\.|eheleute)\b/i.test(n)) continue;
+      return n;
+    }
+    return "";
+  }
+  // Freiberufler ohne Rechtsform: Name ganz oben, darunter „Straße 9, 12345 Ort“ in einer Zeile
+  function kopfName(zeilen) {
+    for (let i = 1; i < Math.min(zeilen.length, 5); i++) if (/^[A-ZÄÖÜ][^,\d]{2,40} \d+\s?[a-z]?, (?:[A-Z]{1,2}-)?\d{5} [A-ZÄÖÜ]/.test(zeilen[i][0].s)) { const n = zeilen[0][0].s; return /^[A-ZÄÖÜ][^\d:]{3,50}$/.test(n) && !KEIN_NAME.test(n) && !/^(?:herrn?|frau|familie|eheleute|an)\b/i.test(n) ? n : ""; }
+    return "";
+  }
+  // Steht derselbe Name im Beleg ohne zerrissene Wörter, gilt diese Schreibweise
   function lieferantAus(zeilen, absender) {
+    const l = lieferantRoh(zeilen, absender); if (!l) return l;
+    const dicht = (s) => s.replace(/\s/g, "").toLowerCase(), gleich = zeilen.flatMap((r) => r.flatMap((c) => firmen(c.s))).filter((f) => dicht(f) === dicht(l.name)).sort((a, b) => a.length - b.length)[0];
+    return gleich && gleich.length < l.name.length && /[a-zäöüß] [a-zäöüß]/.test(l.name) ? { ...l, name: gleich } : l;
+  }
+  function lieferantRoh(zeilen, absender) {
+    const v = verkaeufer(zeilen); if (v) return { name: v, sicher: true };
     const direkt = hinter(zeilen, /verkauft von|verkäufer\s?:|sold by|rechnungssteller\s?:?/i, (s) => firmen(s)[0] || "", false);
     if (direkt) return { name: direkt.wert, sicher: true };
+    // Bescheide: „Stadt Musterstadt“ im Briefkopf, bei Texterkennung oft ohne Lücke vor der Straße
+    const amt = zeilen.slice(0, 12).flat().map((c) => /^(?:Stadt|Gemeinde|Landkreis|Landratsamt|Verwaltungsgemeinschaft)\s[A-ZÄÖÜ][a-zäöüß-]{2,}/.exec(c.s)?.[0]).find(Boolean); if (amt && /bescheid|kassenzeichen|abgabe|az\.|aktenzeichen|gebühr/i.test(zeilen.flat().map((c) => c.s).join(" "))) return { name: amt, sicher: true };
+    const kopf = absenderzeile(zeilen);
+    if (kopf) {   // steht der volle Firmenname im Beleg, gilt er statt der Kurzform („muster-shop.de“)
+      const worte = kopf.toLowerCase().split(/[^a-zäöüß0-9]+/).filter((w) => w.length > 3 && !/^(?:gmbh|shop|versicherung|online)$/.test(w));
+      const voll = firmen(kopf)[0] || zeilen.flatMap((r) => r.flatMap((c) => firmen(c.s))).find((f) => worte.some((w) => f.toLowerCase().split(/[^a-zäöüß0-9]+/)[0] === w)) || zeilen.flat().flatMap((c) => firmen(c.s)).find((f) => worte[0]?.length > 5 && kopf.toLowerCase().startsWith(worte[0]) && f.toLowerCase().startsWith(worte[0].slice(0, 5)));
+      return { name: voll && voll.length >= kopf.length - 3 ? voll : firmen(kopf)[0] ? kopf : voll || kopf, sicher: true };
+    }
     const punkte = new Map(), ab = glatt(absender).toLowerCase();
     zeilen.forEach((r, i) => r.forEach((c, k) => {
       for (const f of firmen(c.s)) {
@@ -136,13 +202,18 @@ const BELEG = (() => {
         if (zeilen.slice(i, i + 8).some((q) => q.some((d) => /ust-?\s?id|umsatzsteuer-?id|vat (?:id|no|number)|steuer-?nr/i.test(d.s)))) p.p += 2;
         // Empfänger, Banken und Registerstellen sind nicht der Lieferant
         if (/(?:rechnungsempfänger|leistungsempfänger|kunde|bill to|lieferadresse|rechnung an)\s*:?$/i.test(zeilen[i - 1]?.[k]?.s || "")) p.p -= 6;
-        if (/\b(?:bank|sparkasse|stiftung|versand|dhl|adac)\b/i.test(f) || /bank\b/i.test(f)) p.p -= 5;
+        if (/\b(?:bank|sparkasse|stiftung|versand|dhl|adac)\b/i.test(f) || /bank\b|\bing-diba\b|\bparibas\b/i.test(f)) p.p -= 5;
         if (ab && f.toLowerCase().split(/\s/).some((w) => w.length > 3 && ab.includes(w))) p.p += 4;
         p.n++; punkte.set(f, p);
       }
     }));
     const l = [...punkte].sort((a, b) => b[1].p - a[1].p)[0];
-    return l && l[1].p > 0 ? { name: l[0], sicher: l[1].p >= 5 } : null;
+    if (l && l[1].p > 0) return { name: l[0], sicher: l[1].p >= 5 };
+    const arzt = zeilen.slice(0, 12).flat().find((c) => /^(?:Prof\.\s?)?Dr\.\s?(?:med\.|[A-ZÄÖÜ])/.test(c.s) && !/\d/.test(c.s) && c.s.length < 50); if (arzt) return { name: arzt.s, sicher: false };
+    const name = kopfName(zeilen); if (name) return { name, sicher: false };
+    // Letzter Ausweg: genau eine eigene Internetadresse im Beleg, bleibt „prüfen“
+    const netz = [...new Set([...zeilen.map((r) => r.map((c) => c.s).join(" ")).join("\n").toLowerCase().matchAll(/(?:@|www\.)([a-z0-9äöü-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,6})\b/g)].map((m) => m[1].split(".").slice(-2).join(".")).filter((d) => !/^(?:gmail|gmx|web|t-online|outlook|hotmail|icloud|yahoo|freenet|aol|amazon|paypal|ebay|klarna|tcpdf|fpdf|dompdf|wkhtmltopdf|adobe)\./.test(d)))];
+    return netz.length === 1 ? { name: netz[0], sicher: false } : null;
   }
 
   /* ---------- Leistungszeitraum ---------- */
@@ -189,10 +260,10 @@ const BELEG = (() => {
     const saetze = [...new Set([...text.matchAll(/(\d{1,2})(?:[.,]0{1,2})?\s?%/g)].map((m) => +m[1]).filter((s) => s === 19 || s === 7 || (s >= 5 && s <= 27)))].sort((a, b) => (b === 19) - (a === 19) || (b === 7) - (a === 7));
 
     // Abrechnung mit Abschlägen: Was zählt, ist das Guthaben oder die Nachzahlung
-    const abrechnung = /schlussrechnung|jahres(?:ab)?rechnung|verbrauchsabrechnung|abschlagszahlung|abschläge|zu berücksichtigende zahlungen/i.test(text);
+    const abrechnung = /schlussrechnung|(?:betriebs|neben|heiz)kostenabrechnung|jahres(?:ab)?rechnung|verbrauchsabrechnung|abschlagszahlung|abschläge|zu berücksichtigende zahlungen/i.test(text);
     const geld = (s) => { const b = betraege(s)[0]; return b && b.wert ? b : ""; };
-    const saldo = abrechnung && (hinter(zeilen, /^(?:ihr )?(?:guthaben|erstattungsbetrag|auszahlungsbetrag)\b/i, geld, false) || hinter(zeilen, /^(?:ihre )?(?:nachzahlung|restforderung)\b|noch zu zahlen/i, geld, false));
-    const guthaben = saldo && /guthaben|erstattung|auszahlung/i.test(zeilen[saldo.zeile].map((c) => c.s).join(" "));
+    const saldo = abrechnung && (hinter(zeilen, /^(?:ihr |deine? )?(?:guthaben|erstattungsbetrag|auszahlungsbetrag|beitragsgutschrift)(?![a-zäöüß])/i, geld, false) || hinter(zeilen, /^(?:ihre )?(?:nachzahlung|restforderung|rechnungssaldo)(?![a-zäöüß])|noch zu zahlen/i, geld, false));
+    const guthaben = saldo && /guthaben|erstattung|auszahlung|beitragsgutschrift/i.test(zeilen[saldo.zeile].map((c) => c.s).join(" "));
 
     // Gesamtbetrag
     let best = null;
@@ -203,7 +274,7 @@ const BELEG = (() => {
         if (!b.length && c.s.length < 45 && r.length === 1 && zeilen[i + 1]?.length === 1 && /^\D{0,5}[\d.,()\s-]+\D{0,5}$/.test(zeilen[i + 1][0].s)) b = betraege(zeilen[i + 1][0].s);
         b = b.filter((x) => x.wert); if (!b.length) continue;
         const x = b.sort((q, y) => Math.abs(y.wert) - Math.abs(q.wert))[0], pr = probe(x.wert, alle, saetze);
-        const punkte = p + (pr ? 25 : 0) + Math.min(4, alle.filter((a) => Math.abs(a.wert) === Math.abs(x.wert)).length) + i / 1000;
+        const punkte = p + (pr ? 25 : 0) + (abrechnung && /^rechnungs(?:end)?betrag\s?:?$/i.test(c.s) ? 40 : 0) + Math.min(4, alle.filter((a) => Math.abs(a.wert) === Math.abs(x.wert)).length) + i / 1000;
         if (!best || punkte > best.punkte) best = { ...x, punkte, pr };
         break;
       }
@@ -228,22 +299,28 @@ const BELEG = (() => {
     const kopf = zeilen.some((r) => r.some((c) => GUTSCHRIFT.test(c.s) && c.s.length < 45) && !r.some((c) => betraege(c.s).length));
     const gutNr = hinter(zeilen, NR[1], nummer, false);
     const gut = !!(kopf && (gutNr || !/(?<![a-zäöü])rechnungs?-?\s?(?:nummer|nr)/i.test(text) || /rechnungskorrektur|storno|korrekturrechnung/i.test(text) || (zeilen.slice(0, 25).some((r) => r.some((c) => GUTSCHRIFT.test(c.s) && c.s.length < 45))))) || !!gutNr || (brutto !== null && brutto < 0) || !!guthaben;
-    const istBeleg = /rechnung|invoice|receipt|quittung|kassenbon|kassenbeleg|kundenbeleg|tse-?\s?signatur|gutschrift|credit note|storno/i.test(text);
+    const istBeleg = /rechnung|invoice|receipt|quittung|kassenbon|kassenbeleg|kundenbeleg|tse-?\s?(?:signatur|transaktion|serien)|terminalbeleg|barverkauf|beleg-?\s?(?:nr|nummer|datum)|zu bezahlen|liquidation|gutschrift|credit note|storno/i.test(text);
     if (!istBeleg || (brutto === null && !saldo)) return null;
 
     // Nummer und Datum
     const nrListe = gut && !guthaben ? NR : NR.filter((x) => x !== NR[1]);
-    const nr = erster(nrListe, (re) => hinter(zeilen, re, nummer));
-    if (!nr) unsicher.push("nr");
-    const tagIn = (s) => { const d = daten(s, us)[0]; return d && d.pos < 12 ? d : ""; };
+    let vorgang = null;   // Reisebestätigung: Vorgangsnummer als Notbehelf, bleibt „prüfen“
+    const nr = erster(nrListe, (re) => hinter(zeilen, re, nummer)) || hinter(zeilen, NR_KNAPP, nummerGanz) || nummerImKopf(zeilen) || (vorgang = hinter(zeilen, /(?:vorgangs|buchungs)-?nummer|kassenzeichen\s*:?/i, nummer));
+    if (!nr || vorgang) unsicher.push("nr");
+    const tagIn = (s) => { const d = daten(s, us)[0]; return d && (d.pos < 12 || /^[\s:]*[A-ZÄÖÜ][^\d,]{1,25}, (?:den )?$/.test(s.slice(0, d.pos))) ? d : ""; };
     let tag = erster(gut ? TAG : [/steuerrechnungsdatum/i, ...TAG.slice(1)], (re) => hinter(zeilen, re, tagIn))?.wert;
+    // „Rechnung Nr.: 12345 | 02.12.2026“: Datum als eigene Zelle neben der Nummer
+    if (!tag && nr && (nr.kopf || zeilen[nr.zeile].some((q) => /rechnung|beleg|invoice/i.test(q.s)))) { const c = zeilen[nr.zeile].find((q) => nurDatum(q.s)); if (c) tag = daten(c.s, us)[0]; }
     // Brief ohne Beschriftung: „Musterstadt, 23.07.2026“, danach „vom …“ und „Datum: …“
-    if (!tag) for (const r of zeilen.slice(0, 40)) { const c = r.find((q) => /^[A-ZÄÖÜ][\wÄÖÜäöüß .()-]{2,40}, (?:den )?\d/.test(q.s) && daten(q.s, us).length === 1); if (c) { tag = daten(c.s, us)[0]; break; } }
+    if (!tag) for (const r of zeilen.slice(0, 80)) { const c = r.find((q) => /^[A-ZÄÖÜ][\wÄÖÜäöüß .()-]{2,40}, (?:den )?\d/.test(q.s) && daten(q.s, us).length === 1); if (c) { tag = daten(c.s, us)[0]; break; } }
+    // „Musterstadt 02.12.2026“ ohne Komma, mit oder ohne Kürzel des Bearbeiters
+    if (!tag) for (const r of zeilen.slice(0, 40)) { const c = r.find((q) => /^[A-ZÄÖÜ][a-zäöüß-]{3,} \d{1,2}\.\d{1,2}\.20\d{2}[a-z]{0,3}$/.test(q.s) && !/datum|zeitraum/i.test(q.s)); if (c) { tag = daten(c.s, us)[0]; break; } }
     tag ||= erster(TAG2, (re) => hinter(zeilen, re, tagIn))?.wert;
-    if (!tag) { tag = zeilen.flatMap((r) => r.flatMap((c) => /fällig|zahlbar|bis (?:zum|spätestens)|due/i.test(c.s) ? [] : daten(c.s, us).slice(0, 1)))[0]; unsicher.push("datum"); }
+    if (!tag) { tag = zeilen.slice(0, 12).flatMap((r) => r.filter((c) => nurDatum(c.s)).map((c) => daten(c.s, us)[0]))[0] || zeilen.flatMap((r) => r.flatMap((c) => /fällig|zahlbar|bis (?:zum|spätestens)|due/i.test(c.s) ? [] : daten(c.s, us).slice(0, 1)))[0]; unsicher.push("datum"); }
     else if (tag.unklar) { unsicher.push("datum"); hinweise.push("Tag und Monat sind bei diesem Datum nicht eindeutig."); }
 
     const lief = lieferantAus(zeilen, absender); if (!lief?.sicher) unsicher.push("lieferant");
+    if (!saldo && /ihr anteil/i.test(text)) unsicher.push("betrag");   // Umlage: Gesamtkosten und eigener Anteil stehen nebeneinander
     const raum = zeitraum(zeilen, us), zahlung = zahlungAus(text, us);
     const faellig = hinter(zeilen, /fällig (?:am|zum|bis)|zahlbar bis(?: zum)?|date due|due date/i, (s) => daten(s, us)[0]?.iso || "", false)?.wert || "";
     const ustid = (/(?:ust-?\s?[il]d(?:ent)?|umsatzsteuer-?id|vat)[^\n]{0,30}?\b((?:DE|LU|IE|FR|NL|ATU?|EU|GB|IT|ES|PL|BE|DK|SE|FI|CZ) ?[0-9A-Z]{8,12})\b/i.exec(text) || [])[1]?.replace(/\s/g, "") || "";

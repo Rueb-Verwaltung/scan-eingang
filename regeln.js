@@ -5,7 +5,7 @@
    Dazu ein Stichwortkatalog (KATALOG): Dokumentart, Ordner, To-Do, Frist und Betrag – ganz ohne Claude.
    Claude bleibt Rückfall: ein Vorschlag von Claude ersetzt die Regel. */
 (function () {
-  const CACHE = "se.regeltext3";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
+  const CACHE = "se.regeltext4";   // Text je Datei-ID (gekürzt), damit nicht jedes Mal neu geladen wird
   const MAX_TEXT = 6000;
   const norm = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9@.]+/g, " ").trim();
   const endung = (n) => (String(n).match(/\.[A-Za-z0-9]{2,5}$/) || [""])[0];
