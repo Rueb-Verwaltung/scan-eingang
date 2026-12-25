@@ -1,9 +1,9 @@
 // App-Dateien: siehe /sw-schnell.js.
 // OneDrive-Inhalte und Anmeldung werden NIE zwischengespeichert (andere Herkunft).
-const CACHE = "scan-eingang-v80";
+const CACHE = "scan-eingang-v81";
 importScripts("/sw-schnell.js");   // C196: sofort aus dem Speicher, Neues über ?v=
 importScripts("teilen-sw.js");
-const DATEIEN = ["./", "teilen-sw.js", "index.html", "app.css", "config.js", "speicher.js", "verbund.js", "steuer.js", "euer.js", "vertraege.js", "beleg.js", "belegwissen.js", "regeln.js", "anzeige.js", "nachricht.js", "ordnerbaum.js", "entwurf.js", "lernen.js", "kamera.js", "scan-rechnen.js", "scan-seite.js", "scan-live.js", "scan-werker.js", "lesen-werker.js", "app.js", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "manifest.webmanifest", "icons/icon-192.png", "icons/logo.png"];
+const DATEIEN = ["./", "teilen-sw.js", "index.html", "app.css", "config.js", "speicher.js", "verbund.js", "steuer.js", "euer.js", "vertraege.js", "beleg.js", "belegwissen.js", "regeln.js", "anzeige.js", "nachricht.js", "ordnerbaum.js", "ergaenzen.js", "entwurf.js", "lernen.js", "kamera.js", "scan-rechnen.js", "scan-seite.js", "scan-live.js", "scan-werker.js", "lesen-werker.js", "app.js", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "manifest.webmanifest", "icons/icon-192.png", "icons/logo.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN.map((d) => new Request(d, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith("scan-eingang-") && x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim()));

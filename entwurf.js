@@ -187,7 +187,7 @@ const ENTWURF = (() => {
       const erster = ziel.gut[0].emailAddress, an = ziel.gut.map((x) => x.emailAddress.address).join(", ");
       const e = await sendenFragen({ betreff: w.betreff, an, vorschlag: mailOrdnerVorschlag(erster.address, erster.name, w.betreff) });
       if (!e) { status("Nicht gesendet."); return; }
-      const { wahl, ordner, dateiname } = e;
+      const { wahl, ordner, dateiname, ergaenzt } = e;
       sperren(true);
       let raus = false;
       try {
@@ -198,8 +198,9 @@ const ENTWURF = (() => {
         const erg = await sendenUndAblegen(m, ordner, erster.address, dateiname);
         LERNEN.gesendet(m.id, an);
         raus = fertig = true; S.post = (S.post || []).filter((x) => x.id !== m.id);
-        if (wahl !== "keine") await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"} (${an})`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}${erg.abgelegt ? `\nAbgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : ""}`, ...(gesendetBezug(erg, m.subject) ? { bezug: gesendetBezug(erg, m.subject) } : {}) });
-        dlg.close(); status(sendText(wahl, erg, ordner), !!(ordner && !erg.abgelegt)); render();
+        if (wahl !== "keine" && ergaenzt) await kalenderErgaenzen("Post", ergaenzt, [gesendetBezug(erg, m.subject)], erg.abgelegt ? `Abgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : "");
+        else if (wahl !== "keine") await kalenderSchreiben("Post", { titel: `Nachhaken: ${m.subject || "E-Mail"} (${an})`.slice(0, 140), datum: wahl, notiz: `Gesendet ${mailDatum(new Date().toISOString())} an ${an}${erg.abgelegt ? `\nAbgelegt: ${erg.abgelegt.name} → ${erg.abgelegt.ordner}` : ""}`, ...(gesendetBezug(erg, m.subject) ? { bezug: gesendetBezug(erg, m.subject) } : {}) });
+        dlg.close(); status(sendText(wahl, erg, ordner, ergaenzt), !!(ordner && !erg.abgelegt)); render();
       } catch (err) {
         if (raus) { dlg.close(); render(); status(`Gesendet, aber die Aufgabe kam nicht in den Kalender: ${err.message || err}`, true); }
         else { fehler(err); sperren(false); }

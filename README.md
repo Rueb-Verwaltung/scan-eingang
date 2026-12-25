@@ -126,6 +126,9 @@ In „Post“ hat jede E-Mail zusätzlich **In OneDrive ablegen** und **Löschen
 ## Aus der Bearbeitung lernen (C155, `lernen.js`)
 Ohne KI. Je Absender und Art (Beleg, Mahnung, Sonstiges) merkt sich die App in `status.json › gewohnheiten` die letzten fünf Bearbeitungen und zeigt daraus einen Vorschlag als Knopf an der E-Mail: ablegen, Aufgabe, weiterleiten, archivieren, löschen. Archivieren und Löschen erst nach zwei gleichen Bearbeitungen in Folge. Bei Belegen neuer Anbieter wird im OneDrive der neueste Beleg desselben Anbieters gesucht (nur lesend) und dessen Ordner und Namensformat vorgeschlagen. Ablegen, Löschen und Weiterleiten werden immer bestätigt. Abschalten je Absender unter Mehr › Gelernte Vorschläge.
 
+## Bestehende Aufgabe ergänzen (C204, `ergaenzen.js`)
+Überall, wo eine Aufgabe entsteht (Scan, Mail, Nachhaken, vor dem Senden), gibt es den Umschalter „Neue Aufgabe / Bestehende ergänzen“, Vorgabe ist „Neue Aufgabe“. Die offenen Aufgaben werden nur gelesen; geschrieben wird eine Datei `rueb-ergaenzung` in den Eingang des Kalenders, der sie beim nächsten Öffnen anwendet. Beim Nachhaken und Senden ist die gewählte Frist das neue Datum. Einzelheiten im README des Kalenders.
+
 ## Name über dem OK-Knopf (C161)
 Im Fenster „Ablegen / Archivieren“ stehen fest über dem OK-Knopf Dateiname und Ordner so, wie gespeichert wird (höchstens zwei Namen, dann „und n weitere“). Antippen führt zum Namensfeld. Kein Pflichthaken, anders als beim Senden (C158).
 

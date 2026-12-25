@@ -873,3 +873,28 @@ iframe.nachricht.da { visibility: visible; }
 #vt-datei { margin-top: 0; overflow-wrap: anywhere; }
 /* C195: Falsch Gelesenes berichtigen */
 .p-korrektur > summary { min-height: 44px; display: flex; align-items: center; color: var(--akzent); font-weight: 500; cursor: pointer; }
+
+/* ---------- Bestehende Aufgabe ergänzen (C204, ergaenzen.js) ---------- */
+.eg-schalter { margin: 8px; }
+.eg-schalter button { min-height: 44px; }
+.eg-suche { display: block; width: calc(100% - 16px); min-height: 44px; margin: 8px; padding: 0 14px; scroll-margin-top: 8px;
+  border: 1px solid var(--linie); border-radius: var(--r-klein); background: var(--flaeche-2); font-size: 16px; }
+.eg-liste { max-height: 46dvh; overflow-y: auto; border-top: 1px solid var(--linie); border-bottom: 1px solid var(--linie); padding: 0 14px; }
+.eg-kopf { padding: 10px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.eg-kopf + li { border-top: 0 !important; }
+.eg-leer { padding: 14px 0; color: var(--text-2); }
+.eg-hinweis { margin: 8px 14px 10px; }
+.eg-wahl { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--linie); }
+.eg-titel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.eg-titel small { font-size: 13px; color: var(--text-2); }
+.eg-titel b { font-weight: 600; }
+.eg-andere, .eg-nochmal { flex: none; min-height: 44px; }
+.eg-nochmal { margin: 0 14px 12px; }
+.eg-stand { margin: 0; padding: 0 14px 10px; font-size: 14px; color: var(--text-2); text-align: right; }
+.eg-stand b { color: var(--text); font-weight: 600; }
+.eg-serie { margin: 0 14px 12px; padding: 10px 12px; border-radius: var(--r-klein); background: var(--schaetz-grund); color: var(--text); font-size: 14px; }
+.eg .feld.block { border-top: 1px solid var(--linie); }
+.eg-fehler { margin: 10px 14px; font-size: 14px; color: var(--text); }
+#g-art { margin-bottom: 8px; }
+[data-nach][aria-pressed="true"] { border-color: var(--akzent); background: var(--seg-an); }
+.aw #aw-art { overflow: hidden; }
