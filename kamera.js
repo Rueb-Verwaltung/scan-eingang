@@ -162,7 +162,7 @@
       const quer = seiten[0][1] === undefined ? 0 : seiten.map(([, tief]) => { const breite = new Map(); let t = 0; for (const p of a.t) { const d = tief(p); breite.set(d, (breite.get(d) || 0) + 1); if (d > t) t = d; } const am = (k) => breite.get(Math.round(k)) || 0; return { t: t / m, fuss: Math.max(am(rand), am(t * 0.35)) / m, spitze: am(t * 0.93) / m, mitte: am(t * 0.5) / m }; }).sort((p, s) => s.t - p.t)[0];
       const kasten = (a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1);
       if (quer.t < 5 || quer.t > 70 || quer.fuss < 6 || quer.fuss > 40 || quer.spitze > 0.8 * Math.max(quer.fuss, quer.mitte) || a.t.length > 0.95 * kasten) continue;   // Balken und Farbflächen im Briefkopf sind eckig und bleiben
-      const M = new Uint8Array(n); for (const p of a.t) M[p] = 1; const D = dehnen(M, Math.max(2, Math.round(1.6 * m)), true); for (let p = 0; p < n; p++) if (D[p]) fuellen[p] = 1; erg.finger++;
+      const M = new Uint8Array(n); for (const p of a.t) M[p] = 1; const D = dehnen(M, Math.max(2, Math.round(1.6 * m)), true); for (let p = 0; p < n; p++) if (D[p]) fuellen[p] = 1; erg.finger++; (erg.stellen ||= []).push([a.x0 / w, a.y0 / h, a.x1 / w, a.y1 / h]);
     }
     // Lochung: Umgebung hell, Inneres deutlich anders als Papier
     const anders = new Uint8Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (x > 24 * m && x < w - 24 * m) continue; const p = y * w + x, l = L[p] / hell, c = Math.max(R[p] / pr, G[p] / pg, B[p] / pb) - Math.min(R[p] / pr, G[p] / pg, B[p] / pb); anders[p] = l < 0.72 || c > 0.2 ? 1 : 0; }
@@ -225,7 +225,7 @@
   }
   const klemm = (v, a, b) => Math.min(b, Math.max(a, v));
 
-  function verbessern(canvas, modus) {
+  function verbessern(canvas, modus, stellen) {   // stellen: wo die Retusche einen Finger entfernt hat (0…1)
     const W = canvas.width, H = canvas.height, g = canvas.getContext("2d", { willReadFrequently: true }), bild = g.getImageData(0, 0, W, H), d = bild.data, n = W * H, bg = papierkarte(d, W, H);
     const N = new Float32Array(n), C = new Float32Array(n);   // N: Helligkeit (1 = Papier), C: Farbigkeit
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4, b = bg(x, y), R = Math.min(1.15, d[i] / b[0]), G = Math.min(1.15, d[i + 1] / b[1]), B = Math.min(1.15, d[i + 2] / b[2]);
@@ -239,7 +239,7 @@
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; let s = N[p];
       if (x && y && x < W - 1 && y < H - 1) s += 0.7 * (s - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + s) / 9);   // Schärfen
       S[p] = s; const v = (s - SCHWARZ) / (WEISS - SCHWARZ); T[p] = v >= 1 ? 255 : v <= 0 ? 0 : Math.pow(v, 1.35) * 255; }
-    feinschrift(N, S, T, W, H);
+    feinschrift(N, S, T, W, H, stellen);
     // Farbe über 3×3 gemittelt entscheiden: Farbsäume an schwarzer Schrift zählen nicht
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4; let a = 0;
       if (farbig && C[p] > 0.1 && x && y && x < W - 1 && y < H - 1) { const c = (C[p] + C[p - 1] + C[p + 1] + C[p - W] + C[p + W]) / 5; a = Math.min(1, Math.max(0, (c - 0.13) / 0.12)); }
@@ -254,7 +254,7 @@
   // Feine Schrift (C217): dünne Striche verschwimmen im Foto mit dem Papier und wären nach der festen Tonkurve blass oder weg.
   // Deshalb örtlich messen: wie dunkel ist der dunkelste Strich im Umkreis von 1 mm gegen das Papier daneben? Daran richtet sich, was satt wird.
   // Nur Striche schmaler als etwa 2,5 mm; Flächen, Schatten und Rauschen heben sich so nicht ab. Es wird nie etwas heller.
-  function feinschrift(N, S, T, W, H) {
+  function feinschrift(N, S, T, W, H, stellen = []) {
     const F = 4, w = Math.ceil(W / F), h = Math.ceil(H / F), n = w * h, mm = Math.min(W, H) / 210 / F, hell = new Float32Array(n), tief = new Float32Array(n).fill(9);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = ((y / F) | 0) * w + ((x / F) | 0); if (N[p] > hell[i]) hell[i] = N[p]; if (S[p] < tief[i]) tief[i] = S[p]; }
     const zug = (q, r, vz) => { const lauf = (e, sx, sy) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = -1e9; for (let a = -r; a <= r; a++) { const X = x + a * sx, Y = y + a * sy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const v = e[Y * w + X] * vz; if (v > m) m = v; } o[y * w + x] = m * vz; } return o; }; return lauf(lauf(q, 1, 0), 0, 1); };
@@ -266,6 +266,7 @@
     const ab = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = (x / E) | 0, v = (y / E) | 0, l = []; for (let b = Math.max(0, v - 1); b <= Math.min(eh - 1, v + 1); b++) for (let a = Math.max(0, u - 1); a <= Math.min(ew - 1, u + 1); a++) l.push(R0[b * ew + a]); l.sort((a, b) => a - b); ab[y * w + x] = klemm(3.2 * l[l.length >> 2], 0.1, 0.3); }
     // Falten nicht mit verstärken: eine Linie, die links und rechts bis in den freien Blattrand läuft, ist ein Knick (Gedrucktes endet vorher)
     const falte = new Float32Array(n).fill(1);
+    for (const [x0, y0, x1, y1] of stellen) for (let y = Math.max(0, Math.floor(y0 * h - 5 * mm)); y < Math.min(h, y1 * h + 5 * mm); y++) for (let x = Math.max(0, Math.floor(x0 * w - 5 * mm)); x < Math.min(w, x1 * w + 5 * mm); x++) falte[y * w + x] = 0;   // Schattenreste um einen entfernten Finger ebenso wenig
     for (const quer of [false, true]) { const A = quer ? h : w, Q = quer ? w : h, ort = quer ? (a, q) => a * w + q : (a, q) => q * w + a, da = (a, q) => { for (let d = -1; d <= 1; d++) { if (q + d < 0 || q + d >= Q) continue; const i = ort(a, q + d); if (P[i] - tief[i] > 0.05) return 1; } return 0; };
       const streifen = (von, bis) => { const o = []; for (let q = 0; q < Q; q++) { let s = 0; for (let a = von; a < bis; a++) s += da(a, q); if (s >= 0.7 * (bis - von)) o.push(q); } return o; }, e0 = Math.ceil(A * 0.009), e1 = Math.round(A * 0.04), li = streifen(e0, e1), re = streifen(A - e1, A - e0), breit = Math.round(1.6 * mm);
       if (li.length > Q * 0.15 || re.length > Q * 0.15) continue;
