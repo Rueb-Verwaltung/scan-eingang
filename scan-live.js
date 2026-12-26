@@ -74,14 +74,14 @@
       ansicht = "kamera";
       dlg.innerHTML = `<div class="sc-bild"><video playsinline muted autoplay></video><svg class="sc-rahmen" preserveAspectRatio="xMidYMid meet"><polygon hidden /><g></g></svg><div class="sc-blitz"></div><div class="sc-fehler" hidden></div></div>
         <p class="sc-hinweis" role="status" aria-live="polite">Kamera startet …</p>
-        <div class="sc-unten"><div class="sc-reihe"><button type="button" class="sc-knopf" data-k="licht" aria-pressed="false" hidden>${svg("licht")}Licht</button><button type="button" class="sc-knopf" data-k="datei">${svg("bild")}Foto wählen</button><button type="button" class="sc-knopf" data-k="auto" hidden>${svg("drehen")}Zurücksetzen</button></div>
+        <div class="sc-unten"><div class="sc-reihe"><button type="button" class="sc-knopf" data-k="licht" aria-pressed="false" hidden>${svg("licht")}Licht</button><button type="button" class="sc-knopf" data-k="datei">${svg("bild")}Foto wählen</button><button type="button" class="sc-knopf" data-k="zurueck" hidden>${svg("drehen")}Zurücksetzen</button></div>
         <div class="sc-reihe sc-haupt"><button type="button" class="sc-rund" data-k="zu" aria-label="Schließen">${svg("zu")}</button><button type="button" class="sc-ausloeser" data-k="foto" aria-label="Aufnehmen"><i></i></button><button type="button" class="sc-stapel" data-k="fertig" hidden aria-label="Seiten prüfen"><img alt=""><b></b></button></div></div>`;
       q('[data-k="zu"]').onclick = () => (tauscht ? (tauscht = null, zeigeSeiten()) : beenden());
       q('[data-k="fertig"]').onclick = () => { tauscht = null; zeigeSeiten(); };
       q('[data-k="foto"]').onclick = () => (strom ? ausloesen() : dateiWaehlen(true));
       q('[data-k="datei"]').onclick = () => dateiWaehlen(false);
       q('[data-k="licht"]').onclick = async (e) => { const b = e.currentTarget, an = b.getAttribute("aria-pressed") !== "true"; try { await spur.applyConstraints({ advanced: [{ torch: an }] }); b.setAttribute("aria-pressed", an); } catch { b.hidden = true; } };
-      q('[data-k="auto"]').onclick = () => { hilfeWeg(); rahmen = null; hinweis("Randerkennung arbeitet wieder allein"); };
+      q('[data-k="zurueck"]').onclick = () => { hilfeWeg(); rahmen = null; hinweis("Randerkennung arbeitet wieder allein"); };
       q(".sc-bild").onclick = tippen;
       if (!dlg.open) dlg.showModal();
       hilfeWeg(); stapel(); kameraAn();
@@ -114,7 +114,7 @@
       const g = q(".sc-rahmen g"), v = q("video"); if (!g) return; const VW = v.videoWidth || 1, VH = v.videoHeight || 1, l = hand ? hand.map((h) => h.p) : [...tipps.map((t) => t.p), ...punkte.map((h) => h.p)], r = Math.max(VW, VH) * 0.012;
       while (g.childNodes.length > l.length) g.lastChild.remove(); while (g.childNodes.length < l.length) g.append(document.createElementNS("http://www.w3.org/2000/svg", "circle"));
       l.forEach((p, i) => { const c = g.childNodes[i]; c.setAttribute("cx", p[0] * VW); c.setAttribute("cy", p[1] * VH); c.setAttribute("r", r); });
-      q('[data-k="auto"]').hidden = !l.length && !eckenModus; q(".sc-rahmen polygon").classList.toggle("hand", !!hand);
+      q('[data-k="zurueck"]').hidden = !l.length && !eckenModus; q(".sc-rahmen polygon").classList.toggle("hand", !!hand);
     }
     const eckeMerken = (p) => ({ p, muster: bildJetzt && muster(bildJetzt, p), fehlt: 0 });
     function tippen(e) {
