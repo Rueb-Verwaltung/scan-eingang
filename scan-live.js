@@ -2,7 +2,7 @@
    Fotos bleiben im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive vor der Bestätigung. */
 (function () {
   "use strict";
-  const V = "?v=5", SUCH = 256;
+  const V = "?v=6", SUCH = 256;
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const icon = { zu: "M6 6l12 12M18 6L6 18", licht: "M13 3L6 13.5h5L10 21l8-11h-5.5z", bild: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01", drehen: "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", links: "M15 5l-7 7 7 7", rechts: "M9 5l7 7-7 7", weg: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13", kamera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" };
   const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[n]}"/></svg>`;
@@ -49,7 +49,7 @@
       const lauf = s.lauf = ++zuNr; s.stand = "laeuft"; s.text = null; s.woerter = []; s.ocrErg = null; kachel(s);
       s.fertig = rechenKette = rechenKette.catch(() => {}).then(async () => {
         if (s.lauf !== lauf) return;
-        const auftrag = { blob: s.blob, ecken: s.ecken, hinweis: s.hinweis, modus: s.modus, glatt: s.glatt, dreh: s.dreh };
+        const auftrag = { blob: s.blob, ecken: s.ecken, hinweis: s.hinweis, hilfe: s.hilfe, modus: s.modus, glatt: s.glatt, dreh: s.dreh };
         let e; try { e = await rechner.ruf({ typ: "seite", auftrag }); } catch (f) { if (beendet) return; console.warn("Scanner im Vordergrund", f); await warte(30); e = await SCANSEITE(auftrag); }
         if (s.lauf !== lauf) return;
         if (s.url) URL.revokeObjectURL(s.url);
@@ -63,8 +63,8 @@
         try { const o = await KAMERA.ocr(new Blob([s.jpeg], { type: "image/jpeg" }), null, ansicht === "kamera"); if (s.lauf === lauf) { s.text = o.text; s.woerter = o.woerter; s.ocrErg = o.stellen ? BELEG.ausOcr(o) : null; } } catch (f) { console.warn("OCR", f); } });
     }
     const entfernt = (w) => { const l = w ? [w.finger && "Finger", w.loecher && "Lochung", w.knicke && "Knick"].filter(Boolean) : []; return l.length ? `, entfernt: ${l.join(", ")}` : ""; };
-    function neueSeite(blob, hinweis) {
-      const s = { blob, hinweis, ecken: null, modus: seiten.length ? seiten[seiten.length - 1].modus : "digital", glatt: true, dreh: 0, stand: "laeuft", woerter: [] };
+    function neueSeite(blob, hinweis, hilfe) {
+      const s = { blob, hinweis, hilfe, ecken: null, modus: seiten.length ? seiten[seiten.length - 1].modus : "digital", glatt: true, dreh: 0, stand: "laeuft", woerter: [] };
       if (tauscht) { const i = seiten.indexOf(tauscht); freigeben(tauscht); seiten[i] = s; tauscht = null; } else seiten.push(s);
       rechnen(s); return s;
     }
@@ -72,17 +72,19 @@
     /* ---------- Ansicht 1: Live-Kamera ---------- */
     function zeigeKamera() {
       ansicht = "kamera";
-      dlg.innerHTML = `<div class="sc-bild"><video playsinline muted autoplay></video><svg class="sc-rahmen" preserveAspectRatio="xMidYMid meet"><polygon hidden /></svg><div class="sc-blitz"></div><div class="sc-fehler" hidden></div></div>
+      dlg.innerHTML = `<div class="sc-bild"><video playsinline muted autoplay></video><svg class="sc-rahmen" preserveAspectRatio="xMidYMid meet"><polygon hidden /><g></g></svg><div class="sc-blitz"></div><div class="sc-fehler" hidden></div></div>
         <p class="sc-hinweis" role="status" aria-live="polite">Kamera startet …</p>
-        <div class="sc-unten"><div class="sc-reihe"><button type="button" class="sc-knopf" data-k="licht" aria-pressed="false" hidden>${svg("licht")}Licht</button><button type="button" class="sc-knopf" data-k="datei">${svg("bild")}Foto wählen</button></div>
+        <div class="sc-unten"><div class="sc-reihe"><button type="button" class="sc-knopf" data-k="licht" aria-pressed="false" hidden>${svg("licht")}Licht</button><button type="button" class="sc-knopf" data-k="datei">${svg("bild")}Foto wählen</button><button type="button" class="sc-knopf" data-k="auto" hidden>${svg("drehen")}Zurücksetzen</button></div>
         <div class="sc-reihe sc-haupt"><button type="button" class="sc-rund" data-k="zu" aria-label="Schließen">${svg("zu")}</button><button type="button" class="sc-ausloeser" data-k="foto" aria-label="Aufnehmen"><i></i></button><button type="button" class="sc-stapel" data-k="fertig" hidden aria-label="Seiten prüfen"><img alt=""><b></b></button></div></div>`;
       q('[data-k="zu"]').onclick = () => (tauscht ? (tauscht = null, zeigeSeiten()) : beenden());
       q('[data-k="fertig"]').onclick = () => { tauscht = null; zeigeSeiten(); };
       q('[data-k="foto"]').onclick = () => (strom ? ausloesen() : dateiWaehlen(true));
       q('[data-k="datei"]').onclick = () => dateiWaehlen(false);
       q('[data-k="licht"]').onclick = async (e) => { const b = e.currentTarget, an = b.getAttribute("aria-pressed") !== "true"; try { await spur.applyConstraints({ advanced: [{ torch: an }] }); b.setAttribute("aria-pressed", an); } catch { b.hidden = true; } };
+      q('[data-k="auto"]').onclick = () => { hilfeWeg(); rahmen = null; hinweis("Randerkennung arbeitet wieder allein"); };
+      q(".sc-bild").onclick = tippen;
       if (!dlg.open) dlg.showModal();
-      stapel(); kameraAn();
+      hilfeWeg(); stapel(); kameraAn();
     }
     const hinweis = (t) => { const h = q(".sc-hinweis"); if (h && h.textContent !== t) h.textContent = t; };
     function stapel() { const b = q(".sc-stapel"); if (!b) return; b.hidden = !seiten.length; const l = [...seiten].reverse().find((s) => s.url); b.querySelector("img").src = l ? l.url : "data:image/gif;base64,R0lGODlhAQABAAAAACw="; b.querySelector("b").textContent = `Fertig · ${seiten.length}`; }
@@ -103,37 +105,91 @@
     function stromAus() { strom?.getTracks().forEach((t) => t.stop()); strom = spur = null; }
     function kameraAus() { takt++; stromAus(); }
 
+    /* Mithelfen durch Tippen (C217). Tippen neben den Rahmen: diese Stelle gehört auch zum Blatt (z. B. hinter einer Falte).
+       Tippen auf eine Ecke, oder wenn das nicht reicht: Ecken von Hand, sie wandern mit dem Bild mit. Gilt nur für das aktuelle Blatt. */
+    let tipps = [], hand = null, punkte = [], eckenModus = false, bildJetzt = null;   // tipps: { p, uv }  hand: vier verfolgte Ecken { p, muster }  punkte: bisher getippte Ecken; alles in 0…1
+    const RE = () => globalThis.SCANRECHNEN, EINS = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    function hilfeWeg() { tipps = []; hand = null; punkte = []; eckenModus = false; zeigeHilfe(); }
+    function zeigeHilfe() {
+      const g = q(".sc-rahmen g"), v = q("video"); if (!g) return; const VW = v.videoWidth || 1, VH = v.videoHeight || 1, l = hand ? hand.map((h) => h.p) : [...tipps.map((t) => t.p), ...punkte.map((h) => h.p)], r = Math.max(VW, VH) * 0.012;
+      while (g.childNodes.length > l.length) g.lastChild.remove(); while (g.childNodes.length < l.length) g.append(document.createElementNS("http://www.w3.org/2000/svg", "circle"));
+      l.forEach((p, i) => { const c = g.childNodes[i]; c.setAttribute("cx", p[0] * VW); c.setAttribute("cy", p[1] * VH); c.setAttribute("r", r); });
+      q('[data-k="auto"]').hidden = !l.length && !eckenModus; q(".sc-rahmen polygon").classList.toggle("hand", !!hand);
+    }
+    const eckeMerken = (p) => ({ p, muster: bildJetzt && muster(bildJetzt, p), fehlt: 0 });
+    function tippen(e) {
+      const v = q("video"); if (!strom || knipst || !v?.videoWidth || !bildJetzt) return;
+      const b = v.getBoundingClientRect(), VW = v.videoWidth, VH = v.videoHeight, k = Math.min(b.width / VW, b.height / VH), x = (e.clientX - b.left - (b.width - VW * k) / 2) / (VW * k), y = (e.clientY - b.top - (b.height - VH * k) / 2) / (VH * k);
+      if (x < 0 || y < 0 || x > 1 || y > 1) return; const p = [x, y]; try { navigator.vibrate?.(15); } catch {}
+      const weite = (a) => Math.hypot((a[0] - x) * VW, (a[1] - y) * VH) / Math.max(VW, VH), ecken = hand ? hand.map((h) => h.p) : rahmen;
+      if (ecken) { let i = 0; ecken.forEach((a, j) => { if (weite(a) < weite(ecken[i])) i = j; });
+        if (hand || eckenModus || weite(ecken[i]) < 0.05) { hand = ecken.map((a, j) => (hand && j !== i ? hand[j] : eckeMerken(j === i ? p : a.slice()))); tipps = []; eckenModus = false; rahmen = hand.map((h) => h.p); hinweis("Ecke gesetzt. Weitere Ecke antippen oder Knopf drücken"); }
+        else if (RE().enthaelt(ecken, x, y)) hinweis("Das gehört schon zum Blatt. Fehlt ein Teil, dort antippen");
+        else { tipps.push({ p, uv: null, neu: true, versuch: 0 }); hinweis("Wird geprüft …"); }
+      } else if (eckenModus) { punkte.push(eckeMerken(p)); if (punkte.length === 4) { const mx = punkte.reduce((s, h) => s + h.p[0], 0) / 4, my = punkte.reduce((s, h) => s + h.p[1], 0) / 4, l = punkte.slice().sort((a, c) => Math.atan2(a.p[1] - my, a.p[0] - mx) - Math.atan2(c.p[1] - my, c.p[0] - mx)); let n = 0; l.forEach((h, i) => { if (h.p[0] + h.p[1] < l[n].p[0] + l[n].p[1]) n = i; }); hand = [0, 1, 2, 3].map((i) => l[(n + i) % 4]); punkte = []; eckenModus = false; rahmen = hand.map((h) => h.p); hinweis("Ecken gesetzt. Zum Aufnehmen Knopf drücken"); } else hinweis(`Ecke ${punkte.length} von 4 gesetzt. Nächste Ecke antippen`); }
+      else { tipps = [{ p, uv: null, neu: true, versuch: 0 }]; hinweis("Wird geprüft …"); }
+      weg = 0; hilfeBis = performance.now() + 2500; zeigeHilfe();
+    }
+    // Ecken von Hand folgen dem Bild: kleiner Bildausschnitt um die Ecke wird im nächsten Bild wiedergesucht
+    const MU = 8;
+    function muster(b, p) { const x0 = Math.round(p[0] * b.w), y0 = Math.round(p[1] * b.h), m = new Float32Array((2 * MU + 1) ** 2); let s = 0, n = 0; for (let y = -MU; y <= MU; y++) for (let x = -MU; x <= MU; x++) { const v = b.g[Math.min(b.h - 1, Math.max(0, y0 + y)) * b.w + Math.min(b.w - 1, Math.max(0, x0 + x))]; m[n++] = v; s += v; } s /= n; for (let i = 0; i < n; i++) m[i] -= s; return m; }
+    function verfolgen(b, h) {
+      let best = 1e9, bx = 0, by = 0; const px = h.p[0] * b.w, py = h.p[1] * b.h, W = 12;
+      for (let dy = -W; dy <= W; dy++) for (let dx = -W; dx <= W; dx++) { const m = muster(b, [(px + dx) / b.w, (py + dy) / b.h]); let s = 0; for (let i = 0; i < m.length; i += 2) s += Math.abs(m[i] - h.muster[i]); s = s * 2 / m.length + 0.12 * Math.hypot(dx, dy); if (s < best) { best = s; bx = dx; by = dy; } }
+      let kraft = 0; for (const v of h.muster) kraft += Math.abs(v); kraft /= h.muster.length;
+      return { dx: bx, dy: by, gut: best < Math.max(7, kraft * 0.6) };
+    }
+    function handFolgen(b) {   // false: Blatt ist weg
+      const l = hand || punkte, z = l.map((h) => (h.muster ? verfolgen(b, h) : { gut: false })), gut = z.filter((a) => a.gut), mitte = (k) => gut.map((a) => a[k]).sort((a, c) => a - c)[gut.length >> 1] || 0, mx = mitte("dx"), my = mitte("dy");
+      l.forEach((h, i) => { const a = z[i], ok = a.gut && Math.hypot(a.dx - mx, a.dy - my) < 7; h.fehlt = ok ? 0 : h.fehlt + 1; h.p = [h.p[0] + (ok ? a.dx : mx) / b.w, h.p[1] + (ok ? a.dy : my) / b.h]; });
+      return l.filter((h) => h.fehlt > 12).length < Math.max(2, l.length - 1);
+    }
+
     // Ausgelöst wird nur von Hand (runder Knopf); die Schleife zeigt nur Rahmen und Hinweise
-    let rahmen = null, ruhigSeit = 0, knipst = false, zuletzt = -1e9;
+    let rahmen = null, ruhigSeit = 0, hilfeBis = 0, weg = 0, knipst = false, zuletzt = -1e9;
     async function schleife(marke) {
-      const v = q("video"), poly = q(".sc-rahmen polygon"), sv = q(".sc-rahmen"); let c = null, g = null, weg = 0; rahmen = null; ruhigSeit = 0;
+      const v = q("video"), poly = q(".sc-rahmen polygon"), sv = q(".sc-rahmen"); let c = null, g = null; weg = 0; rahmen = null; ruhigSeit = 0;
       while (marke === takt && !beendet) {
         const t0 = performance.now(), VW = v.videoWidth, VH = v.videoHeight;
         if (VW && !knipst && v.readyState >= 2) {
           const f = SUCH / Math.max(VW, VH), w = Math.round(VW * f), h = Math.round(VH * f);
           if (!c || c.width !== w || c.height !== h) { c = KAMERA.leinwand(w, h); g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "medium"; sv.setAttribute("viewBox", `0 0 ${VW} ${VH}`); }
           g.drawImage(v, 0, 0, w, h); const bild = g.getImageData(0, 0, w, h); let e = null;
-          try { e = await live.ruf({ typ: "live", px: bild.data.buffer, w, h }, [bild.data.buffer]); } catch { if (marke !== takt) return; const b2 = g.getImageData(0, 0, w, h), r = SCANRECHNEN.viereck(b2.data, w, h); e = r && { ecken: r.ecken.map(([x, y]) => [x / w, y / h]), sicher: r.sicher, flaeche: r.flaeche }; await warte(120); }
+          bildJetzt = { w, h, g: grau(bild.data, w * h) };
+          if (hand || punkte.length) { if (!handFolgen(bildJetzt)) { hilfeWeg(); rahmen = null; hinweis("Blatt verloren. Randerkennung arbeitet wieder allein"); hilfeBis = performance.now() + 2000; } else { if (hand) { rahmen = hand.map((a) => a.p); malen(poly, VW, VH); poly.classList.remove("ruhig"); if (performance.now() > hilfeBis) hinweis("Ecken von Hand. Zum Aufnehmen Knopf drücken"); } zeigeHilfe(); } await warte(Math.max(25, 90 - (performance.now() - t0))); continue; }
+          if (eckenModus && !rahmen) { await warte(90); continue; }
+          const T = tipps.slice(), stellen = T.length ? T.map((t) => [t.p[0] * w, t.p[1] * h]) : undefined;
+          try { e = await live.ruf({ typ: "live", px: bild.data.buffer, w, h, tipps: stellen }, [bild.data.buffer]); } catch { if (marke !== takt) return; const b2 = g.getImageData(0, 0, w, h), r = SCANRECHNEN.viereck(b2.data, w, h, stellen); e = r && { ecken: r.ecken.map(([x, y]) => [x / w, y / h]), sicher: r.sicher, flaeche: r.flaeche }; await warte(120); }
           if (marke !== takt) return;
-          const jetzt = performance.now(), gut = e && e.sicher && e.flaeche > 0.12;
+          if (hand || punkte.length || knipst) continue;   // inzwischen getippt oder aufgenommen
+          const jetzt = performance.now(), drin = e && T.every((t) => RE().enthaelt(e.ecken, t.p[0], t.p[1], 0.02)), neu = tipps.find((t) => t.neu && T.includes(t));
+          if (neu) { if (drin) { neu.neu = false; hinweis("Erweitert. Fehlt noch etwas, dort antippen"); hilfeBis = jetzt + 2500; rahmen = null; }
+            else if (++neu.versuch >= 4) { tipps = tipps.filter((t) => t !== neu); eckenModus = true; hinweis(rahmen ? "Kante hier nicht zu sehen. Bitte die fehlende Ecke antippen" : "Blatt nicht erkannt. Bitte die vier Ecken nacheinander antippen"); hilfeBis = jetzt + 6000; zeigeHilfe(); continue; }
+            else continue; }
+          const gut = e && drin && (T.length || (e.sicher && e.flaeche > 0.12));
           if (gut) {
             weg = 0; const weit = rahmen ? Math.max(...e.ecken.map((p, i) => Math.hypot(p[0] - rahmen[i][0], p[1] - rahmen[i][1]))) : 1;
             if (weit > 0.022) ruhigSeit = jetzt;
             const k = weit > 0.08 ? 1 : 0.45; rahmen = rahmen ? rahmen.map((p, i) => [p[0] + (e.ecken[i][0] - p[0]) * k, p[1] + (e.ecken[i][1] - p[1]) * k]) : e.ecken;
-            poly.setAttribute("points", rahmen.map(([x, y]) => `${x * VW},${y * VH}`).join(" ")); poly.removeAttribute("hidden");
+            malen(poly, VW, VH);
+            if (tipps.length) { const hin = RE().homographie(rahmen, EINS), zurueck = RE().homographie(EINS, rahmen); tipps.forEach((t) => { if (t.uv) t.p = RE().anwenden(zurueck, ...t.uv); else if (!t.neu) t.uv = RE().anwenden(hin, ...t.p); }); zeigeHilfe(); }   // angetippte Stellen wandern mit dem Blatt mit
             poly.classList.toggle("ruhig", jetzt - ruhigSeit > 250);
-            hinweis(jetzt - zuletzt < 1500 ? `Seite ${seiten.length} ist drin. Nächstes Blatt oder „Fertig“` : e.flaeche < 0.25 ? "Näher heran" : "Kanten erkannt. Zum Aufnehmen Knopf drücken");
-          } else if (++weg > 2) { rahmen = null; ruhigSeit = 0; poly.setAttribute("hidden", ""); hinweis(seiten.length ? "Nächstes Blatt oder „Fertig“" : weg > 14 ? "Ganzes Blatt zeigen, am besten auf dunklem Untergrund" : "Blatt ins Bild halten"); }
+            if (jetzt > hilfeBis) hinweis(jetzt - zuletzt < 1500 ? `Seite ${seiten.length} ist drin. Nächstes Blatt oder „Fertig“` : e.flaeche < 0.25 ? "Näher heran" : "Fehlt ein Teil? Dort antippen. Sonst Knopf drücken");
+          } else if (++weg > (tipps.length ? 10 : 2)) { rahmen = null; ruhigSeit = 0; poly.setAttribute("hidden", ""); if (weg > 14 && (tipps.length || eckenModus)) hilfeWeg(); if (jetzt > hilfeBis) hinweis(seiten.length ? "Nächstes Blatt oder „Fertig“" : weg > 14 ? "Ganzes Blatt zeigen, am besten auf dunklem Untergrund" : "Blatt ins Bild halten"); }
         }
         await warte(Math.max(25, 110 - (performance.now() - t0)));
       }
     }
+    const malen = (poly, VW, VH) => { poly.setAttribute("points", rahmen.map(([x, y]) => `${x * VW},${y * VH}`).join(" ")); poly.removeAttribute("hidden"); };
+    const grau = (d, n) => { const g = new Float32Array(n); for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = 0.3 * d[j] + 0.59 * d[j + 1] + 0.11 * d[j + 2]; return g; };
+    // Foto mit anderem Seitenverhältnis als das Kamerabild: gleiche Mitte, nur mehr Rand
+    function umrechnen(l, v, foto) { const rv = v.videoWidth / v.videoHeight; if (!foto || (rv > 1) !== (foto > 1)) return null; const kx = Math.min(1, rv / foto), ky = Math.min(1, foto / rv); return l.map(([x, y]) => [0.5 + (x - 0.5) * kx, 0.5 + (y - 0.5) * ky]); }
     async function ausloesen() {
-      if (knipst || !strom) return; knipst = true; const v = q("video"), ecken = rahmen && rahmen.map((p) => p.slice()); hinweis("Aufnahme …");
+      if (knipst || !strom) return; knipst = true; const v = q("video"), ecken = rahmen && rahmen.map((p) => p.slice()), hilfe = rahmen && (hand || tipps.some((t) => !t.neu)) ? { hand: !!hand, tipps: hand ? [] : tipps.filter((t) => !t.neu).map((t) => t.p.slice()) } : null; hinweis("Aufnahme …");
       try {
-        const { blob, gleich } = await aufnehmen(v); if (beendet || ansicht !== "kamera") return;
+        const { blob, gleich, foto } = await aufnehmen(v); if (beendet || ansicht !== "kamera") return;
         const b = q(".sc-blitz"); b.classList.remove("an"); void b.offsetWidth; b.classList.add("an"); try { navigator.vibrate?.(35); } catch {}
-        const tausch = !!tauscht; neueSeite(blob, gleich ? ecken : null); zuletzt = ruhigSeit = performance.now(); stapel(); if (tausch) zeigeSeiten();
+        const tausch = !!tauscht; { const e2 = gleich ? ecken : hilfe && umrechnen(ecken, v, foto); neueSeite(blob, e2, e2 && hilfe ? { ...hilfe, tipps: gleich ? hilfe.tipps : umrechnen(hilfe.tipps, v, foto) } : null); hilfeWeg(); rahmen = null; } zuletzt = ruhigSeit = performance.now(); stapel(); if (tausch) zeigeSeiten();
       } catch (f) { console.error(f); hinweis("Aufnahme hat nicht geklappt. Bitte noch einmal."); } finally { knipst = false; }
     }
     async function aufnehmen(v) {   // volle Fotoauflösung, sonst das Videobild. Nichts davon wird gespeichert.
@@ -143,7 +199,7 @@
           const ic = new ImageCapture(spur), grenze = (p, ms) => Promise.race([p, warte(ms).then(() => { throw new Error("Zeit"); })]); let ein; try { const k = await grenze(ic.getPhotoCapabilities(), 1500); if (k.imageWidth?.max && k.imageHeight?.max) ein = { imageWidth: k.imageWidth.max, imageHeight: k.imageHeight.max }; } catch {}
           let blob; try { blob = await grenze(ic.takePhoto(ein), 5000); } catch (f) { if (!ein || f.message === "Zeit") throw f; blob = await grenze(ic.takePhoto(), 5000); }
           const b = await createImageBitmap(blob, { imageOrientation: "from-image" }), W = b.width, H = b.height; b.close();
-          if (W * H >= VW * VH) return { blob, gleich: Math.abs(W / H / (VW / VH) - 1) < 0.02 };
+          if (W * H >= VW * VH) return { blob, gleich: Math.abs(W / H / (VW / VH) - 1) < 0.02, foto: W / H };
         } catch (f) { console.warn("takePhoto", f); }
       }
       const c = KAMERA.leinwand(VW, VH); c.getContext("2d").drawImage(v, 0, 0); const j = await KAMERA.jpegVon(c, 0.95); c.width = c.height = 1; return { blob: new Blob([j], { type: "image/jpeg" }), gleich: true };

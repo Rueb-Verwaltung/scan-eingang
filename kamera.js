@@ -350,7 +350,7 @@
   // Ein Foto im Hintergrund aufbereiten (scan-werker.js); geht das nicht, im Vordergrund
   function seiteAufbereiten(blob) {
     return new Promise((ok, fehl) => {
-      const w = new Worker("scan-werker.js?v=5"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
+      const w = new Worker("scan-werker.js?v=6"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
       w.onmessage = (e) => e.data.fehler ? ende(fehl, new Error(e.data.fehler)) : ende(ok, e.data.erg); w.onerror = (e) => { e.preventDefault?.(); ende(fehl, new Error("Hintergrund-Prozess nicht verfügbar")); };
       w.postMessage({ nr: 1, typ: "seite", auftrag: { blob } });
     }).catch((e) => { console.warn("Foto aufbereiten", e); return SCANSEITE({ blob }); });

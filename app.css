@@ -690,6 +690,9 @@ dialog.scanner[open] { display: flex; flex-direction: column; }
 .sc-bild video, .sc-rahmen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .sc-rahmen polygon { fill: rgba(255, 255, 255, .14); stroke: #fff; stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .sc-rahmen polygon.ruhig { fill: rgba(134, 211, 154, .22); stroke: #86d39a; stroke-width: 4; }
+.sc-rahmen polygon.hand { fill: rgba(255, 196, 87, .18); stroke: #ffc457; stroke-width: 4; }
+.sc-rahmen circle { fill: #ffc457; stroke: #1a1a1c; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.sc-bild { touch-action: manipulation; }
 .sc-blitz { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 .sc-blitz.an { animation: sc-blitz .28s ease-out; }
 @keyframes sc-blitz { from { opacity: .8; } }
@@ -699,6 +702,7 @@ dialog.scanner[open] { display: flex; flex-direction: column; }
 .sc-unten .sc-hinweis { padding: 0; min-height: 20px; }
 .sc-unten .ks-check { margin: 0 2px; min-height: 32px; }
 .sc-reihe { display: flex; gap: 8px; justify-content: center; }
+.sc-bild ~ .sc-unten .sc-reihe:not(.sc-haupt) { flex-wrap: wrap; }
 .sc-reihe .knopf { flex: 1; margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .sc-reihe .knopf.primaer { flex: 1.6; }
 .scanner svg:not(.sc-rahmen):not(.ks-rahmen) { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

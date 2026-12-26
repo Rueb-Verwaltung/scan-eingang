@@ -130,8 +130,47 @@
     let sum = 0, sB = 0, wB = 0, best = 0, t = 128; for (let i = 0; i < 256; i++) sum += i * hist[i];
     for (let i = 0; i < 256; i++) { wB += hist[i]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += i * hist[i]; const z = wB * wF * (sB / wB - (sum - sB) / wF) ** 2; if (z > best) { best = z; t = i; } }
     return Uint8Array.from(q, (v) => v > t ? 1 : 0); }
+  /* Gefaltete Blätter (C217): Jede Lage ist für sich eine glatte Fläche, die Falte dazwischen sieht aus wie ein Blattrand.
+     Vom gefundenen Teil aus kommen Nachbarflächen dazu, die direkt anliegen, dieselbe Papierfarbe haben und nicht Tisch sind (Kontakt zum Bildrand),
+     solange zusammen wieder ein Blatt entsteht. tipps: angetippte Stellen [x, y], die sicher zum Blatt gehören. */
+  const enthaelt = (q, x, y, rand = 0) => { for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if (((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / (abst(a, b) || 1) < -rand) return false; } return true; };
+  function lagen(px, w, h, grob, fein, L0, q, tipps) {
+    const n = w * h, D0 = Math.max(4, Math.round(Math.max(w, h) / 40)), fl0 = q ? flaeche(q) : 0, klein = n * 0.015, lab = new Int32Array(n), st = new Int32Array(n), weite = new Uint8Array(n); let best = null;
+    const inQ = enthaelt;
+    const anSeite = (v, p) => { let m = 1e9; for (let i = 0; i < 4; i++) { const A = v[i], B = v[(i + 1) % 4]; m = Math.min(m, Math.abs((B[0] - A[0]) * (p[1] - A[1]) - (B[1] - A[1]) * (p[0] - A[0])) / (abst(A, B) || 1)); } return m; };
+    // erst die groben Kanten (ohne Schrift), dann die feinen, verdickt gegen Lücken (helles Blatt auf hellem Tisch)
+    for (const [e, stufen] of [[0, [2.6, 4, 6, 9, 14]], [2, [1.8, 2.6, 3.6, 5, 8]], [4, [1.8, 2.6, 3.6, 5]]]) { const G = e ? extrem(fein, w, h, e, true) : grob, nah = extrem(e ? fein : grob, w, h, e + 2, true), D = D0 + e; for (const s of stufen) {
+      lab.fill(0); const F = [null];
+      for (let a = 0; a < n; a++) { if (lab[a] || G[a] >= s) continue; const nr = F.length, o = { g: 0, rand: 0, r: 0, gr: 0, b: 0, l: 0, drin: 0, an: new Map() }; let sp = 0; st[sp++] = a; lab[a] = nr;
+        while (sp) { const p = st[--sp], x = p % w, y = (p / w) | 0; o.g++; if (x < 2 || x > w - 3 || y < 2 || y > h - 3) o.rand++; o.r += px[p * 4]; o.gr += px[p * 4 + 1]; o.b += px[p * 4 + 2]; o.l += L0[p]; if (q && (p & 3) === 0 && inQ(q, x, y)) o.drin += 4;
+          if (x > 0 && !lab[p - 1] && G[p - 1] < s) { lab[p - 1] = nr; st[sp++] = p - 1; } if (x < w - 1 && !lab[p + 1] && G[p + 1] < s) { lab[p + 1] = nr; st[sp++] = p + 1; } if (y > 0 && !lab[p - w] && G[p - w] < s) { lab[p - w] = nr; st[sp++] = p - w; } if (y < h - 1 && !lab[p + w] && G[p + w] < s) { lab[p + w] = nr; st[sp++] = p + w; } }
+        const sum = o.r + o.gr + o.b || 1; o.r /= sum; o.gr /= sum; o.b /= sum; o.l /= o.g; F.push(o); }
+      const wahl = new Set(), muss = []; let ref = null;
+      for (const [x, y] of tipps || []) { let nr = 0; for (let d = 0; d <= D && !nr; d++) for (let i = -d; i <= d && !nr; i++) for (const [a, b] of [[i, -d], [i, d], [-d, i], [d, i]]) { const X = Math.round(x + a), Y = Math.round(y + b); if (X >= 0 && Y >= 0 && X < w && Y < h && lab[Y * w + X]) { nr = lab[Y * w + X]; break; } } if (nr) { muss.push(nr); wahl.add(nr); } }
+      if (muss.length < (tipps || []).length || muss.some((nr) => F[nr].rand > (w + h) * 0.25)) continue;   // auf den Tisch getippt
+      F.forEach((o, nr) => { if (o && o.g >= klein && (o.drin > 0.6 * o.g || (o.drin > 0.55 * fl0 && o.rand < (w + h) * 0.06))) { wahl.add(nr); if (!ref || o.g > ref.g) ref = o; } });
+      if (!ref) { if (!muss.length) continue; ref = F[muss[0]]; }
+      const passt = (o) => o.rand < (w + h) * 0.06 && Math.abs(o.r - ref.r) + Math.abs(o.gr - ref.gr) + Math.abs(o.b - ref.b) < 0.05 && Math.min(o.l, ref.l) > 0.22 * Math.max(o.l, ref.l);
+      if (!muss.length && !F.some((o, nr) => o && o.g >= klein && !wahl.has(nr) && passt(o))) continue;   // nichts zum Anfügen
+      // Flächen bis zur Mitte der Kante wachsen lassen; wo sich zwei treffen, liegen sie aneinander
+      let front = []; weite.fill(0); for (let p = 0; p < n; p++) if (lab[p] && F[lab[p]].g >= klein) weite[p] = 1; else lab[p] = 0;
+      for (let p = 0; p < n; p++) if (lab[p]) { const x = p % w; if ((x > 0 && !lab[p - 1]) || (x < w - 1 && !lab[p + 1]) || (p >= w && !lab[p - w]) || (p + w < n && !lab[p + w])) front.push(p); }
+      for (let d = 1; d <= D && front.length; d++) { const neu = []; for (const p of front) { const x = p % w, a = lab[p]; for (const k of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w < n ? p + w : -1]) { if (k < 0) continue; const b = lab[k]; if (!b) { lab[k] = a; weite[k] = d + 1; neu.push(k); }
+          else if (b !== a && weite[p] + weite[k] <= D + 3) { const A = F[a], B = F[b]; if (L0[p] < 0.6 * Math.min(A.l, B.l)) continue;   // dunkler Spalt: zwei getrennte Blätter
+            A.an.set(b, (A.an.get(b) || 0) + 0.5); B.an.set(a, (B.an.get(a) || 0) + 0.5); } } } front = neu; }
+      const pruefen = () => { const M = new Uint8Array(n); for (let p = 0; p < n; p++) M[p] = wahl.has(lab[p]) && weite[p] <= 3 + e ? 1 : 0;
+        const c = papierflaeche(groessteFlaeche(extrem(extrem(M, w, h, D, true), w, h, D, false), w, h, true), nah, w, h, 1, Math.min(5, s)); if (!c || c.wert < (muss.length ? 0.8 : 0.9)) return;
+        const fl = flaeche(c.ecken); if (q && fl < fl0 * (muss.length ? 0.9 : 1.1)) return; if ((tipps || []).some((t) => !inQ(c.ecken, t[0], t[1]) && anSeite(c.ecken, t) > D)) return;
+        if (q && !muss.length) { let gleich = 0; for (let i = 0; i < 4; i++) { const A = q[i], B = q[(i + 1) % 4]; if (Math.max(anSeite(c.ecken, [A[0] * 0.8 + B[0] * 0.2, A[1] * 0.8 + B[1] * 0.2]), anSeite(c.ecken, [A[0] * 0.2 + B[0] * 0.8, A[1] * 0.2 + B[1] * 0.8])) < Math.max(w, h) * 0.05) gleich++; } if (gleich < 2) return; }   // ein größeres Blatt darunter ist keine weitere Lage
+        c.guete = c.wert + 0.1 * c.kontur + 0.6 * Math.sqrt(fl / n); if (!best || c.guete > best.guete) best = c; };
+      const start = wahl.size; if (muss.length) pruefen();
+      for (let runde = 0; runde < 8; runde++) { let b = 0, bw = 0; for (const a of wahl) for (const [k, v] of F[a].an) { if (wahl.has(k) || !passt(F[k])) continue; const z = v / Math.sqrt(Math.min(F[a].g, F[k].g)); if (z > 0.45 && z > bw) { bw = z; b = k; } } if (!b) break; wahl.add(b); pruefen(); }
+      if (best && best.wert > 0.96 && wahl.size > start) break;
+    } if (best) break; }
+    return best && { ecken: best.ecken, mittel: 0.7, min: 0.5, strafe: 0, flaeche: flaeche(best.ecken) / n, gebogen: true, lagen: true, sicher: best.wert > 0.9 && best.kontur > 0.6 };
+  }
   /* Bestes Blatt-Viereck in einem kleinen Bild (RGBA). Liefert Ecken in Bildpunkten dieses Bildes. */
-  function viereck(px, w, h) {
+  function viereck(px, w, h, tipps) {
     const n = w * h, { L: L0, S } = ebenen(px, n), L = schattenfest(L0), r = Math.max(2, Math.round(Math.max(w, h) / 75));
     const zu = schliessen(L, w, h, r), E = { L: weich(zu, w, h), S: weich(extrem(extrem(S, w, h, r, false), w, h, r, true), w, h) };
     const schrift = new Uint8Array(n); for (let p = 0; p < n; p++) schrift[p] = zu[p] - L[p] > 26 ? 1 : 0;
@@ -172,11 +211,12 @@
     nimm(groessteFlaeche(hell(weich(schliessen(L0, w, h, r), w, h), E.S, w, h), w, h), 0);
     // Lücken in schwachen Kanten (weiß auf weiß) schließen: Kanten um e Bildpunkte verdicken, Ecken danach um e nach außen
     if (!P || P.wert < 0.95) { const glatter = weich(KR, w, h); for (const e of [0, 2, 4, 6]) { const V = e ? extrem(glatter, w, h, e, true) : KR, K = extrem(glatter, w, h, e + 3, true); for (const s of e ? [1.8, 2.6, 3.6, 5, 8] : [5, 8, 13]) nimm(groessteFlaeche(Uint8Array.from(V, (v) => v < s ? 1 : 0), w, h), 2 + e * 1.3, K, Math.min(5, s)); if (P && P.wert > 0.95) break; } }
+    const ganz = (v) => { const grob = weich(KI, w, h), fein = weich(KR, w, h); for (let i = 0; i < 3; i++) { const g = lagen(px, w, h, grob, fein, L0, v && v.ecken, i ? null : tipps); if (!g) break; v = g; } return v; };
     if (P) { const fern = !best || Math.max(...best.ecken.map((e, i) => abst(e, P.ecken[i]))) > Math.max(w, h) * 0.017;
-      if (fern) return { ecken: P.ecken, mittel: 0.7, min: 0.5, strafe: P.strafe, flaeche: flaeche(P.ecken) / n, gebogen: true, sicher: P.wert > 0.9 && P.strafe < 0.12 }; }
-    if (!best) return null;
+      if (fern) return ganz({ ecken: P.ecken, mittel: 0.7, min: 0.5, strafe: P.strafe, flaeche: flaeche(P.ecken) / n, gebogen: true, sicher: P.wert > 0.9 && P.strafe < 0.12 }); }
+    if (!best) return tipps ? ganz(null) : null;
     best.sicher = !!P && best.mittel > 0.62 && best.min > 0.36 && best.strafe < 0.15;   // Linien und Papierfläche müssen übereinstimmen
-    return best;
+    return ganz(best);
   }
 
   /* ---------- Perspektive ---------- */
@@ -287,8 +327,9 @@
   function tischWeg(px, W, H, t) {
     for (let y = 0; y < H; y++) { const o = Math.min(t.h - 1, (y * t.h / H) | 0) * t.w; for (let x = 0; x < W; x++) if (t.tisch[o + Math.min(t.w - 1, (x * t.w / W) | 0)]) { const i = (y * W + x) * 4; px[i] = t.farbe[0]; px[i + 1] = t.farbe[1]; px[i + 2] = t.farbe[2]; } }
   }
-  function eckenFoto(px, W, H, hinweis) {
-    const k = verkleinern(px, W, H, 360), v = viereck(k.px, k.w, k.h);
+  function eckenFoto(px, W, H, hinweis, hilfe) {   // hilfe (C217): { tipps, hand } – in der Kamera angetippt; dann gilt der gezeigte Rahmen
+    const k = verkleinern(px, W, H, 360), tipps = hilfe && hilfe.tipps && hilfe.tipps.length ? hilfe.tipps.map(([x, y]) => [x * k.w, y * k.h]) : undefined; let v = hilfe && hilfe.hand ? null : viereck(k.px, k.w, k.h, tipps);
+    if (hilfe && hinweis) { const nah = v && Math.max(...v.ecken.map((p, i) => abst(p, [hinweis[i][0] * k.w, hinweis[i][1] * k.h]))) < Math.max(k.w, k.h) * 0.06; v = { ...(nah ? v : { ecken: hinweis.map(([x, y]) => [x * k.w, y * k.h]), mittel: 0.7 }), sicher: true }; }
     let ecken = v && (v.sicher || !hinweis) ? v.ecken.map(([x, y]) => [x * W / k.w, y * H / k.h]) : hinweis ? hinweis.map(([x, y]) => [x * W, y * H]) : null, sicher = !!(v && v.sicher);
     if (!sicher && !hinweis) {   // Viereck unsicher und kleiner als das sichtbare Papier: Blatt ist angeschnitten → ganzes Foto nehmen, Tisch entfernen
       const t = papierImFoto(k); let drin = 0, ges = 0;
@@ -462,5 +503,5 @@ Z = [...Z, ...halt.map((P) => ({ P, rand: true }))];   // Blattkanten halten die
     if (a.length < 300) return null; a.sort((p, q) => p - q); return a[(a.length * 0.7) | 0];
   }
 
-  globalThis.SCANRECHNEN = { viereck, eckenFoto, tischWeg, glaetten, verhaeltnis, schaerfe, verkleinern, homographie, anwenden };
+  globalThis.SCANRECHNEN = { viereck, eckenFoto, enthaelt, tischWeg, glaetten, verhaeltnis, schaerfe, verkleinern, homographie, anwenden };
 })();
