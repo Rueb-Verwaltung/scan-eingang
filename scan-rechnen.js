@@ -346,7 +346,7 @@
 
   /* ---------- Glatt ziehen ----------
      Karte Ausgabe (u, v in 0…1) → Foto. Stufe 1: gebogene Blattkanten (Coons-Fläche). Stufe 2: Neigung der Textzeilen. */
-  function kantenKarte(px, W, H, ecken, mitRest) {
+  function kantenKarte(px, W, H, ecken, mitRest, hand) {
     const m = verkleinern(px, W, H, 1300), L = weich(schattenfest(ebenen(m.px, m.w * m.h).L), m.w, m.h), sk = [m.w / W, m.h / H];
     const e = ecken.map(([x, y]) => [x * sk[0], y * sk[1]]), eng = nachfahren(L, m.w, m.h, e, 0.07, mitRest), weit = nachfahren(L, m.w, m.h, e, 0.17, mitRest), guete = (s) => (s.gut ? 1 : 0.3) * s.staerke * s.anteil, seiten = eng.map((s, i) => guete(weit[i]) > 1.25 * guete(s) ? weit[i] : s), Hi = homographie(e, [[0, 0], [1, 0], [1, 1], [0, 1]]);
     // Abweichung jeder Seite vom Geraden, im flachen Blatt gemessen; an den Ecken null
@@ -354,6 +354,8 @@
       const xs = [], ys = []; for (let j = 0; j <= 40; j++) { const p = anwenden(Hi, ...punktAuf(s, 0.02 + 0.96 * j / 40)); const [t, d] = i === 0 ? [p[0], p[1]] : i === 1 ? [p[1], p[0] - 1] : i === 2 ? [p[0], p[1] - 1] : [p[1], p[0]]; xs.push(2 * t - 1); ys.push(d * 1000); }
       if (xs[0] > xs[40]) { xs.reverse(); ys.reverse(); }   // untere und linke Kante laufen rückwärts
       const f = (t) => { const z = (2 * t - 1); let j = 0; while (j < 39 && xs[j + 1] < z) j++; const a = (z - xs[j]) / (xs[j + 1] - xs[j] || 1); return (ys[j] + (ys[j + 1] - ys[j]) * a) / 1000; }, f0 = f(0), f1 = f(1);
+      const innen = (t) => (i === 0 || i === 3 ? 1 : -1) * f(t); let tief = 0; for (let j = 0; j <= 20; j++) tief = Math.max(tief, innen(j / 20));   // weit nach innen heißt: Linie im Blatt statt Blattrand, es würde Inhalt abgeschnitten
+      if (!hand && tief < 0.065 && Math.max(innen(0), innen(1)) < 0.05 && Math.max(Math.abs(f0), Math.abs(f1)) < 0.14) return (t) => f(klemm(t, 0, 1));   // automatisch gefundene Ecken liegen bei gefalteten Blättern oft daneben: dann gilt die Kante, nicht die Ecke
       if (Math.max(Math.abs(f0), Math.abs(f1)) > 0.02) return () => 0;   // Ecken wurden von Hand anders gesetzt
       return (t) => f(klemm(t, 0, 1)) - f0 * (1 - t) - f1 * t; });
     return { kurven, gut: seiten.map((s) => s.gut), bogen: Math.max(...seiten.map((s) => s.bogen)) };
@@ -451,7 +453,7 @@ Z = [...Z, ...halt.map((P) => ({ P, rand: true }))];   // Blattkanten halten die
   function krumm(Z) { const a = []; for (const z of Z) { const m = z.P.map((p) => p[1]).sort((p, q) => p - q)[z.P.length >> 1]; let s = 0; const N = z.P.length, x = z.P.map((p) => p[0]), mx = x.reduce((p, q) => p + q, 0) / N; let sx = 0, sy = 0; for (const p of z.P) { sx += (p[0] - mx) ** 2; sy += (p[0] - mx) * klemm(p[1] - m, -12, 12); s += Math.min(12, Math.abs(p[1] - m)); } a.push(s / N + Math.abs(sy / sx) * z.breit / 2); } a.sort((p, q) => p - q); return a.length ? a.reduce((p, q) => p + q, 0) / a.length : 0; }
 
   /* Ganze Seite: Foto (RGBA) + Ecken → flache Seite. glatt=false: nur Perspektive. */
-  function glaetten(px, W, H, ecken, { breite = 2480, glatt = true } = {}) {
+  function glaetten(px, W, H, ecken, { breite = 2480, glatt = true, hand = false } = {}) {
     const q1 = Math.max(abst(ecken[0], ecken[1]), abst(ecken[3], ecken[2])), verh = verhaeltnis(ecken, W, H), info = { bogen: 0, wellen: 0, dpi: 0 };
     const lang = Math.max(q1, Math.max(abst(ecken[0], ecken[3]), abst(ecken[1], ecken[2])) / verh);
     let AW = Math.max(300, Math.min(verh < 1 ? Math.round(breite * Math.SQRT2) : breite, Math.round(lang * 1.15))), AH = Math.round(AW * verh);
@@ -461,8 +463,11 @@ Z = [...Z, ...halt.map((P) => ({ P, rand: true }))];   // Blattkanten halten die
     if (glatt) {
       const vb = verh < 1 ? 1270 : 900, vh = Math.round(vb * verh), kl = verkleinern(px, W, H, 2000), ek = ecken.map(([x, y]) => [x * kl.w / W, y * kl.h / H]);
       const probe = (k, w) => tinte(abtasten(kl.px, kl.w, kl.h, karteBauen(ek, k, w), vb, vh), vb, vh);
-      const nullen = kurven, T0 = probe(nullen, []), start = zeilenschaerfe(T0, vb, vh);
-      const kk = kantenKarte(px, W, H, ecken), kn = kk.bogen >= 0.0035 ? kantenKarte(px, W, H, ecken, true) : null;
+      const T00 = probe(kurven, []), start = zeilenschaerfe(T00, vb, vh);
+      const kk = kantenKarte(px, W, H, ecken, false, hand), kn = kk.bogen >= 0.0035 ? kantenKarte(px, W, H, ecken, true, hand) : null;
+      // Rechte und linke Kante gelten immer, mit Knicken: die Zeilen verraten nicht, ob die Spalten gerade stehen
+      if (kn) for (const i of [1, 3]) kk.kurven[i] = kn.kurven[i];
+      const nullen = [nichts, kk.kurven[1], nichts, kk.kurven[3]], T0 = kn ? probe(nullen, []) : T00;
       // Ein Weg: Kanten → grobe Wellen → Feinstufe je Zeile. Jeder Schritt wird nachgemessen und nur behalten, wenn die Zeilen gerader oder schärfer werden.
       const weg = (kurven, T, halt, bogen) => {
         let wert = zeilenschaerfe(T, vb, vh), wellen = [], gross = 0;

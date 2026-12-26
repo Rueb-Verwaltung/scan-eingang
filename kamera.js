@@ -235,10 +235,11 @@
     const koernig = zN && sN / zN > 0.022;
     if (koernig) for (let lauf = 0; lauf < 2; lauf++) { const A = N.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x, a = A[p]; let s = a, z = 1; for (const q of [p - 1, p + 1, p - W, p + W, p - W - 1, p - W + 1, p + W - 1, p + W + 1]) if (Math.abs(A[q] - a) < 0.24) { s += A[q]; z++; } N[p] = s / z; } }
     const WEISS = koernig ? 0.76 : modus === "digital" ? 0.8 : 0.84, SCHWARZ = modus === "digital" ? 0.34 : 0.32, farbig = modus === "digital";
-    const T = new Uint8ClampedArray(n);
+    const T = new Uint8ClampedArray(n), S = new Float32Array(n);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; let s = N[p];
       if (x && y && x < W - 1 && y < H - 1) s += 0.7 * (s - (N[p - 1] + N[p + 1] + N[p - W] + N[p + W] + N[p - W - 1] + N[p - W + 1] + N[p + W - 1] + N[p + W + 1] + s) / 9);   // Schärfen
-      const v = (s - SCHWARZ) / (WEISS - SCHWARZ); T[p] = v >= 1 ? 255 : v <= 0 ? 0 : Math.pow(v, 1.35) * 255; }
+      S[p] = s; const v = (s - SCHWARZ) / (WEISS - SCHWARZ); T[p] = v >= 1 ? 255 : v <= 0 ? 0 : Math.pow(v, 1.35) * 255; }
+    feinschrift(N, S, T, W, H);
     // Farbe über 3×3 gemittelt entscheiden: Farbsäume an schwarzer Schrift zählen nicht
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = p * 4; let a = 0;
       if (farbig && C[p] > 0.1 && x && y && x < W - 1 && y < H - 1) { const c = (C[p] + C[p - 1] + C[p + 1] + C[p - W] + C[p + W]) / 5; a = Math.min(1, Math.max(0, (c - 0.13) / 0.12)); }
@@ -249,6 +250,31 @@
     const r = Math.round(W * 0.006); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (y >= r && y < H - r && x === r) x = W - r; const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; }
     g.putImageData(bild, 0, 0);
     return begradigen(canvas);
+  }
+  // Feine Schrift (C217): dünne Striche verschwimmen im Foto mit dem Papier und wären nach der festen Tonkurve blass oder weg.
+  // Deshalb örtlich messen: wie dunkel ist der dunkelste Strich im Umkreis von 1 mm gegen das Papier daneben? Daran richtet sich, was satt wird.
+  // Nur Striche schmaler als etwa 2,5 mm; Flächen, Schatten und Rauschen heben sich so nicht ab. Es wird nie etwas heller.
+  function feinschrift(N, S, T, W, H) {
+    const F = 4, w = Math.ceil(W / F), h = Math.ceil(H / F), n = w * h, mm = Math.min(W, H) / 210 / F, hell = new Float32Array(n), tief = new Float32Array(n).fill(9);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x, i = ((y / F) | 0) * w + ((x / F) | 0); if (N[p] > hell[i]) hell[i] = N[p]; if (S[p] < tief[i]) tief[i] = S[p]; }
+    const zug = (q, r, vz) => { const lauf = (e, sx, sy) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = -1e9; for (let a = -r; a <= r; a++) { const X = x + a * sx, Y = y + a * sy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const v = e[Y * w + X] * vz; if (v > m) m = v; } o[y * w + x] = m * vz; } return o; }; return lauf(lauf(q, 1, 0), 0, 1); };
+    const weich = (q) => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, z = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; s += q[Y * w + X]; z++; } o[y * w + x] = s / z; } return o; };
+    const r = Math.max(1, Math.round(1.25 * mm)), P = weich(zug(zug(hell, r, 1), r, -1)), M = weich(zug(P.map((v, i) => v - tief[i]), Math.max(1, Math.round(mm)), 1));
+    // Bildrauschen je Feld von 64 Bildpunkten (dunkle Lagen rauschen stärker): so tief schwankt das leere Papier selbst. Was darunter liegt, ist kein Strich
+    const E = 16, ew = Math.ceil(w / E), eh = Math.ceil(h / E), R0 = new Float32Array(ew * eh);
+    for (let v = 0; v < eh; v++) for (let u = 0; u < ew; u++) { const l = []; for (let y = v * E; y < Math.min(h, (v + 1) * E); y++) for (let x = u * E; x < Math.min(w, (u + 1) * E); x++) l.push(P[y * w + x] - tief[y * w + x]); l.sort((a, b) => a - b); R0[v * ew + u] = l[(l.length * 0.4) | 0]; }
+    const ab = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = (x / E) | 0, v = (y / E) | 0, l = []; for (let b = Math.max(0, v - 1); b <= Math.min(eh - 1, v + 1); b++) for (let a = Math.max(0, u - 1); a <= Math.min(ew - 1, u + 1); a++) l.push(R0[b * ew + a]); l.sort((a, b) => a - b); ab[y * w + x] = klemm(3.2 * l[l.length >> 2], 0.1, 0.3); }
+    // Falten nicht mit verstärken: eine Linie, die links und rechts bis in den freien Blattrand läuft, ist ein Knick (Gedrucktes endet vorher)
+    const falte = new Float32Array(n).fill(1);
+    for (const quer of [false, true]) { const A = quer ? h : w, Q = quer ? w : h, ort = quer ? (a, q) => a * w + q : (a, q) => q * w + a, da = (a, q) => { for (let d = -1; d <= 1; d++) { if (q + d < 0 || q + d >= Q) continue; const i = ort(a, q + d); if (P[i] - tief[i] > 0.05) return 1; } return 0; };
+      const streifen = (von, bis) => { const o = []; for (let q = 0; q < Q; q++) { let s = 0; for (let a = von; a < bis; a++) s += da(a, q); if (s >= 0.7 * (bis - von)) o.push(q); } return o; }, e0 = Math.ceil(A * 0.009), e1 = Math.round(A * 0.04), li = streifen(e0, e1), re = streifen(A - e1, A - e0), breit = Math.round(1.6 * mm);
+      if (li.length > Q * 0.15 || re.length > Q * 0.15) continue;
+      for (const l of li) for (const r2 of re) { if (Math.abs(l - r2) > A * 0.02) continue; let s = 0; for (let a = e0; a < A - e0; a++) { const q = Math.round(l + (r2 - l) * a / A); s += da(a, q) || da(a, q - 2) || da(a, q + 2); } if (s < 0.6 * (A - 2 * e0)) continue;
+        for (let a = 0; a < A; a++) for (let d = -breit; d <= breit; d++) { const q = Math.round(l + (r2 - l) * a / A) + d; if (q >= 0 && q < Q) falte[ort(a, q)] = 0; } } }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; if (!T[p]) continue;
+      const fx = Math.min(w - 1.001, Math.max(0, x / F - 0.375)), fy = Math.min(h - 1.001, Math.max(0, y / F - 0.375)), x0 = fx | 0, y0 = fy | 0, a = fx - x0, b = fy - y0, i = y0 * w + x0, an = (q) => (q[i] * (1 - a) + q[i + 1] * a) * (1 - b) + (q[i + w] * (1 - a) + q[i + w + 1] * a) * b;
+      const m = an(M), g = ab[i]; if (m <= g || !falte[i]) continue; const papier = an(P); if (papier < 0.7) continue;
+      const t = klemm(((papier - S[p]) / m - 0.32) / 0.45, 0, 1), v = 255 * (1 - Math.min(1, (m - g) / (0.6 * g)) * Math.min(1, (papier - 0.7) / 0.1) * t); if (v < T[p]) T[p] = v; }
   }
   // Tischkante, Blattschatten: was am Bildrand beginnt und im schmalen Randstreifen bleibt, wird weiß. Reicht es weiter hinein (Balken, Bild), bleibt es.
   function randreste(d, W, H) {
@@ -350,7 +376,7 @@
   // Ein Foto im Hintergrund aufbereiten (scan-werker.js); geht das nicht, im Vordergrund
   function seiteAufbereiten(blob) {
     return new Promise((ok, fehl) => {
-      const w = new Worker("scan-werker.js?v=6"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
+      const w = new Worker("scan-werker.js?v=7"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
       w.onmessage = (e) => e.data.fehler ? ende(fehl, new Error(e.data.fehler)) : ende(ok, e.data.erg); w.onerror = (e) => { e.preventDefault?.(); ende(fehl, new Error("Hintergrund-Prozess nicht verfügbar")); };
       w.postMessage({ nr: 1, typ: "seite", auftrag: { blob } });
     }).catch((e) => { console.warn("Foto aufbereiten", e); return SCANSEITE({ blob }); });

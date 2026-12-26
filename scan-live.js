@@ -49,7 +49,7 @@
       const lauf = s.lauf = ++zuNr; s.stand = "laeuft"; s.text = null; s.woerter = []; s.ocrErg = null; kachel(s);
       s.fertig = rechenKette = rechenKette.catch(() => {}).then(async () => {
         if (s.lauf !== lauf) return;
-        const auftrag = { blob: s.blob, ecken: s.ecken, hinweis: s.hinweis, hilfe: s.hilfe, modus: s.modus, glatt: s.glatt, dreh: s.dreh };
+        const auftrag = { blob: s.blob, ecken: s.ecken, hinweis: s.hinweis, hilfe: s.hilfe, modus: s.modus, glatt: s.glatt, dreh: s.dreh, hand: !!s.vonHand };
         let e; try { e = await rechner.ruf({ typ: "seite", auftrag }); } catch (f) { if (beendet) return; console.warn("Scanner im Vordergrund", f); await warte(30); e = await SCANSEITE(auftrag); }
         if (s.lauf !== lauf) return;
         if (s.url) URL.revokeObjectURL(s.url);

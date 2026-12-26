@@ -1,6 +1,6 @@
 // App-Dateien: siehe /sw-schnell.js.
 // OneDrive-Inhalte und Anmeldung werden NIE zwischengespeichert (andere Herkunft).
-const CACHE = "scan-eingang-v90";
+const CACHE = "scan-eingang-v92";
 importScripts("/sw-schnell.js");   // C196: sofort aus dem Speicher, Neues über ?v=
 importScripts("/laden.js?v=1");   // C208: Video und Musik aus dem OneDrive in Teilstücken, nie zwischengespeichert
 importScripts("teilen-sw.js");
