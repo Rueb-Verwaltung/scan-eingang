@@ -1,25 +1,45 @@
 /* Büro – Entwürfe wie in Outlook (C153): Liste mit Suche und Filter, Empfänger, Betreff, Text und Anhänge bearbeiten,
    speichern, löschen, senden. Änderungen gehen in den Outlook-Entwurf; gesendet wird nur über „Senden …“ mit den Pflichtfragen.
-   Der Text wird als einfacher Text bearbeitet. Der zitierte Verlauf einer Antwort bleibt unverändert im Original erhalten. */
+   Der Text wird als einfacher Text bearbeitet, Absätze und Leerzeilen wie in Outlook (C228); Formatiertes erscheint zuerst im Original. Der zitierte Verlauf einer Antwort bleibt unverändert im Original erhalten. */
 "use strict";
 const ENTWURF = (() => {
   // HTML nur auswerten, nie in die Seite einsetzen (DOMParser führt nichts aus und lädt nichts)
   const lesen = (html) => new DOMParser().parseFromString(String(html || ""), "text/html");
   const BLOCK = /^(P|DIV|LI|TR|H[1-6]|BLOCKQUOTE|PRE|TABLE|UL|OL|HR)$/;
-  function textAus(knoten) {
-    let t = "";
+  // C228: Abstand eines Absatzes in Punkt [oben, unten]. Outlook zeigt <p> mit Abstand, außer die Mail stellt ihn ab (z. B. MsoNormal)
+  const PUNKT = { pt: 1, px: 0.75, cm: 28.35, mm: 2.835, in: 72, em: 12, rem: 12, "": 0.75 };
+  const punkt = (w) => { const m = /^(-?[\d.]+)([a-z]*)$/i.exec(String(w || "").trim()); return m ? parseFloat(m[1]) * (PUNKT[m[2].toLowerCase()] ?? 0) : null; };
+  function abstandRegeln(doc) {
+    const css = [...doc.querySelectorAll("style")].map((s) => s.textContent.replace(/<!--|-->/g, "")).join("\n");
+    if (!css.trim()) return [];
+    try { const b = new CSSStyleSheet(); b.replaceSync(css); return [...b.cssRules].filter((r) => r.selectorText && /margin/.test(r.style.cssText)); } catch { return []; }
+  }
+  function abstand(n, regeln) {
+    if (!/^(P|UL|OL|H[1-6]|BLOCKQUOTE)$/.test(n.nodeName) || (/^[UO]L$/.test(n.nodeName) && n.parentElement?.closest("ul,ol"))) return [0, 0];
+    const a = [12, 12], nimm = (s) => { const o = punkt(s.marginTop), u = punkt(s.marginBottom); if (o !== null) a[0] = o; if (u !== null) a[1] = u; };
+    for (const r of regeln) { try { if (n.matches(r.selectorText)) nimm(r.style); } catch { /* unbekannter Selektor */ } }
+    nimm(n.style); return a;
+  }
+  function textAus(knoten, regeln = []) {
+    let t = "", luft = 0;   // luft = Abstand nach dem letzten Absatz
     const neueZeile = () => { if (t && !t.endsWith("\n")) t += "\n"; };
-    const gehen = (k) => {
+    // Sichtbarer Abstand wird eine Leerzeile, aber nie zusätzlich zu einer vorhandenen
+    const leerzeile = (oben) => { if (Math.max(luft, oben) >= 5 && t && !/\n[ \t\u00a0]*\n$/.test(t)) t += "\n"; luft = 0; };
+    const gehen = (k, pre) => {
       for (const n of k.childNodes) {
-        if (n.nodeType === 3) { const x = n.nodeValue.replace(/[ \t\r\n]+/g, " "); t += !t || t.endsWith("\n") ? x.replace(/^ /, "") : x; }
+        if (n.nodeType === 3 && pre) { const x = n.nodeValue.replace(/\r\n?/g, "\n"); if (x) { if (luft && x.trim()) leerzeile(0); t += x; } }
+        else if (n.nodeType === 3) { if (luft && /[^ \t\r\n]/.test(n.nodeValue)) { if (/[^\s]/.test(n.nodeValue)) leerzeile(0); else luft = 0; } const x = n.nodeValue.replace(/[ \t\r\n]+/g, " "); t += !t || t.endsWith("\n") ? x.replace(/^ /, "") : x; }
         else if (n.nodeType === 1 && !/^(STYLE|SCRIPT|HEAD|TITLE|META)$/.test(n.nodeName)) {
-          if (n.nodeName === "BR") { t = t.replace(/ $/, "") + "\n"; continue; }
-          const block = BLOCK.test(n.nodeName); if (block) neueZeile();
-          gehen(n); if (block) neueZeile();
+          if (n.nodeName === "BR") { luft = 0; t = t.replace(/ $/, "") + "\n"; continue; }
+          const block = BLOCK.test(n.nodeName), ws = n.style?.whiteSpace || ""; if (block) neueZeile();
+          const leer = !/\S/.test(n.textContent), [oben, unten] = block && !leer ? abstand(n, regeln) : [0, 0];
+          if (oben) { const vor = luft; luft = Math.max(vor, oben); leerzeile(0); }
+          gehen(n, ws ? /^(pre|break-spaces)/.test(ws) : pre || n.nodeName === "PRE"); if (block) neueZeile();
+          if (unten) luft = Math.max(luft, unten);
         }
       }
     };
-    gehen(knoten);
+    gehen(knoten, false);
     return t.replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\s+$/, "").replace(/^\n+/, "");
   }
   // Beginn des zitierten Verlaufs (Outlook am PC, im Web, am Handy; Gmail)
@@ -27,11 +47,29 @@ const ENTWURF = (() => {
   function zerlegen(body) {
     const inhalt = body?.content || "";
     if (String(body?.contentType || "").toLowerCase() !== "html") return { html: false, eigen: inhalt.replace(/\r\n/g, "\n").trimEnd(), verlauf: "", formatiert: false };
-    const doc = lesen(inhalt), marke = doc.querySelector(VERLAUF), r = doc.createRange();
+    const doc = lesen(inhalt), regeln = abstandRegeln(doc), marke = doc.querySelector(VERLAUF), r = doc.createRange();
     r.selectNodeContents(doc.body); if (marke) r.setEndBefore(marke);
     const oben = r.cloneContents(); let verlauf = "";
-    if (marke) { const u = doc.createRange(); u.selectNodeContents(doc.body); u.setStartBefore(marke); verlauf = textAus(u.cloneContents()); }
-    return { html: true, eigen: textAus(oben), verlauf, formatiert: !!oben.querySelector("img, table, b, strong, i, em, u, ul, ol, h1, h2, h3, h4, a[href^='http']") };
+    if (marke) { const u = doc.createRange(); u.selectNodeContents(doc.body); u.setStartBefore(marke); verlauf = textAus(u.cloneContents(), regeln); }
+    return { html: true, eigen: textAus(oben, regeln), verlauf, formatiert: !!oben.querySelector("img, table, b, strong, i, em, u, ul, ol, h1, h2, h3, h4, a[href^='http']") };
+  }
+  // Text als HTML-Block, Zeile für Zeile
+  function alsBlock(doc, text) {
+    const teil = doc.createElement("div"); teil.setAttribute("style", "font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt");
+    for (const z of text.split("\n")) { const d = doc.createElement("div"); if (z.trim()) d.textContent = z.replace(/ {2}/g, " \u00a0"); else d.append(doc.createElement("br")); teil.append(d); }
+    return teil;
+  }
+  // C228: Antwort über den von Outlook angelegten Verlauf setzen, nichts davon ändern
+  function voranstellen(body, text) {
+    if (String(body?.contentType || "").toLowerCase() !== "html") return { contentType: "text", content: `${text}\n\n${body?.content || ""}` };
+    const doc = lesen(body.content), teil = alsBlock(doc, text); teil.append(doc.createElement("br")); doc.body.prepend(teil);
+    return { contentType: "html", content: doc.documentElement.outerHTML };
+  }
+  // Der formatierte Teil über dem Verlauf, für die Ansicht im Original
+  function eigenesHtml(body) {
+    const doc = lesen(body.content), marke = doc.querySelector(VERLAUF);
+    if (marke) { const r = doc.createRange(); r.selectNodeContents(doc.body); r.setStartBefore(marke); r.deleteContents(); }
+    return doc.documentElement.outerHTML;
   }
   // Neuer Text in den Entwurf; alles ab dem zitierten Verlauf bleibt wie es ist
   function zusammensetzen(body, text) {
@@ -39,8 +77,7 @@ const ENTWURF = (() => {
     const doc = lesen(body.content), marke = doc.querySelector(VERLAUF), r = doc.createRange();
     r.selectNodeContents(doc.body); if (marke) r.setEndBefore(marke);
     r.deleteContents();
-    const teil = doc.createElement("div"); teil.setAttribute("style", "font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt");
-    for (const z of text.split("\n")) { const d = doc.createElement("div"); if (z.trim()) d.textContent = z.replace(/ {2}/g, " \u00a0"); else d.append(doc.createElement("br")); teil.append(d); }
+    const teil = alsBlock(doc, text);
     if (marke) teil.append(doc.createElement("br"));
     doc.body.prepend(teil);
     return { contentType: "html", content: doc.documentElement.outerHTML };
@@ -86,14 +123,15 @@ const ENTWURF = (() => {
     try { m = await OUTLOOK.entwurfLesen(id); } catch (e) { fehler(e); return; }
     if (!m) { status("Entwurf nicht gefunden.", true); return; }
     $("#meldung").classList.remove("an");
-    const teile = zerlegen(m.body), bcc = !!m.bccRecipients?.length;
+    const teile = zerlegen(m.body), original = teile.formatiert && !rest.has(id), bcc = !!m.bccRecipients?.length;
     let alt = { an: alsZeile(m.toRecipients), cc: alsZeile(m.ccRecipients), bcc: alsZeile(m.bccRecipients), betreff: m.subject || "", text: teile.eigen };
     const start = { ...alt, ...(rest.get(id) || {}) };
     const kopfFeld = (fid, name, wert, extra = "") => feldText(fid, name, wert, `data-kein-diktat ${extra}`);
     const dlg = blattOeffnen(blattHtml("Entwurf", `
       <div class="feldgruppe">${kopfFeld("e-an", "An", start.an, 'inputmode="email" autocapitalize="off" placeholder="name@beispiel.de"')}${kopfFeld("e-cc", "Cc", start.cc, 'inputmode="email" autocapitalize="off"')}${bcc ? kopfFeld("e-bcc", "Bcc", start.bcc, 'inputmode="email" autocapitalize="off"') : ""}${kopfFeld("e-betreff", "Betreff", start.betreff)}</div>
       <div class="anh-kacheln ew-anh" id="p-anh" aria-label="Anhänge"${m.hasAttachments ? "" : " hidden"}><p class="hinweis">Anhänge werden gelesen …</p></div>
-      <textarea class="post-antwort ew-text" id="e-text" aria-label="Text" rows="${Math.min(16, Math.max(7, start.text.split("\n").length + 1))}"${teile.formatiert && !rest.has(id) ? " readonly" : ""}>${esc(start.text)}</textarea>
+      ${original ? `<div class="ew-original" id="e-original"></div>` : ""}
+      <textarea class="post-antwort ew-text" id="e-text" aria-label="Text" rows="${Math.min(16, Math.max(7, start.text.split("\n").length + 1))}"${original ? " readonly hidden" : ""}>${esc(start.text)}</textarea>
       ${teile.formatiert ? `<div id="e-format"><p class="hinweis">Dieser Text enthält Formatierungen, Links oder Bilder. Hier bearbeitet, wird er zu einfachem Text.</p>${rest.has(id) ? "" : `<button type="button" class="knopf-klein" id="e-trotzdem">Text trotzdem hier bearbeiten</button>`}</div>` : ""}
       ${teile.verlauf ? `<details class="ew-verlauf"><summary>Bisheriger Verlauf (geht unverändert mit)</summary><div class="post-text">${esc(mailText(teile.verlauf))}</div></details>` : ""}
       <div class="ew-dazu"><button type="button" class="knopf" id="e-datei">Datei anhängen</button>${S.eingang.length ? `<button type="button" class="knopf" id="e-scan">Scan anhängen</button>` : ""}<input type="file" id="e-dateien" multiple hidden></div>
@@ -104,6 +142,7 @@ const ENTWURF = (() => {
     `<button type="button" class="knopf knopf-zu" data-zu aria-label="Schließen">✕</button>
      <button type="button" class="knopf" id="e-speichern" disabled>Gespeichert</button>
      <button type="submit" class="knopf primaer" id="e-senden" style="flex:1">Senden …</button>`, "eform"));
+    if (original) NACHRICHT.zeigen($("#e-original", dlg), { id: m.id, html: eigenesHtml(m.body) }, { fremdeBilder: false });
     const f = (x) => $(`#e-${x}`, dlg), form = $("#eform", dlg);
     const werte = () => ({ an: f("an").value.trim(), cc: f("cc").value.trim(), bcc: bcc ? f("bcc").value.trim() : "", betreff: f("betreff").value.trim(), text: f("text").value });
     const geaendert = (w) => Object.keys(alt).filter((k) => w[k] !== alt[k]);
@@ -131,7 +170,7 @@ const ENTWURF = (() => {
     }
     const liste = () => { if (zeigtPost() && postOrdner() === "entwuerfe") render(); };
     form.addEventListener("input", aktual);
-    f("trotzdem")?.addEventListener("click", (e) => { f("text").readOnly = false; e.currentTarget.remove(); f("text").focus(); });
+    f("trotzdem")?.addEventListener("click", (e) => { f("original")?.remove(); f("text").hidden = false; f("text").readOnly = false; e.currentTarget.remove(); f("text").focus(); });
     f("verwerfen").addEventListener("click", () => { fuellen(alt); rest.delete(m.id); aktual(); status("Änderungen verworfen"); });
     f("speichern").addEventListener("click", async () => {
       sperren(true);
@@ -208,5 +247,5 @@ const ENTWURF = (() => {
     });
     aktual();
   }
-  return { ansicht, oeffnen, zerlegen, zusammensetzen, ausZeile, alsZeile };
+  return { ansicht, oeffnen, zerlegen, zusammensetzen, voranstellen, ausZeile, alsZeile };
 })();

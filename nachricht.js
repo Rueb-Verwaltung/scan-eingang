@@ -4,6 +4,7 @@
 "use strict";
 const NACHRICHT = (() => {
   const REGEL = "default-src 'none'; img-src https: data: blob:; style-src 'unsafe-inline'";
+  const REGEL_OHNE = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'";   // Entwürfe (C228): nichts aus dem Netz laden
   // Steht vor den Stilen der Mail: gilt nur, wo die Mail nichts eigenes vorgibt (Knöpfe behalten ihre Farbe)
   const STIL = `html{overflow-x:auto;overflow-y:hidden;background:#fff;color:#111}body{margin:0;padding:14px 16px 20px;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}a{color:#0a5fd0}`;
   const FEST = `html,body{height:auto!important;min-height:0!important}img{max-width:100%}.rb-eng{width:100%!important;max-width:100%!important;min-width:0!important}`;
@@ -21,7 +22,7 @@ const NACHRICHT = (() => {
   }
   const pixel = (i) => { const w = i.getAttribute("width") ?? i.style.width, h = i.getAttribute("height") ?? i.style.height, k = (x) => x !== null && x !== "" && !/%/.test(x) && parseFloat(x) <= 2; return k(w) && k(h); };
 
-  function sauber(html) {
+  function sauber(html, fremdeBilder = true) {
     const d = new DOMParser().parseFromString(html, "text/html");
     d.querySelectorAll("script,noscript,iframe,frame,object,embed,applet,base,meta,link,form > input,form > button,select,textarea,audio,video").forEach((e) => e.remove());
     d.querySelectorAll("*").forEach((e) => { for (const a of [...e.attributes]) if (/^on/i.test(a.name) || a.name === "srcset" || a.name === "ping") e.removeAttribute(a.name); });
@@ -41,7 +42,7 @@ const NACHRICHT = (() => {
     kopf.innerHTML = `<style>${STIL}</style>`; d.head.prepend(...kopf.childNodes);
     const ende = d.createElement("style"); ende.textContent = FEST; d.head.append(ende);
     const meta = (n, w) => { const m = d.createElement("meta"); m.setAttribute(n === "referrer" ? "name" : "http-equiv", n); m.setAttribute("content", w); d.head.prepend(m); };
-    meta("referrer", "no-referrer"); meta("Content-Security-Policy", REGEL);
+    meta("referrer", "no-referrer"); meta("Content-Security-Policy", fremdeBilder ? REGEL : REGEL_OHNE);
     return "<!doctype html>" + d.documentElement.outerHTML;
   }
 
@@ -102,12 +103,12 @@ const NACHRICHT = (() => {
     } catch (e) { console.warn("Bilder in der E-Mail", e); }
   }
   // box füllen: HTML im Rahmen, sonst Text
-  function zeigen(box, m) {
+  function zeigen(box, m, { fremdeBilder = true } = {}) {
     if (!m.html) { box.innerHTML = `<div class="post-text">${mitLinks(mailText(m.body?.content))}</div>`; return; }
     const r = document.createElement("iframe");
     r.className = "nachricht"; r.title = "Nachricht"; r.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
     r.addEventListener("load", () => { if (dunkel()) { try { abdunkeln(r); } catch (e) { console.warn("Dunkle Ansicht", e); } } r.classList.add("da"); einpassen(r); eingebettete(m, r); }, { once: true });
-    r.srcdoc = sauber(m.html); box.replaceChildren(r);
+    r.srcdoc = sauber(m.html, fremdeBilder); box.replaceChildren(r);
   }
   return { zeigen, mitLinks };
 })();

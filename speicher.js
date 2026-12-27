@@ -300,7 +300,21 @@ const OUTLOOK = {
   async anhangEntfernen(id, aid) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`, { method: "DELETE" }); },
   // Antwort als Entwurf anlegen und zurückgeben (zum Senden mit Ablage-Kopie)
   async antwortEntwurf(id, text, alle = false) {
-    return graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text } });
+    // C228: Text selbst einsetzen – im Feld „comment“ gehen Absätze und Leerzeilen verloren
+    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: {}, roh: true });
+    if (res.status === 403) throw new Error("Kein Schreibzugriff auf E-Mails. Bitte unter Mehr › „Neu anmelden“ tippen.");
+    if (!res.ok) throw new Error(`Entwurf nicht gespeichert (${res.status})`);
+    const e = await res.json();
+    if (!e?.id) throw new Error("Entwurf nicht gespeichert.");
+    try {
+      const body = e.body?.content ? e.body : (await this.entwurfLesen(e.id))?.body;
+      if (!body) throw new Error("Die angelegte Antwort ist nicht lesbar.");
+      await this.entwurfAendern(e.id, { body: ENTWURF.voranstellen(body, text) });
+    } catch (err) {
+      await this.loeschen(e.id).catch(() => {});   // keine leere Antwort in den Entwürfen liegen lassen
+      throw new Error(`Antwort nicht gespeichert: ${err.message || err}`);
+    }
+    return e;
   },
   /* C131: Anhänge der Original-Mail in die Antwort (Entwurf) übernehmen – Outlook lässt sie beim Antworten weg.
      Bis 3 MB direkt, größere über eine Upload-Sitzung (Graph-Grenze je Anfrage). Gibt die Anzahl zurück. */
@@ -399,15 +413,8 @@ const OUTLOOK = {
   anhang(mid, aid) { return this.roh(`${MAIL}/messages/${encodeURIComponent(mid)}/attachments/${encodeURIComponent(aid)}/$value`); },
   // Antwort nicht senden, sondern als Entwurf in Outlook ablegen
   async entwurf(id, text, alle = false, anhaenge = []) {
-    if (anhaenge.length) {  // C131: mit Original-Anhängen
-      const d = await this.antwortEntwurf(id, text, alle);
-      if (!d?.id) throw new Error("Entwurf nicht gespeichert.");
-      await this.anhaengeKopieren(id, d.id, anhaenge);
-      return;
-    }
-    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "createReplyAll" : "createReply"}`, { method: "POST", body: { comment: text }, roh: true });
-    if (res.status === 403) throw new Error("Kein Schreibzugriff auf E-Mails. Bitte unter Mehr › „Neu anmelden“ tippen.");
-    if (!res.ok) throw new Error(`Entwurf nicht gespeichert (${res.status})`);
+    const d = await this.antwortEntwurf(id, text, alle);
+    if (anhaenge.length) await this.anhaengeKopieren(id, d.id, anhaenge);  // C131: mit Original-Anhängen
   },
   async antworten(id, text, alle = false) {
     const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "replyAll" : "reply"}`, { method: "POST", body: { comment: text }, roh: true });
