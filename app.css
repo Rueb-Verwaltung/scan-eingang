@@ -778,6 +778,8 @@ html.touch .ablage { display: none; }
 /* Entwürfe bearbeiten (C153) */
 .ew-text { min-height: 180px; line-height: 1.5; font-size: 16px; margin-top: 10px; resize: vertical; }
 .ew-text[readonly] { background: var(--flaeche-2); }
+.ew-text[hidden] { display: none; }
+.ew-original { margin-top: 10px; border: 1px solid var(--linie); border-radius: 10px; overflow: hidden; }
 .ew-anh { margin: 10px 0 0; }
 .ew-anh[hidden] { display: none; }
 .ew-verlauf { margin: 8px 0 0; }
