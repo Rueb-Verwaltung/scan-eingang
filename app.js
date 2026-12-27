@@ -1244,6 +1244,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     ${euerBlockHtml("ae")}
     <h3 class="post-abschnitt">${ic("todos")}Aufgabe im Kalender</h3>
     <label class="post-alle"><input type="checkbox" id="a-auf" ${aufVorab ? "checked" : ""}> Aufgabe daraus machen – die E-Mail hängt an</label>
+    <p class="hinweis a-haengt" id="a-haengt" hidden></p>
     <div class="feldgruppe" id="a-auf-felder" ${aufVorab ? "" : "hidden"}>
       ${ERGAENZEN.schalterHtml()}
       <div id="a-neu">
@@ -1288,6 +1289,10 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       ${g.slice(0, MAX).map((t) => `<button type="button" data-ziel="${t.i}"><b>${esc(t.name)}</b>${ordner.length > 1 ? `<small>${esc(kurz(ordnerVon(t)))}</small>` : ""}</button>`).join("")}
       ${g.length > MAX ? `<span class="a-ziel-ort">und ${g.length - MAX} weitere</span>` : ""}`;
     if (zielBox._html !== html) { zielBox._html = html; zielBox.innerHTML = html; }
+    // Was an der Aufgabe hängen wird, wie beim Speichern unten: E-Mail (abgelegt oder als eigene Kopie), dazu abgelegte Anhänge
+    const haengt = $("#a-haengt", dlg), dran = [g.find((t) => t.art === "mail")?.name || emlName, ...g.filter((t) => t.art !== "mail").map((t) => t.name)];
+    haengt.hidden = !$("#a-auf", dlg).checked;
+    haengt.textContent = `Hängt an: ${dran.join(", ")}`;
   };
   zielBox.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ziel]"); if (!b) return;

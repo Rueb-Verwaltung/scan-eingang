@@ -807,6 +807,7 @@ html.touch .ablage { display: none; }
 .eu-knoepfe .knopf-reihe { margin: 0; }
 
 /* C161: Name und Ordner über dem OK-Knopf im Ablagefenster */
+.a-haengt { margin: 0 2px 8px 32px; overflow-wrap: anywhere; }
 .a-ziel { flex: none; padding: 6px 16px 2px; border-top: 1px solid var(--linie); background: var(--flaeche); font-size: 13px; color: var(--text-2); }
 .a-ziel[hidden] { display: none; }
 .a-ziel-kopf, .a-ziel-ort { display: block; }
