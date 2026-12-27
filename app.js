@@ -1248,7 +1248,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     <div class="feldgruppe" id="a-auf-felder" ${aufVorab ? "" : "hidden"}>
       ${ERGAENZEN.schalterHtml()}
       <div id="a-neu">
-      ${feldText("a-titel", "Was ist zu tun?", `${m.subject || "E-Mail"}${absText ? ` (${absText})` : ""}`.slice(0, 140))}
+      ${feldText("a-titel", "Name der Aufgabe", `${m.subject || "E-Mail"}${absText ? ` (${absText})` : ""}`.slice(0, 140), 'maxlength="140"')}
+      <div class="feld block"><label for="a-notiz">Notiz</label><textarea id="a-notiz" rows="3" placeholder="Was ist zu tun, worauf achten?"></textarea></div>
       <div class="feld"><label for="a-frist">Frist</label><input type="date" id="a-frist"></div>
       ${bereichWahl("a-bereich", bereiche, g0?.bereich || bereichRaten(`${v.pfad} ${m.subject || ""} ${absText}`, bereiche))}
       </div>
@@ -1385,12 +1386,12 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   $("#aform", dlg).addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const g = gewaehlt().map((t) => ({ ...t, ordner: ordnerVon(t) }));
-    let auf = $("#a-auf", dlg).checked ? { titel: $("#a-titel", dlg).value.trim(), frist: $("#a-frist", dlg).value, bereich: $("#a-bereich", dlg).value } : null;
+    let auf = $("#a-auf", dlg).checked ? { titel: $("#a-titel", dlg).value.trim(), notiz: $("#a-notiz", dlg).value.trim(), frist: $("#a-frist", dlg).value, bereich: $("#a-bereich", dlg).value } : null;
     const archiv = $("#a-archiv", dlg).checked;
     if (!g.length && !auf && !archiv && !euer?.aktiv()) { status("Bitte etwas wählen: Teile ablegen, Aufgabe anlegen, EÜR oder archivieren.", true); return; }
     if (g.some((t) => !t.ordner)) { status("Bitte einen Ordner angeben.", true); feld.focus(); return; }
     if (auf && erg.aktiv()) { const r = erg.lesen(); if (!r) return; auf = { titel: r.titel, frist: r.faellig, bereich: r.bereich, ergaenzt: r }; }
-    if (auf && !auf.titel) { $("#a-titel", dlg).focus(); status("Bitte eintragen, was zu tun ist.", true); return; }
+    if (auf && !auf.titel) { $("#a-titel", dlg).focus(); status("Bitte der Aufgabe einen Namen geben.", true); return; }
     let buchung = null;
     try { buchung = euer.lesen(); } catch (err) { status(err.message, true); return; }
     ok.disabled = true;
@@ -1417,7 +1418,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         // C157: einzeln abgelegte Anhänge hängen ebenfalls an der Aufgabe
         const anlagen = abgelegt.filter((x) => x.art !== "mail" && x.id).map((x) => ({ art: "datei", id: x.id, name: x.name, ordner: x.ordner }));
         if (auf.ergaenzt) await kalenderErgaenzen("Post", auf.ergaenzt, [bezug, ...anlagen], wohin);
-        else await kalenderSchreiben("Post", { titel: auf.titel.slice(0, 140), datum: auf.frist, bereich: auf.bereich, notiz: [mailVon, wohin].filter(Boolean).join("\n"), bezug, anlagen });
+        else await kalenderSchreiben("Post", { titel: auf.titel.slice(0, 140), datum: auf.frist, bereich: auf.bereich, notiz: [auf.notiz && `${auf.notiz}\n`, mailVon, wohin].filter(Boolean).join("\n"), bezug, anlagen });
       }
       const adr = lieferant ? "" : String(absender.address || "").toLowerCase(), dom = adr.includes("@") && !FREEMAIL.test(adr) ? "@" + adr.split("@")[1] : "";
       const haupt = abgelegt.length ? pfadSauber(feld.value) || abgelegt[0].ordner : "";
