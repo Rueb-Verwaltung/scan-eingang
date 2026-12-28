@@ -375,8 +375,9 @@ const OUTLOOK = {
   },
   async entwurfSenden(id) {
     const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/send`, { method: "POST", roh: true });
-    if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr › „Neu anmelden“ tippen und „E-Mails senden“ bestätigen.");
-    if (!res.ok) throw new Error(`E-Mail nicht gesendet (${res.status})`);
+    const nein = (text) => Object.assign(new Error(text), { abgelehnt: res.status >= 400 && res.status < 500 && res.status !== 408 });
+    if (res.status === 403) throw nein("Senden nicht erlaubt. Bitte unter Mehr › „Neu anmelden“ tippen und „E-Mails senden“ bestätigen.");
+    if (!res.ok) throw nein(`E-Mail nicht gesendet (${res.status})`);
   },
   // Kam nach dem Senden schon eine Antwort im selben Verlauf?
   async antwortDa(m) {
@@ -416,10 +417,15 @@ const OUTLOOK = {
     const d = await this.antwortEntwurf(id, text, alle);
     if (anhaenge.length) await this.anhaengeKopieren(id, d.id, anhaenge);  // C131: mit Original-Anhängen
   },
+  // C231: wie „Als Entwurf“ anlegen und dann senden, sonst verliert der Empfänger Absätze und Leerzeilen
   async antworten(id, text, alle = false) {
-    const res = await graph(`${MAIL}/messages/${encodeURIComponent(id)}/${alle ? "replyAll" : "reply"}`, { method: "POST", body: { comment: text }, roh: true });
-    if (res.status === 403) throw new Error("Senden nicht erlaubt. Bitte unter Mehr › „Neu anmelden“ tippen und „E-Mails senden“ bestätigen.");
-    if (!res.ok) throw new Error(`Antwort nicht gesendet (${res.status})`);
+    const e = await this.antwortEntwurf(id, text, alle);
+    try { await this.entwurfSenden(e.id); } catch (err) {
+      // Klar abgelehnt: Entwurf wieder weg, der Text steht noch im Feld. Sonst ist offen, ob die Mail raus ist.
+      if (err.abgelehnt) { await this.loeschen(e.id).catch(() => {}); throw err; }
+      if (err instanceof NichtAngemeldet) throw err;
+      throw new Error("Unklar, ob die Antwort gesendet wurde. Bitte vor dem nächsten Versuch unter „Gesendet“ und „Entwürfe“ nachsehen.");
+    }
   },
   async archivieren(id) { return graph(`${MAIL}/messages/${encodeURIComponent(id)}/move`, { method: "POST", body: { destinationId: "archive" } }); },
   // Löschen = in „Gelöschte Elemente“ verschieben (in Outlook wiederherstellbar)
