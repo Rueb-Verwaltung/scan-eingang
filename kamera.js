@@ -377,7 +377,7 @@
   // Ein Foto im Hintergrund aufbereiten (scan-werker.js); geht das nicht, im Vordergrund
   function seiteAufbereiten(blob) {
     return new Promise((ok, fehl) => {
-      const w = new Worker("scan-werker.js?v=7"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
+      const w = new Worker("scan-werker.js?v=8"), ende = (f, x) => { clearTimeout(uhr); w.terminate(); f(x); }, uhr = setTimeout(() => ende(fehl, new Error("Aufbereitung antwortet nicht")), 60000);
       w.onmessage = (e) => e.data.fehler ? ende(fehl, new Error(e.data.fehler)) : ende(ok, e.data.erg); w.onerror = (e) => { e.preventDefault?.(); ende(fehl, new Error("Hintergrund-Prozess nicht verfügbar")); };
       w.postMessage({ nr: 1, typ: "seite", auftrag: { blob } });
     }).catch((e) => { console.warn("Foto aufbereiten", e); return SCANSEITE({ blob }); });
@@ -401,6 +401,10 @@
   /* ---------- PDF bauen: Bild je Seite + unsichtbare Textebene (durchsuchbar, für Regeln und Claude lesbar) ---------- */
   const latin1 = (s) => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a[i] = c < 256 ? c : 63; } return a; };
   const pdfStr = (s) => "(" + s.replace(/[\\()]/g, (z) => "\\" + z).replace(/[\r\n]/g, " ").replace(/[€]/g, "\x80").replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, "-") + ")";
+  // Zeichenbreiten von Helvetica (in 1/1000 der Schriftgröße, ab Leerzeichen). Nur mit den echten Breiten endet jedes Wort an seinem Platz;
+  // sonst ragt es in die Lücke und klebt beim Lesen am nächsten („bis zum24.12.“ – die Frist ging verloren).
+  const HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584], HELV_UML = { "Ä": 667, "Ö": 778, "Ü": 722, "ß": 611 };
+  const helvBreite = (s) => { let b = 0; for (const c of s) b += HELV[c.charCodeAt(0) - 32] || HELV_UML[c] || 556; return b / 1000; };
   async function pdfBauen(seiten) {   // seiten: [{ jpeg: Uint8Array, w, h, woerter, drehen?, grau? }]
     const teile = [], offs = [];
     let laenge = 0;
@@ -415,7 +419,7 @@
       const nr = seitenNr[i], PW = 595.28, PH = +(PW * s.h / s.w).toFixed(2), k = PW / s.w;
       let inhalt = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q\nBT 3 Tr\n`;
       for (const w of s.woerter || []) {
-        const groesse = Math.max(4, (w.y1 - w.y0) * k * 0.9), breite = (w.x1 - w.x0) * k, soll = 0.5 * groesse * w.text.length || 1;
+        const groesse = Math.max(4, (w.y1 - w.y0) * k * 0.9), breite = (w.x1 - w.x0) * k, soll = groesse * helvBreite(w.text) || 1;
         inhalt += `/F0 ${groesse.toFixed(1)} Tf ${(100 * breite / soll).toFixed(0)} Tz 1 0 0 1 ${(w.x0 * k).toFixed(1)} ${(PH - w.y1 * k + groesse * 0.15).toFixed(1)} Tm ${pdfStr(w.text)} Tj\n`;
       }
       inhalt += "ET";

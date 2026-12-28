@@ -2,7 +2,7 @@
    Fotos bleiben im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive vor der Bestätigung. */
 (function () {
   "use strict";
-  const V = "?v=6", SUCH = 256;
+  const V = "?v=7", SUCH = 256;
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const icon = { zu: "M6 6l12 12M18 6L6 18", licht: "M13 3L6 13.5h5L10 21l8-11h-5.5z", bild: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01", drehen: "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", links: "M15 5l-7 7 7 7", rechts: "M9 5l7 7-7 7", weg: "M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13", kamera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" };
   const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[n]}"/></svg>`;

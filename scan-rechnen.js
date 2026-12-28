@@ -177,10 +177,15 @@
     
     // Sieht das Innere aus wie Papier, und hört die Schrift an der Kante auf?
     let KI = null, KR = null, KS = 15;
+    // Liegt fast überall direkt hinter der Kante Tisch? Dann endet das Blatt dort. Ein schmaler Spalt zum nächsten Blatt sieht sonst aus wie Schrift, die weiterläuft.
+    const tischDahinter = (auf, s) => { const auswaerts = (a, d) => s === 0 ? auf(a, -d / hoch) : s === 1 ? auf(1 + d / breit, a) : s === 2 ? auf(a, 1 + d / hoch) : auf(-d / breit, a);
+      const mass = (u0, v0, u1, v1) => { const p = auf(u0, v0), q = auf(u1, v1); return p < 0 || q < 0 ? 0 : Math.hypot(p % w - q % w, (p / w | 0) - (q / w | 0)); }, breit = mass(0.1, 0.5, 0.9, 0.5) / 0.8, hoch = mass(0.5, 0.1, 0.5, 0.9) / 0.8; if (!breit || !hoch) return false;
+      let da = 0, z = 0; for (let i = 0; i < 40; i++) { const a = 0.04 + 0.92 * i / 39, innen = auswaerts(a, -5); if (innen < 0) continue; z++; if ([2, 3, 4].every((d) => { const p = auswaerts(a, d); return p >= 0 && E.L[innen] - L[p] > 26; })) da++; }
+      return z > 30 && da > 0.9 * z; };
     const nachpruefen = (q) => { const auf = (u, v) => { const o = [q[0][0] + (q[1][0] - q[0][0]) * u, q[0][1] + (q[1][1] - q[0][1]) * u], m = [q[3][0] + (q[2][0] - q[3][0]) * u, q[3][1] + (q[2][1] - q[3][1]) * u], x = Math.round(o[0] + (m[0] - o[0]) * v), y = Math.round(o[1] + (m[1] - o[1]) * v); return x < 1 || y < 1 || x > w - 2 || y > h - 2 ? -1 : y * w + x; };
       let k = 0, z = 0; for (let i = 0; i < 18; i++) for (let j = 0; j < 18; j++) { const p = auf(0.08 + 0.84 * i / 17, 0.08 + 0.84 * j / 17); if (p < 0) continue; z++; if (KI[p] > KS * 0.8) k++; }
       let aussen = 0; for (let s = 0; s < 4; s++) { let ta = 0, na = 0, ti = 0; for (let i = 0; i < 26; i++) for (let j = 1; j <= 5; j++) { const a = 0.06 + 0.88 * i / 25, d = 0.012 + j * 0.014, pa = s === 0 ? auf(a, -d) : s === 1 ? auf(1 + d, a) : s === 2 ? auf(a, 1 + d) : auf(-d, a), pi = s === 0 ? auf(a, d * 2) : s === 1 ? auf(1 - d * 2, a) : s === 2 ? auf(a, 1 - d * 2) : auf(d * 2, a); if (pa >= 0) { na++; if (pi >= 0 && Math.abs(E.L[pa] - E.L[pi]) < 14) ta += schrift[pa]; } if (pi >= 0) ti += schrift[pi]; }
-        if (na > 40 && ti > 6) aussen = Math.max(aussen, Math.min(1, ta / na / 0.12) * Math.min(1, ti / na / 0.12)); }
+        if (na > 40 && ti > 6 && !tischDahinter(auf, s)) aussen = Math.max(aussen, Math.min(1, ta / na / 0.12) * Math.min(1, ti / na / 0.12)); }
       return 1.6 * Math.max(0, k / (z || 1) - 0.07) + 0.4 * aussen; };
     let best = null;
     for (const art of [1, 0]) {   // 1: Schrift ausgeblendet, 0: roh (weißes Blatt auf weißem Tisch: nur feine Schattenlinie)
