@@ -300,12 +300,12 @@ const aktionenMeldung = (erg) => {
 
 // Eingang: Vorschlag prüfen und ablegen oder zu den To-Dos nehmen
 // Inhalt nur einmal laden: Vorschau und Vollbild teilen sich die Datei; nach einem Fehler neuer Versuch
-const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", id: d.neu ? "" : d.id, holen: () => d.neu ? Promise.resolve(d.neu) : (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
+const scanQuelle = (d) => ({ name: d.name, typ: d.file?.mimeType, extern: d.webUrl || "", id: d.id, holen: () => (d._inhalt ||= OD.inhalt(d).catch((e) => { d._inhalt = null; throw e; })) });
 // C194: Scans und Fotos ohne Textebene liest das Gerät beim Öffnen selbst; die Datei bleibt unverändert.
 // Ergebnis: neuer Vorschlag, null (nichts Bekanntes) oder false (nicht nötig). Läuft je Dokument nur einmal.
 function scanText(d) {
   const alt = vorschlagFuer(d);
-  if (d.neu || (alt && alt.quelle !== "regel") || (d.size || 0) > 15e6 || !/\.(pdf|jpe?g|png|webp|hei[cf])$/i.test(d.name)) return Promise.resolve(false);
+  if ((alt && alt.quelle !== "regel") || (d.size || 0) > 15e6 || !/\.(pdf|jpe?g|png|webp|hei[cf])$/i.test(d.name)) return Promise.resolve(false);
   return (d._ocr ||= (async () => {
     const da = await REGELN.textVon(d);
     if (da && (da.bild || da.beleg || (da.text || "").trim().length >= 20)) return false;
@@ -366,15 +366,15 @@ function belegBestaetigt(euerWerte, form, beruehrt) {
   return { nr: w("nr"), datum: w("datum"), betrag: zahlEu(w("betrag")) || 0, name: w("name") };
 }
 function pruefen(d) {
-  let v = (d.neu ? d.vorschlag : vorschlagFuer(d)) || {};
+  let v = vorschlagFuer(d) || {};
   const hatTodo = !!v.todo;
   const html = blattHtml("Prüfen", `
     ${ANZEIGE.vorschauHtml("p-vorschaubild", d.name)}
     <p class="hinweis" id="p-ocr" role="status" hidden></p>
     <div id="p-empf">${pruefEmpfehlung(v)}</div>
-    ${d.neu ? `<p class="vorschau">${d.seiten === 1 ? "1 Seite" : d.seiten + " Seiten"}, dazu ${d.fotos.length === 1 ? "das Originalfoto" : d.fotos.length + " Originalfotos"}. Noch nirgends gespeichert.</p>` : `<button type="button" class="knopf" id="p-mail" style="margin:4px 0">${ic("antworten", "k-icon")}Per E-Mail antworten</button>
-    <p class="vorschau">Original: ${esc(d.name)}</p>`}
-    <div id="p-info">${d.neu && !v.quelle ? "" : !vorschlagFuer(d) && !d.neu ? `<p class="hinweis">Claude hat dieses Dokument noch nicht gelesen. Sie können es trotzdem schon selbst ablegen.</p>` : pruefInfo(v)}</div>
+    <button type="button" class="knopf" id="p-mail" style="margin:4px 0">${ic("antworten", "k-icon")}Per E-Mail antworten</button>
+    <p class="vorschau">Original: ${esc(d.name)}</p>
+    <div id="p-info">${!vorschlagFuer(d) ? `<p class="hinweis">Claude hat dieses Dokument noch nicht gelesen. Sie können es trotzdem schon selbst ablegen.</p>` : pruefInfo(v)}</div>
     ${aktionenHtml(v, d)}
     <div class="gruppen-titel">Aufgabe im Kalender</div>
     <div class="feldgruppe">
@@ -396,8 +396,8 @@ function pruefen(d) {
       ${feldText("p-zweit", "Zusätzlich als Kopie in (optional)", v.zweitordner || "", 'list="ordnerliste" placeholder="leer lassen = nur ein Ort"')}
     </div>${ordnerDatalist()}
     ${euerBlockHtml("pe")}
-    <p class="vorschau" id="p-vorschau"></p>${d.neu ? `<button type="button" class="knopf" id="p-eingang">Noch nicht entscheiden: in den Scan-Ordner legen</button><p class="blatt-meldung" role="alert"></p>` : ""}`,
-    `<button type="button" class="knopf" data-zu>${d.neu ? "Zurück" : "Abbrechen"}</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
+    <p class="vorschau" id="p-vorschau"></p>`,
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
   const dlg = blattOeffnen(html);
   ANZEIGE.vorschau($("#p-vorschaubild", dlg), scanQuelle(d));
   const kopieText = () => { const z = pfadSauber($("#p-zweit").value); return z ? ` Kopie in „${z}“.` : ""; };
@@ -408,7 +408,7 @@ function pruefen(d) {
     $("#p-ok").textContent = (testmodus() ? "Test: " : "") + (todo ? "Ablegen + Aufgabe" : "Ablegen") + (euer?.aktiv() ? " + EÜR" : "");
     const name = sichererName($("#p-name").value, d.name);
     const n = aktionenGewaehlt(dlg).length, akt = n ? ` Dazu ${n === 1 ? "1 Aktion" : n + " Aktionen"} wie oben.` : "";
-    $("#p-vorschau").textContent = (d.neu ? `Wird erst mit „Ablegen“ als „${name}“ in „${$("#p-ordner").value || "–"}“ gespeichert, ${d.fotos.length === 1 ? "das Originalfoto" : "die Originalfotos"} dort im Unterordner „Original“.` : `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.`) + `${kopieText()}${akt}`
+    $("#p-vorschau").textContent = `Wird umbenannt in „${name}“ und verschoben nach „${$("#p-ordner").value || "–"}“.${kopieText()}${akt}`
       + (todo ? erg?.aktiv() ? ` Die gewählte Aufgabe im Kalender wird ergänzt, mit Verweis auf die Datei.` : ` Die Aufgabe kommt in den Kalender, mit Verweis auf die Datei.` : "");
   };
   $$("input", dlg).forEach((i) => i.addEventListener("input", aktual));
@@ -417,7 +417,6 @@ function pruefen(d) {
     suche: () => ({ stark: `${v.absender || ""} ${v.dateiname || d.name} ${$("#p-text", dlg).value}`, schwach: v.zusammenfassung }),
     text: () => [$("#p-text", dlg).value.trim(), v.zusammenfassung].filter(Boolean).join("\n") || `Unterlage: ${$("#p-name", dlg).value}` });
   $("#p-mail", dlg)?.addEventListener("click", () => scanAntworten(d, v));
-  $("#p-eingang")?.addEventListener("click", (e) => scanInEingang(d, e.currentTarget));
   aktual();
   euer = euerBlock($("#pform"), () => [$("#p-ordner").value, $("#p-zweit").value], aktual);
   // Buchungstext bei Belegen: Leistung oder Lieferant mit Zeitraum
@@ -429,7 +428,7 @@ function pruefen(d) {
   // Berichtigtes Belegdatum auch im Dateinamen, solange der nicht von Hand geändert ist
   form.addEventListener("change", (e) => { const n = $("#p-name", form); if (e.target.id === "p-k-datum" && e.target.value && !beruehrt.has("p-name") && !n.readOnly) n.value = n.value.replace(/^\d{4}-\d{2}-\d{2}/, e.target.value); });
   const ocr = $("#p-ocr", form), stand = () => { if (d._liest !== undefined) { ocr.hidden = false; ocr.textContent = `${d._laedt ? "Texterkennung wird einmalig geladen (rund 37 MB)" : "Text im Bild wird gelesen"} … ${Math.round(d._liest * 100)} %`; } };
-  if (!d.neu) { d._fortschritt = stand; stand(); }
+  d._fortschritt = stand; stand();
   scanText(d).then((neu) => {
     if (!form.isConnected) return;
     if (neu === null) { ocr.hidden = false; ocr.textContent = d._gelesen ? "Text im Bild gelesen, aber nichts Bekanntes erkannt. Bitte selbst einordnen." : "Im Bild wurde kein lesbarer Text gefunden. Bitte selbst einordnen."; return; }
@@ -459,9 +458,8 @@ function pruefen(d) {
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
       if (!(await MERK.feldStimmt($("#p-ordner"), $("#p-zweit")))) { knopf.disabled = false; return; }
-      if (d.neu && testmodus()) { await OD.ordnerId(ein.zielordner); status("Testmodus: nichts abgelegt. Ausschalten unter Mehr, oder in den Scan-Ordner legen.", true); knopf.disabled = false; return; }
       await uebernehmen(d, v, ein, aktionenGewaehlt(dlg));
-      await schliessen(dlg); d.fertig?.(); d._ansicht?.close();
+      await schliessen(dlg); d._ansicht?.close();
     } catch (err) { fehler(err); knopf.disabled = false; }
   });
 }
@@ -486,14 +484,8 @@ async function uebernehmen(d, v, ein, nrs = []) {
   const zweitId = ein.zweitordner ? await OD.ordnerId(ein.zweitordner) : null;
   let kopieFehler = null, originalFehler = null;
   if (!test) {
-    if (d.neu && !d.abgelegt) {   // frischer Scan: direkt in den bestätigten Ordner; vorhandene Dateien werden nie überschrieben
-      const erg = await OD.hochladen(zielPfad, new File([d.neu], ein.dateiname, { type: "application/pdf" }), (a) => status(`Ablegen ${Math.round(a * 100)} %`));
-      d.abgelegt = true; d.id = erg.id; ein.dateiname = erg.name || ein.dateiname;
-      // Das PDF liegt jetzt: Name und Ordner stehen fest, ein zweiter Versuch lädt nur noch fehlende Fotos nach
-      const n = $("#p-name"), o = $("#p-ordner"); if (n) { n.value = ein.dateiname; n.readOnly = true; } if (o) o.readOnly = true;
-    } else if (!d.neu) await OD.verschieben(d.id, zielId, ein.dateiname);
-    if (d.neu) await originaleHochladen(d, zielPfad, ein.dateiname);
-    else originalFehler = await originaleMitnehmen(d.name, zielPfad, ein.dateiname);
+    await OD.verschieben(d.id, zielId, ein.dateiname);
+    originalFehler = await originaleMitnehmen(d.name, zielPfad, ein.dateiname);
     if (zweitId) { try { await OD.kopieren(d.id, zweitId, ein.dateiname, ein.zweitordner); } catch (e) { kopieFehler = e; } }
   }
   const erg = await aktionenAusfuehren(v, nrs, test);
@@ -1548,7 +1540,7 @@ function originalName(pdfName, blob, i, anzahl) {
   const art = { "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" }[blob.type] || (/\.(png|webp|heic|heif)$/i.exec(blob.name || "") || [, "jpg"])[1].toLowerCase();
   return `${ohneEndung(pdfName)}${anzahl > 1 ? ` - Foto ${i + 1}` : ""}.${art}`;
 }
-async function originaleHochladen(d, ordner, pdfName, melden = status) {
+async function originaleHochladen(d, ordner, pdfName, melden) {
   const n = d.fotos.length; d.fotosDa = d.fotosDa || 0; if (d.fotosDa >= n) return;
   try {
     const ziel = `${ordner}/${ORIGINAL}`; await OD.ordnerSicher(ziel);
@@ -1573,11 +1565,6 @@ async function originaleMitnehmen(alt, ordner, neu) {
     for (const f of l) await OD.verschieben(f.id, ziel, ohneEndung(neu) + f.name.slice(kern.length));
     return null;
   } catch (e) { return e; }
-}
-function neuenScanPruefen(pdf, text, seiten, fertig, fotos = [], beleg = undefined) {
-  const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig, fotos, text, beleg };
-  try { d.vorschlag = REGELN.vorschlag(d, beleg === undefined ? { text } : { text, beleg }, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
-  pruefen(d);
 }
 /* C147: Aus einem Scan per E-Mail antworten. Empfänger aus dem Text ist nur ein Vorschlag; gesendet wird erst nach
    dem Fenster „Vor dem Senden“ (Aufgabe, Ablage). Das Schreiben selbst bleibt im Eingang, bis es abgelegt ist. */
@@ -1651,7 +1638,7 @@ function scanAntworten(d, v, direkt = false) {
 }
 /* C240: Neuer Scan in den Scan-Ordner, ohne dass schon etwas entschieden wird. Dort greifen Regeln und Claude wie beim ScanSnap;
    Ablegen, E-Mail und Aufgabe folgen später aus der Liste. Ein zweiter Versuch lädt nur nach, was noch fehlt. */
-async function scanSichern(d, melden = status) {
+async function scanSichern(d, melden) {
   if (!d.imEingang) {
     const jetzt = new Date(), name = `${heuteIso()} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
     const erg = await OD.hochladen(CFG.eingang, new File([d.neu], name, { type: "application/pdf" }), (a) => melden(`Hochladen ${Math.round(a * 100)} %`));
@@ -1663,13 +1650,6 @@ async function scanSichern(d, melden = status) {
 async function scanGesichert() {
   if (einFilter() === "mail") LS.set("einFilter", "alle");   // sonst wäre der neue Scan ausgeblendet
   status("Liegt im Scan-Ordner. Antippen für Ablegen, E-Mail oder Aufgabe."); await neuLaden();
-}
-// Aus dem Prüfen-Fenster: doch noch nicht entscheiden
-async function scanInEingang(d, knopf) {
-  if (d.abgelegt) { status("Das PDF ist schon abgelegt. Bitte mit „Ablegen“ abschließen.", true); return; }
-  knopf.disabled = true; $("#p-ok").disabled = true;
-  try { await scanSichern(d); $("#dlg").close(); d.fertig(); await scanGesichert(); }
-  catch (e) { knopf.disabled = false; if (!d.imEingang) $("#p-ok").disabled = false; fehler(e); }
 }
 
 /* ---------- Meldungen ---------- */

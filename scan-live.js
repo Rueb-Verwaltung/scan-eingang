@@ -219,14 +219,13 @@
       dlg.innerHTML = `<h2 class="sc-titel">${seiten.length === 1 ? "1 Seite" : seiten.length + " Seiten"}</h2><div class="sc-roll"><div class="sc-gitter">${seiten.map((s, i) => `<div class="sc-platz"><button type="button" class="sc-kachel" data-s="${i}">${kachelInhalt(s, i)}</button><button type="button" class="sc-weg" data-weg="${i}" aria-label="Seite ${i + 1} löschen">${svg("weg")}</button></div>`).join("")}</div></div>
         <div class="sc-unten"><p class="sc-hinweis" role="status">Antippen zum Prüfen, Mülleimer löscht nur diese Seite</p><div class="segment" role="group" aria-label="Darstellung">${[["digital", "Farbe"], ["dokument", "S/W"]].map(([m, n]) => `<button type="button" data-m="${m}" aria-pressed="${modus === m}">${n}</button>`).join("")}</div>
         <label class="ks-check"><input type="checkbox" id="sc-text" ${LS.get("kameraText") !== "aus" ? "checked" : ""}> Text erkennen (für Ordnervorschlag und Suche)</label>
-        <div class="sc-reihe"><button type="button" class="knopf" data-k="mehr">${svg("kamera")}Seite</button><button type="button" class="knopf" data-k="weiter">Gleich ablegen</button></div>
-        <div class="sc-reihe"><button type="button" class="knopf primaer" data-k="speichern">In den Scan-Ordner</button></div></div>`;
+        <div class="sc-reihe"><button type="button" class="knopf" data-k="mehr">${svg("kamera")}Seite</button><button type="button" class="knopf primaer" data-k="speichern">In den Scan-Ordner</button></div></div>`;
       qq(".sc-kachel").forEach((b) => { b.onclick = () => zeigeSeite(seiten[+b.dataset.s]); });
       qq(".sc-weg").forEach((b) => { b.onclick = () => seiteLoeschen(seiten[+b.dataset.weg]); });
       qq("[data-m]").forEach((b) => { b.onclick = () => { seiten.forEach((s) => { if (s.modus !== b.dataset.m) { s.modus = b.dataset.m; rechnen(s); } }); zeigeSeiten(); }; });
       q("#sc-text").onchange = (e) => { LS.set("kameraText", e.target.checked ? "an" : "aus"); if (e.target.checked) seiten.forEach((s) => { if (s.stand === "fertig" && s.text === null) textErkennen(s, s.lauf); }); };
       q('[data-k="mehr"]').onclick = () => zeigeKamera();
-      q('[data-k="weiter"]').onclick = () => weiter("weiter"); q('[data-k="speichern"]').onclick = () => weiter("speichern");
+      q('[data-k="speichern"]').onclick = speichern;
     }
 
     async function seiteLoeschen(s) {
@@ -265,12 +264,12 @@
       const w = warnung(s); hinweis(s.stand === "laeuft" ? "Wird geglättet …" : s.stand === "fehler" ? "Foto nicht lesbar. Bitte neu aufnehmen." : w === "Unscharf" ? "Wirkt unscharf. Besser neu aufnehmen." : w === "Zu weit weg" ? "Wenig Auflösung. Besser näher heran." : w ? "Kanten unsicher. Bitte „Ecken anpassen“ prüfen." : `${s.dpi} dpi${s.geglaettet ? ", geglättet" : ""}${entfernt(s.weg)}`);
     }
 
-    /* ---------- PDF im Speicher bauen, dann in den Scan-Ordner (C240) oder zur Bestätigung vorlegen ---------- */
+    /* ---------- PDF im Speicher bauen, dann in den Scan-Ordner (C240). Alles Weitere geschieht dort ---------- */
     let gesichert = null;   // schon begonnenes Hochladen: ein zweiter Versuch mit denselben Seiten lädt nur nach, was fehlt
-    async function weiter(ziel) {
-      const knopf = q(`[data-k="${ziel}"]`), alle = qq(".sc-unten button, .sc-unten input, .sc-gitter button"); if (!knopf || knopf.disabled) return;
-      const sperren = (an) => alle.forEach((b) => { b.disabled = an; }), zwei = [q('[data-k="weiter"]'), q('[data-k="speichern"]')]; zwei.forEach((b) => { b.disabled = true; });
-      const da = () => ansicht === "seiten" && !beendet && q(`[data-k="${ziel}"]`) === knopf;
+    async function speichern() {
+      const knopf = q('[data-k="speichern"]'), alle = qq(".sc-unten button, .sc-unten input, .sc-gitter button"); if (!knopf || knopf.disabled) return;
+      const sperren = (an) => alle.forEach((b) => { b.disabled = an; }); knopf.disabled = true;
+      const da = () => ansicht === "seiten" && !beendet && q('[data-k="speichern"]') === knopf;
       try {
         for (const [i, s] of seiten.entries()) { hinweis(`Seite ${i + 1} von ${seiten.length} wird geglättet …`); await s.fertig; if (!da()) return; }
         const k = seiten.findIndex((s) => s.stand !== "fertig"); if (k >= 0) { hinweis(`Seite ${k + 1} ist nicht lesbar. Bitte neu aufnehmen oder löschen.`); return; }
@@ -279,12 +278,11 @@
         hinweis("PDF wird erstellt …"); const vorn = seiten.map((s) => ({ jpeg: s.jpeg, w: s.w, h: s.h, woerter: mitText ? s.woerter : [] }));
         const pdf = await KAMERA.pdfBauen(vorn); if (!da()) return;   // die Originalfotos kommen unverändert in den Unterordner „Original“
         const text = mitText ? seiten.map((s) => s.text || "").join("\n") : "", fotos = seiten.map((s) => s.blob), beleg = mitText && seiten.every((s) => s.ocrErg) ? BELEG.ausBildSeiten(seiten.map((s) => s.ocrErg)) : undefined;
-        if (ziel === "weiter") { hinweis(""); neuenScanPruefen(pdf, text, seiten.length, () => beenden(true), fotos, beleg); return; }
         const stand = seiten.map((s) => s.jpeg); if (!gesichert || gesichert.stand.length !== stand.length || gesichert.stand.some((j, i) => j !== stand[i])) gesichert = { stand, d: { neu: pdf, fotos, text, beleg } };
         sperren(true);   // während des Hochladens nichts mehr ändern
         try { await scanSichern(gesichert.d, hinweis); } catch (f) { console.error(f); sperren(false); hinweis("Noch nicht vollständig gespeichert: " + (f.message || f)); if (f instanceof NichtAngemeldet) fehler(f); return; }
         await beenden(true); await scanGesichert();
-      } catch (f) { console.error(f); hinweis("PDF konnte nicht erstellt werden: " + (f.message || f)); } finally { zwei.forEach((b) => { b.disabled = false; }); }
+      } catch (f) { console.error(f); hinweis("PDF konnte nicht erstellt werden: " + (f.message || f)); } finally { knopf.disabled = false; }
     }
 
     zeigeKamera();
