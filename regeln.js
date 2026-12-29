@@ -190,12 +190,41 @@
   }
   const lastschrift = (t) => /(lastschrift|abgebucht|bankeinzug|wird (?:von ihrem konto )?eingezogen|sepa-mandat|mandatsreferenz)/.test(t);
 
-  // Ordner aus vorhandenen Pfaden wählen (meiste Stichwort-Treffer, bei Gleichstand der kürzere Pfad)
-  function ordnerFuer(stichwoerter, ordner) {
-    let best = null, punkte = 0;
+  /* C224: Lohn- und Gehaltsabrechnungen am Aufbau erkennen, nicht nur an der Überschrift. Viele heißen „Abrechnung der Brutto/Netto-Bezüge“
+     und nennen eine Krankenkasse; dann gewann bisher „Arzt“. Verlangt „Abrechnung“ und mindestens vier typische Felder (verträgt Lesefehler). */
+  const LOHN_FELDER = [/brutto ?\/ ?netto/, /(?:gehalts|lohn|entgelt|verdienst) ?abrechnung/, /lohnart/, /personal ?-? ?(?:nr|nummer)/, /steuer ?-? ?brutto/, /sv ?-? ?brutto/, /gesamt ?-? ?brutto/, /netto ?-? ?(?:verdienst|entgelt|lohn)/, /auszahlungsbetrag/, /steuerklasse|\bst\.? ?kl\b/, /(?:sv|sozialversicherungs) ?-? ?(?:nr|nummer)/, /krankenkasse/, /solidaritatszuschlag|kirchensteuer/];
+  const lohnblatt = (text) => { const t = katNorm(text); return /abrechnung/.test(t) && LOHN_FELDER.filter((f) => f.test(t)).length >= 4; };
+  // Abrechnungsmonat „für Dezember 2026“, „Abrechnungsmonat: Nov 2026“; sonst der Monat des Datums
+  function lohnMonat(text, datum) {
+    const m = /(?:bezuge ?|abrechnung ?|abrechnungsmonat ?:? ?|monat ?:? ?)(?:fur ?)?(?:den ?)?(?:monat ?)?(jan|feb|mar|apr|mai|jun|jul|aug|sep|okt|nov|dez)[a-z]*\.? ?(20\d\d)/.exec(katNorm(text));
+    return m ? `${m[2]}-${("0" + (["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "dez"].indexOf(m[1]) + 1)).slice(-2)}` : String(datum || "").slice(0, 7);
+  }
+  // Arbeitgeber: erste Firma im Text; der Hersteller des Lohnprogramms („© … Nachdruck verboten“) zählt nicht
+  function arbeitgeber(text) {
+    for (const z of String(text || "").split("\n")) {
+      if (/©|\(c\)|copyright|nachdruck|lizenz/i.test(z)) continue;
+      const m = /(?:^|[^A-Za-zÄÖÜäöüß])([A-ZÄÖÜ][A-Za-zÄÖÜäöüß&.\- ]{1,50}?\s(?:GmbH|mbH|AG|KG|OHG|SE|UG|e\. ?V\.)(?:\s?[&+]\s?Co\.?\s?(?:KG|OHG))?)(?![A-Za-zÄÖÜäöüß])/.exec(z.replace(/\s+/g, " "));
+      if (m) return m[1].trim();
+    }
+    return "";
+  }
+  // Jahresordner („…/2026“): der zum Abrechnungsjahr passende, sonst der Ordner darüber
+  function jahresOrdner(pfad, jahr, ordner) {
+    const m = /^(.+)\/(20\d\d)$/.exec(pfad), oben = m ? m[1] : pfad;
+    return m && m[2] === jahr ? pfad : (ordner || []).find((o) => o === `${oben}/${jahr}`) || oben;
+  }
+  // Ordner einer Person („Rüb, Vorname“): Steht der Vorname im Dokument?
+  function personPasst(pfad, t) {
+    return pfad.split("/").some((teil) => { const m = /^[^,]+, (.+)$/.exec(teil.trim()); return !!m && katNorm(m[1]).split(/[^a-z]+/).some((n) => n.length > 2 && new RegExp(`(?:^|[^a-z])${n}(?![a-z])`).test(t)); });
+  }
+
+  // Ordner aus vorhandenen Pfaden wählen (meiste Stichwort-Treffer; bei Gleichstand die Person im Text, dann der kürzere Pfad)
+  function ordnerFuer(stichwoerter, ordner, text = "") {
+    let best = null, punkte = 0; const t = text ? katNorm(text) : "";
     for (const o of ordner || []) {
       const p = katNorm(o); if (/^scans\b/.test(p)) continue;
-      const n = stichwoerter.reduce((s, w, i) => s + (p.includes(w) ? (stichwoerter.length - i) : 0), 0);
+      let n = stichwoerter.reduce((s, w, i) => s + (p.includes(w) ? (stichwoerter.length - i) : 0), 0);
+      if (n && t && personPasst(o, t)) n += 0.5;
       if (n > punkte || (n === punkte && n && o.length < best.length)) { best = o; punkte = n; }
     }
     return best || "";
@@ -205,10 +234,11 @@
   function erkennen(info, belegDatum) {
     const t = " " + katNorm((info.betreff || "") + " " + (info.text || "")) + " ";
     const beleg = info.beleg || null;
-    let regel = KATALOG.find((k) => k.wort.test(t));
+    const lohn = lohnblatt(t);
+    let regel = lohn ? KATALOG.find((k) => k.id === "lohn") : KATALOG.find((k) => k.wort.test(t));
     // C190: Ist ein Beleg ausgelesen, zählt er. Ein Stichwort irgendwo im Text („ohne Mahnung in Verzug“, „Azure-Gutschrift 0“,
     // „Vertrag: 123“) macht daraus nichts anderes; Besonderes wie Mahnung oder Versicherung muss oben im Dokument stehen.
-    if (beleg) {
+    if (beleg && !lohn) {
       // Fußzeilen- und Kleingedrucktes-Wörter zählen auch im Kopf nicht („Finanzamt Musterstadt“, „ohne Mahnung in Verzug“)
       const kopf = " " + katNorm((info.betreff || "") + " " + String(info.text || "").slice(0, 500)).replace(/\b(?:ohne|keine[rn]?|nach) (?:\w+ ){0,2}mahnung(?:en)?\b|\b(?:finanzamt|festsetzung|bescheid|versicherung|police|kontostand|nebenkosten|betriebskosten)\b/g, " ") + " ";
       regel = (beleg.art === "rechnung" && KATALOG.find((k) => !/^(gutschrift|rechnung|vertrag|kuendigung|angebot|lieferschein|preiserhoehung)$/.test(k.id) && k.wort.test(kopf))) || KATALOG.find((k) => k.id === beleg.art);
@@ -255,7 +285,8 @@
   const gelernterBeleg = (b) => typeof BELEGWISSEN === "undefined" ? b : BELEGWISSEN.anwenden(b);
   function vorschlag(d, info, gelernt, ordnerListe) {
     if (!info || !gelernt) return null;
-    const beleg = gelernterBeleg(info.beleg !== undefined ? info.beleg : info.von ? null : BELEG.ausText(info.text));
+    const lohn = lohnblatt(info.text);   // C224: eine Gehaltsabrechnung ist nie ein Rechnungsbeleg
+    const beleg = lohn ? null : gelernterBeleg(info.beleg !== undefined ? info.beleg : info.von ? null : BELEG.ausText(info.text));
     info = { ...info, beleg };
     const t = " " + norm(info.text) + " ", von = norm(info.von);
     let treffer = null;
@@ -273,18 +304,22 @@
       }
       if (best) treffer = { ...best, grund: "Absender" };
     }
+    // C224: Auf der Abrechnung stehen auch Krankenkasse und Bank. Deren gelernter Ordner gilt nicht, solange es einen Ordner für Abrechnungen gibt
+    const lohnWorte = KATALOG.find((k) => k.id === "lohn").ordner;
+    if (lohn && treffer && !ordnerFuer(lohnWorte, [treffer.ordner]) && ordnerFuer(lohnWorte, ordnerListe)) treffer = null;
     const datum = info.belegtag || (beleg && !beleg.unsicher.includes("datum") && beleg.datum) || datumAus(info, d);
     const kat = erkennen(info, datum);
     if (!treffer && !kat) return null;
-    const absender = treffer ? treffer.absender : (!info.von && beleg?.lieferant) || absenderRaten(info);
+    const absender = (lohn && arbeitgeber(info.text)) || (treffer ? treffer.absender : (!info.von && beleg?.lieferant) || absenderRaten(info));
     // Rechnung oder Gutschrift steht im Beleg; das zuletzt Gelernte gilt nur für andere Arten
-    const art = beleg && /^[RG]?$/.test((treffer && treffer.art) || "") && kat ? kat.art : (treffer && treffer.art) || (kat && kat.art) || "";
-    const ordnerKat = kat ? ordnerFuer(kat.regel.ordner, ordnerListe) : "";
-    const zielordner = (treffer && treffer.ordner) || ordnerKat;
-    const roh = (treffer && treffer.thema) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
+    const art = lohn ? "" : beleg && /^[RG]?$/.test((treffer && treffer.art) || "") && kat ? kat.art : (treffer && treffer.art) || (kat && kat.art) || "";
+    const ordnerKat = kat ? ordnerFuer(kat.regel.ordner, ordnerListe, lohn ? info.text : "") : "";
+    const monat = lohn ? lohnMonat(info.text, datum) : "", ziel = (treffer && treffer.ordner) || ordnerKat;
+    const zielordner = lohn && ziel ? jahresOrdner(ziel, monat.slice(0, 4), ordnerListe) : ziel;
+    const roh = (lohn && absender) || (treffer && treffer.thema) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
     const thema = roh.replace(/[\\/:*?"<>|#%]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
     const person = (treffer && treffer.person) || "";
-    const dateiname = `${datum} ${art ? art + " " : ""}${thema}${person ? " - " + person : ""}${endung(d.name)}`;
+    const dateiname = lohn ? `${monat} ${thema}${endung(d.name)}` : `${datum} ${art ? art + " " : ""}${thema}${person ? " - " + person : ""}${endung(d.name)}`;
     const kurz = zielordner ? zielordner.split("/").slice(-2).join(" › ") : "";
     const todo = kat && kat.todo;
     const teile = [];
@@ -328,7 +363,7 @@
         const foto = fotos.includes(a), blob = await holen(a);
         let erg = foto ? { text: "", beleg: null } : await pdfLesen(new Uint8Array(await blob.arrayBuffer()), { absender: von });
         if (erg.text.trim().length < 20 && !erg.beleg) { if (!bildLesen) { ungelesen++; continue; } erg = await bildLesen(blob, a); if (erg.text.trim().length < 20) { if (!foto) ungelesen++; continue; } }   // Bild-PDF ohne Textebene
-        texte[a.id] = erg.text; if (erg.beleg) ausgelesen[a.id] = erg.beleg;
+        texte[a.id] = erg.text; if (erg.beleg && !lohnblatt(erg.text)) ausgelesen[a.id] = erg.beleg;
       } catch (e) { ungelesen++; console.warn("Regel Anhang", a.name, e); }
     }
     const lx = xml.filter((a) => ausgelesen[a.id]), lp = [...pdfs, ...fotos].filter((a) => ausgelesen[a.id]);
