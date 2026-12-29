@@ -1189,7 +1189,7 @@ function echterAbsender(m, absender) {
   return eigen ? { name: absender.name, address: "" } : absender;
 }
 // Mail und PDF-Anhänge nach denselben Regeln lesen wie Scans (ohne Claude, nur lesend)
-const mailGelernt = () => { const g = REGELN.lernen(MERK.statusHeute(), S.vorschlaege); return { ...g, adressen: Object.fromEntries(Object.entries(g.adressen).filter(([x]) => !(x.startsWith("@") && FREEMAIL.test(x)))) }; };
+const mailGelernt = () => { const g = REGELN.lernen(MERK.statusHeute(), S.vorschlaege); return { ...g, bestand: [], adressen: Object.fromEntries(Object.entries(g.adressen).filter(([x]) => !(x.startsWith("@") && FREEMAIL.test(x)))) }; };
 // Ein Anhang wird je geöffneter Mail nur einmal geladen: Auslesen, Vorschau und Vollbild teilen sich den Inhalt
 const anhangHolen = (m, a) => (a._inhalt ||= OUTLOOK.anhang(m.id, a.id).catch((e) => { a._inhalt = null; throw e; }));
 async function mailAuswerten(m, anh, bildLesen = null) {
@@ -1703,7 +1703,7 @@ function zeigeLogin(text) {
   $("#btn-login").addEventListener("click", () => AUTH.anmelden());
 }
 async function neuLaden() {
-  try { await allesLaden(); render(); regelnAnwenden(); ordnerAbgleichen(); }
+  try { await allesLaden(); render(); regelnAnwenden(); ordnerAbgleichen(); bestandLernen(); }
   catch (e) { if (e instanceof NichtAngemeldet) zeigeLogin(); else fehler(e); }
 }
 // Regeln: für Scans ohne Claude-Vorschlag sofort einen Vorschlag aus bisherigen Ablagen bilden (kein Verbrauch, nichts wird bewegt)
@@ -1726,6 +1726,13 @@ async function ordnerAbgleichen() {
   if (!(await MERK.abgleich())) return;
   S.regel = {}; if (!blattOffen()) render(); regelnAnwenden();
 }
+// C224: Themen aus den Dateinamen im Archiv lernen (nur lesend, höchstens einmal am Tag); gibt es Neues, Scans noch einmal ansehen
+async function bestandLernen() {
+  if (!S.eingang?.length) return;
+  try { if (!(await BESTAND.laden(ordnerListe()))) return; } catch (e) { console.warn("Archiv", e); return; }
+  while (S.regelLaeuft) await new Promise((r) => setTimeout(r, 200));   // sonst schriebe der laufende Durchgang noch Vorschläge ohne Archiv
+  S.regel = {}; if (!blattOffen()) render(); regelnAnwenden();
+}
 async function start() {
   $("#stand").textContent = "Laden …";
   try {
@@ -1733,7 +1740,7 @@ async function start() {
     if (!LS.get("token", null)) { zeigeLogin(); return; }
     await allesLaden();
     render();
-    regelnAnwenden(); ordnerAbgleichen();
+    regelnAnwenden(); ordnerAbgleichen(); bestandLernen();
     geteilteHochladen().catch(fehler);
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();

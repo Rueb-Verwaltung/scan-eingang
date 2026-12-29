@@ -76,7 +76,7 @@ const AUTH = {
     catch (e) { if (e instanceof TypeError || navigator.onLine === false) throw e; LS.del("token"); return null; }  // ohne Netz angemeldet bleiben
   },
   // Merker verhindert, dass die geteilte Anmeldung (anmeldung-teilen.js) gleich wieder ein Token übernimmt
-  abmelden() { LS.del("token"); LS.del("konto"); LS.set("abgemeldet", Date.now()); location.hash = "#eingang"; location.reload(); },
+  abmelden() { LS.del("token"); LS.del("konto"); LS.del("bestand"); LS.set("abgemeldet", Date.now()); location.hash = "#eingang"; location.reload(); },
   // Neu anmelden und Berechtigungen (z. B. „E-Mails senden“) erneut bestätigen lassen
   neuBestaetigen() { LS.del("token"); this.anmelden("consent"); },
 };
