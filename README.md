@@ -44,7 +44,7 @@ Die App spricht nach der Microsoft-Anmeldung direkt mit dem eigenen OneDrive (Mi
 
 ## Scanner mit Handykamera (C133, C108)
 
-Eingang → „Dokument scannen“. Alles läuft auf dem Gerät und nur im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive, bevor im Prüfen-Blatt „Ablegen“ (oder ausdrücklich „in den Eingang legen“) bestätigt ist. Wird die App vorher beendet, ist der Scan weg.
+Eingang → „Dokument scannen“. Alles läuft auf dem Gerät und nur im Arbeitsspeicher: nichts in der Galerie, nichts im Gerätespeicher, nichts im OneDrive, bevor ein Knopf gedrückt ist. **„In den Scan-Ordner“** (C240, Hauptknopf) legt PDF und Originalfotos ohne weitere Fragen in den Scan-Ordner; Ablegen, E-Mail oder Aufgabe folgen später aus der Liste unter „Aktion“. **„Gleich ablegen“** öffnet wie bisher das Prüfen-Blatt. Den erkannten Text eines Scans im Scan-Ordner merkt sich das Gerät wie bei jedem ScanSnap-Dokument, damit er nicht zweimal gelesen wird. Wird die App vorher beendet, ist der Scan weg.
 
 | Datei | Inhalt |
 |---|---|

@@ -396,7 +396,7 @@ function pruefen(d) {
       ${feldText("p-zweit", "Zusätzlich als Kopie in (optional)", v.zweitordner || "", 'list="ordnerliste" placeholder="leer lassen = nur ein Ort"')}
     </div>${ordnerDatalist()}
     ${euerBlockHtml("pe")}
-    <p class="vorschau" id="p-vorschau"></p>${d.neu ? `<button type="button" class="knopf" id="p-eingang">Noch nicht entscheiden: in den Eingang legen</button><p class="blatt-meldung" role="alert"></p>` : ""}`,
+    <p class="vorschau" id="p-vorschau"></p>${d.neu ? `<button type="button" class="knopf" id="p-eingang">Noch nicht entscheiden: in den Scan-Ordner legen</button><p class="blatt-meldung" role="alert"></p>` : ""}`,
     `<button type="button" class="knopf" data-zu>${d.neu ? "Zurück" : "Abbrechen"}</button><button type="submit" class="knopf primaer" id="p-ok"></button>`, "pform");
   const dlg = blattOeffnen(html);
   ANZEIGE.vorschau($("#p-vorschaubild", dlg), scanQuelle(d));
@@ -459,7 +459,7 @@ function pruefen(d) {
     const knopf = $("#p-ok"); knopf.disabled = true;
     try {
       if (!(await MERK.feldStimmt($("#p-ordner"), $("#p-zweit")))) { knopf.disabled = false; return; }
-      if (d.neu && testmodus()) { await OD.ordnerId(ein.zielordner); status("Testmodus: nichts abgelegt. Ausschalten unter Mehr, oder in den Eingang legen.", true); knopf.disabled = false; return; }
+      if (d.neu && testmodus()) { await OD.ordnerId(ein.zielordner); status("Testmodus: nichts abgelegt. Ausschalten unter Mehr, oder in den Scan-Ordner legen.", true); knopf.disabled = false; return; }
       await uebernehmen(d, v, ein, aktionenGewaehlt(dlg));
       await schliessen(dlg); d.fertig?.(); d._ansicht?.close();
     } catch (err) { fehler(err); knopf.disabled = false; }
@@ -1548,12 +1548,12 @@ function originalName(pdfName, blob, i, anzahl) {
   const art = { "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" }[blob.type] || (/\.(png|webp|heic|heif)$/i.exec(blob.name || "") || [, "jpg"])[1].toLowerCase();
   return `${ohneEndung(pdfName)}${anzahl > 1 ? ` - Foto ${i + 1}` : ""}.${art}`;
 }
-async function originaleHochladen(d, ordner, pdfName) {
+async function originaleHochladen(d, ordner, pdfName, melden = status) {
   const n = d.fotos.length; d.fotosDa = d.fotosDa || 0; if (d.fotosDa >= n) return;
   try {
     const ziel = `${ordner}/${ORIGINAL}`; await OD.ordnerSicher(ziel);
     for (let i = d.fotosDa; i < n; i++) {
-      const b = d.fotos[i]; status(`Originalfoto ${i + 1} von ${n} wird abgelegt …`);
+      const b = d.fotos[i]; melden(`Originalfoto ${i + 1} von ${n} wird abgelegt …`);
       const erg = await OD.hochladen(ziel, new File([b], originalName(pdfName, b, i, n), { type: b.type || "image/jpeg" })); if (!erg) throw new Error("keine Bestätigung vom OneDrive");
       d.fotosDa = i + 1;
     }
@@ -1575,7 +1575,7 @@ async function originaleMitnehmen(alt, ordner, neu) {
   } catch (e) { return e; }
 }
 function neuenScanPruefen(pdf, text, seiten, fertig, fotos = [], beleg = undefined) {
-  const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig, fotos };
+  const d = { id: "neu", name: `${heuteIso()} Scan.pdf`, neu: pdf, seiten, fertig, fotos, text, beleg };
   try { d.vorschlag = REGELN.vorschlag(d, beleg === undefined ? { text } : { text, beleg }, REGELN.lernen(MERK.statusHeute(), S.vorschlaege), ordnerListe()); } catch (e) { console.warn("Regel", e); }
   pruefen(d);
 }
@@ -1649,16 +1649,27 @@ function scanAntworten(d, v, direkt = false) {
     status(ohneAufgabe ? "Gesendet, aber die Aufgabe konnte nicht angelegt werden." : `${sendText(w.wahl, erg, w.ordner, w.ergaenzt)}. Jetzt noch das Schreiben ablegen.`, ohneAufgabe || !!(w.ordner && !erg.abgelegt));
   });
 }
-// Unentschieden: erst auf ausdrücklichen Wunsch in den Eingang, dort greifen Regeln und Claude wie beim ScanSnap
+/* C240: Neuer Scan in den Scan-Ordner, ohne dass schon etwas entschieden wird. Dort greifen Regeln und Claude wie beim ScanSnap;
+   Ablegen, E-Mail und Aufgabe folgen später aus der Liste. Ein zweiter Versuch lädt nur nach, was noch fehlt. */
+async function scanSichern(d, melden = status) {
+  if (!d.imEingang) {
+    const jetzt = new Date(), name = `${heuteIso()} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
+    const erg = await OD.hochladen(CFG.eingang, new File([d.neu], name, { type: "application/pdf" }), (a) => melden(`Hochladen ${Math.round(a * 100)} %`));
+    d.imEingang = erg?.name || name;
+    if (erg?.id && d.beleg !== undefined) REGELN.textMerken(erg.id, { text: d.text || "", beleg: d.beleg });   // schon gelesen, nicht noch einmal lesen
+  }
+  await originaleHochladen(d, CFG.eingang, d.imEingang, melden);
+}
+async function scanGesichert() {
+  if (einFilter() === "mail") LS.set("einFilter", "alle");   // sonst wäre der neue Scan ausgeblendet
+  status("Liegt im Scan-Ordner. Antippen für Ablegen, E-Mail oder Aufgabe."); await neuLaden();
+}
+// Aus dem Prüfen-Fenster: doch noch nicht entscheiden
 async function scanInEingang(d, knopf) {
   if (d.abgelegt) { status("Das PDF ist schon abgelegt. Bitte mit „Ablegen“ abschließen.", true); return; }
-  knopf.disabled = true;
-  try {
-    const jetzt = new Date(), name = `${heuteIso()} Kamera-Scan ${String(jetzt.getHours()).padStart(2, "0")}${String(jetzt.getMinutes()).padStart(2, "0")}.pdf`;
-    if (!d.imEingang) { const erg = await OD.hochladen(CFG.eingang, new File([d.neu], name, { type: "application/pdf" }), (a) => status(`Hochladen ${Math.round(a * 100)} %`)); d.imEingang = erg?.name || name; $("#p-ok").disabled = true; }
-    await originaleHochladen(d, CFG.eingang, d.imEingang);
-    $("#dlg").close(); d.fertig(); status("Liegt im Eingang, Vorschlag folgt"); await neuLaden();
-  } catch (e) { knopf.disabled = false; fehler(e); }
+  knopf.disabled = true; $("#p-ok").disabled = true;
+  try { await scanSichern(d); $("#dlg").close(); d.fertig(); await scanGesichert(); }
+  catch (e) { knopf.disabled = false; if (!d.imEingang) $("#p-ok").disabled = false; fehler(e); }
 }
 
 /* ---------- Meldungen ---------- */
