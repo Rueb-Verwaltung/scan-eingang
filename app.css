@@ -643,20 +643,24 @@ html.touch .nur-touch { display: inline; }
 .teil-ansehen:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 6px; }
 .teil-rechts { min-width: 0; }
 .teil-lbl { display: block; font-size: 13px; color: var(--text-2); }
-.teil-kopf { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.teil-kopf input { width: 22px; height: 22px; flex: none; }
-.teil-kopf .anh-bild { width: 32px; height: 38px; }
-.teil-kopf .anh-bild b { font-size: 11px; margin-top: 10px; }
 .teil-text { display: grid; min-width: 0; }
 .teil-text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .teil-text small { font-size: 13px; color: var(--text-2); }
 .teil-feld.teil-name { display: block; padding: 10px; line-height: 1.35; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+.teil-ordner { grid-column: 1 / -1; min-width: 0; }
 .teil-ordner[hidden] { display: none; }
+.teil-pruef { margin: 4px 0; }
+/* C241: je Teil eine Pflichtangabe */
+.teil-wahl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.teil-wahl label { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 6px; border: 1px solid var(--linie); border-radius: 10px; background: var(--flaeche-2); font-size: 14px; font-weight: 500; text-align: center; cursor: pointer; position: relative; }
+.teil-wahl input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.teil-wahl label:has(:checked) { background: var(--text); border-color: var(--text); color: var(--flaeche); font-weight: 600; }
+.teil-wahl label:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.ablage-teil.fehlt { border-color: var(--neg, #d9473f); box-shadow: 0 0 0 1px var(--neg, #d9473f); }
 .teil-feld { width: 100%; min-height: 44px; margin: 4px 0; border-radius: 10px; padding: 0 10px; font: inherit; background: transparent; color: inherit; border: 1px solid var(--linie); }
 .knopf-text.klein { min-height: 36px; font-size: 13px; padding: 0 6px; }
 .a-ordner-reihe { flex-wrap: wrap; }
 .a-ordner-reihe > .ordner-wahl { order: 3; flex-basis: 100%; }
-#a-haupt { margin-bottom: 6px; }
 /* C124: Mail – Bedienung unten */
 .blatt-leiste .knopf.post-fuss { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; padding: 0 8px; }
 .blatt-leiste .knopf.post-fuss svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -810,14 +814,6 @@ html.touch .ablage { display: none; }
 
 /* C161: Name und Ordner über dem OK-Knopf im Ablagefenster */
 .a-haengt { margin: 0 2px 8px 32px; overflow-wrap: anywhere; }
-.a-ziel { flex: none; padding: 6px 16px 2px; border-top: 1px solid var(--linie); background: var(--flaeche); font-size: 13px; color: var(--text-2); }
-.a-ziel[hidden] { display: none; }
-.a-ziel-kopf, .a-ziel-ort { display: block; }
-.a-ziel-kopf small { font-size: 13px; }
-.a-ziel button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 44px; padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.a-ziel button b { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--linie); text-underline-offset: 3px; }
-.a-ziel button small { font-size: 13px; color: var(--text-2); }
-.a-ziel button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
 
 /* C163: Mail und Scan im Vollbild, nah an Outlook */
 dialog.blatt.lesen { width: 100%; max-width: 900px; height: 100dvh; max-height: none; margin: 0 auto; border-radius: 0; }

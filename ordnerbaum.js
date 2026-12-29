@@ -130,13 +130,11 @@ const BAUM = (() => {
     const stamm = vorlage.replace(/\.[a-z0-9]{2,5}$/i, "");
     return (datum ? stamm.replace(DATUM, datum) : stamm) + endung;
   }
-  // Welches Namensfeld gehört zu diesem Ordnerfeld? Bei mehreren angehakten Teilen einer Mail keins
+  // Welches Namensfeld gehört zu diesem Ordnerfeld? Bei den Teilen einer Mail das desselben Teils
   function namensFeld(inp) {
     const form = inp.closest("form"); if (!form) return null;
     if (inp.dataset.tf !== undefined) return $(`[data-tn="${inp.dataset.tf}"]`, form);
-    if (inp.id !== "a-ordner") return $(`#${inp.id.split("-")[0]}-name`, form);
-    const teile = $$("[data-teil]:checked", form).map((c) => c.dataset.teil).filter((i) => { const f = $(`[data-tf="${i}"]`, form); return !f || f.hidden || !f.value.trim(); });
-    return teile.length === 1 ? $(`[data-tn="${teile[0]}"]`, form) : null;
+    return $(`#${inp.id.split("-")[0]}-name`, form);
   }
   // Baum unter ein Ordnerfeld hängen; offen = sofort zeigen, sonst hinter einem Knopf (z. B. zweiter Ordner)
   // ansicht „ordner“ (C190): wie im OneDrive ein Ordner nach dem anderen, mit Weg nach oben, Unterordnern und Dateien
@@ -169,8 +167,7 @@ const BAUM = (() => {
       if (e.target.closest("[data-ob-alle]")) { alleDateien = true; dateienZeigen(); return; }
       const kn = e.target.closest("[data-ob-datei]"); if (!kn) return;
       const ziel = namensFeld(inp);
-      if (!ziel) { status("Bitte genau einen Teil anhaken, dann lässt sich der Name übernehmen.", true); return; }
-      if (ziel.readOnly) return;
+      if (!ziel || ziel.readOnly) return;
       ziel.value = nachVorlage(kn.dataset.obDatei, ziel.value);
       ziel.dispatchEvent(new Event("input", { bubbles: true }));
       ziel.scrollIntoView({ block: "center" });

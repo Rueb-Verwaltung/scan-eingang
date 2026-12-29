@@ -129,8 +129,8 @@ Ohne KI. Je Absender und Art (Beleg, Mahnung, Sonstiges) merkt sich die App in `
 ## Bestehende Aufgabe ergänzen (C204, `ergaenzen.js`)
 Überall, wo eine Aufgabe entsteht (Scan, Mail, Nachhaken, vor dem Senden), gibt es den Umschalter „Neue Aufgabe / Bestehende ergänzen“, Vorgabe ist „Neue Aufgabe“. Die offenen Aufgaben werden nur gelesen; geschrieben wird eine Datei `rueb-ergaenzung` in den Eingang des Kalenders, der sie beim nächsten Öffnen anwendet. Beim Nachhaken und Senden ist die gewählte Frist das neue Datum. Einzelheiten im README des Kalenders.
 
-## Name über dem OK-Knopf (C161)
-Im Fenster „Ablegen / Archivieren“ stehen fest über dem OK-Knopf Dateiname und Ordner so, wie gespeichert wird (höchstens zwei Namen, dann „und n weitere“). Antippen führt zum Namensfeld. Kein Pflichthaken, anders als beim Senden (C158).
+## Je Teil eine Angabe (C241, ersetzt C161)
+Im Fenster „Ablegen / Archivieren“ verlangt die App für die E-Mail und jeden Anhang eine Angabe: „Ablegen“ oder „Nicht ablegen“. Nichts ist vorgewählt, ein gelernter Vorschlag steht nur als Hinweis dabei; ohne alle Angaben passiert nichts. Bei „Ablegen“ öffnen sich direkt beim Teil Dateiname und Ordnerstruktur, vorbelegt mit dem Vorschlag oder dem zuletzt von Hand gewählten Ordner. Den gemeinsamen Ordner, „Anderer Ordner“ und die Leiste über dem OK-Knopf (C161) gibt es nicht mehr. Über „Als Aufgabe“ steht „Nicht ablegen“ schon fest, weil es dort um die Aufgabe geht. Für den Absender gemerkt wird der häufigste Ordner, bei Gleichstand der des Anhangs.
 
 ## Gegenprobe nach dem Buchen (C162)
 Nach dem Schreiben liest die App die EÜR-Tabelle bis zu dreimal zurück und erkennt die Zeile am Inhalt. Steht sie da, gilt sie als eingetragen, auch wenn Microsoft einen Fehler gemeldet hat. „Bitte nachtragen“ erscheint nur, wenn die Zeile nachweislich fehlt. Ist die Excel nicht lesbar, sagt die Meldung das und warnt vor dem doppelten Eintragen.
