@@ -237,7 +237,8 @@ const OD = {
   // Fehler blockieren das Speichern nicht, werden aber gemeldet (TAGESSICHERUNG in /familie/nachholen.js, C246).
   async sichern(pfad, text) {
     const tag = new Date().toLocaleDateString("sv"), schl = pfad + tag;
-    if (!text || OD._gesichert?.[schl]) return;
+    if (!text) return;
+    if (OD._gesichert?.[schl]) { window.TAGESSICHERUNG?.da("Büro"); return; }   // auch wenn ein gleichzeitiges Speichern gesichert hat
     try {
       const teile = pfad.split("/"), name = teile.pop().replace(/\.json$/, "");
       const ordner = [...teile, "Sicherung"].join("/");
