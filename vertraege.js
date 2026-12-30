@@ -19,6 +19,8 @@ const VT_RHYTHMUS = ["monatlich", "vierteljährlich", "halbjährlich", "jährlic
 const VT_MANDANT = "Mandant", VT_OHNE = "(ohne Mandant)";   // C169: Spalte ist freiwillig, ohne sie bleibt alles wie bisher
 const VT_WARNTAGE = 60;   // so früh erscheint eine Kündigungsfrist auf der Startseite
 const vtTage = (iso) => Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(heuteIso() + "T00:00:00Z")) / 864e5);
+// Kündigung (C242): steht als fester Satz im Hinweis, damit die Excel keine neue Spalte braucht. Die alten Termine bleiben darin lesbar.
+const VT_KUENDIGUNG = /Gekündigt zum (\d{2})\.(\d{2})\.(\d{4})(?: \(vorher: läuft bis (.*?), kündigen bis (.*?)\))?\.\s*/;
 const vtArt = (id) => VT_TABELLEN.find((x) => x.id === id) || VT_TABELLEN[0];
 
 const VERTRAG = {
@@ -39,6 +41,20 @@ const VERTRAG = {
     LS.set("vertragDatei", treffer[0].id);
     return als(treffer[0]);
   },
+  // Enddatum einer eingetragenen Kündigung, sonst ""
+  gekuendigt: (z) => { const m = VT_KUENDIGUNG.exec(String(z.werte.Hinweis ?? "")); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; },
+  abgelaufen: (z) => { const e = VERTRAG.gekuendigt(z); return !!e && e < heuteIso(); },
+  // Zellen für eine Kündigung zum Tag „ende“; ende "" nimmt sie zurück und stellt die alten Termine wieder her
+  kuendigungZellen(z, ende) {
+    const hinweis = String(z.werte.Hinweis ?? ""), alt = VT_KUENDIGUNG.exec(hinweis), rest = hinweis.replace(VT_KUENDIGUNG, "").trim(), zellen = {};
+    const text = (s) => VERTRAG.anzeige(s, z.werte[s]) || "–", vorher = alt ? [alt[4] ?? "–", alt[5] ?? "–"] : [text("Läuft bis"), text("Kündigen bis")];
+    const zurueck = (t) => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(t); return m ? excelDatum(`${m[3]}-${m[2]}-${m[1]}`) : t === "–" ? "" : t; };
+    const setze = (s, w) => { if (s in z.werte && !VERTRAG.formel(z, s)) zellen[s] = w; };
+    setze("Läuft bis", ende ? excelDatum(ende) : zurueck(vorher[0]));
+    setze("Kündigen bis", ende ? "" : zurueck(vorher[1]));
+    zellen.Hinweis = ende ? `Gekündigt zum ${datumDe(ende)} (vorher: läuft bis ${vorher[0]}, kündigen bis ${vorher[1]}). ${rest}`.trim() : VERTRAG.zelle("Hinweis", rest);
+    return zellen;
+  },
   zeilen: (t) => t.zeilen.filter((z) => String(z.werte["Nr."] ?? "").trim()),
   // C169: Die Mandanten stehen nur in der Excel, die App sammelt sie aus allen Tabellen
   mandant: (z) => String(z.werte[VT_MANDANT] ?? "").trim(),
@@ -51,7 +67,7 @@ const VERTRAG = {
     VERTRAG.fristenMerken(d);
     return d;
   },
-  fristen: (d) => VERTRAG.zeilen(d.vertraege).map((z) => ({ nr: String(z.werte["Nr."]), zeile: z.nr, titel: String(z.werte.Vertrag), anbieter: String(z.werte.Anbieter || ""), datum: isoAusExcel(z.werte["Kündigen bis"]) }))
+  fristen: (d) => VERTRAG.zeilen(d.vertraege).filter((z) => !VERTRAG.gekuendigt(z)).map((z) => ({ nr: String(z.werte["Nr."]), zeile: z.nr, titel: String(z.werte.Vertrag), anbieter: String(z.werte.Anbieter || ""), datum: isoAusExcel(z.werte["Kündigen bis"]) }))
     .filter((x) => x.datum).sort((a, b) => a.datum.localeCompare(b.datum)),
   // Fristen für die Startseite: auf dem Gerät gemerkt, damit sie auch ohne Öffnen der Verträge gemeldet werden
   fristenMerken(d) { LS.set("vertragFristen", { tag: heuteIso(), liste: VERTRAG.fristen(d).map(({ nr, titel, datum }) => ({ nr, titel, datum })) }); },
@@ -124,13 +140,15 @@ function viewVertraege() {
   if (d.fehler) return `<div class="karte"><h2>Verträge</h2><p class="leer">${esc(d.fehler)}</p><button type="button" class="knopf" id="vt-laden">Neu laden</button></div>`;
   const art = vtArt(LS.get("vertragArt", "vertraege")), mandanten = VERTRAG.mandanten(d), gewaehlt = VERTRAG.auswahl(d, art);
   const passt = (z) => !gewaehlt || VERTRAG.mandant(z) === (gewaehlt === VT_OHNE ? "" : gewaehlt);
-  const alle = VERTRAG.zeilen(d[art.id]).filter(passt), mitFilter = d[art.id].spalten.includes(VT_MANDANT) && mandanten.length > 0;
+  const saemtlich = VERTRAG.zeilen(d[art.id]).filter(passt), vorbei = art.id === "vertraege" ? saemtlich.filter(VERTRAG.abgelaufen) : [];
+  const alle = saemtlich.filter((z) => !vorbei.includes(z)), mitFilter = d[art.id].spalten.includes(VT_MANDANT) && mandanten.length > 0;
   const summe = (s) => alle.reduce((a, z) => a + (typeof z.werte[s] === "number" ? z.werte[s] : 0), 0);
   const kopf = { vertraege: ["Kosten pro Jahr", "Kosten"], kredite: ["Zahlung pro Jahr", "Zahlungen"], miete: ["Einnahme pro Jahr", "Einnahmen"] }[art.id];
   const jahr = kopf && summe(kopf[0]);
-  const zeile = (z) => { const w = z.werte, frist = art.id === "vertraege" ? isoAusExcel(w["Kündigen bis"]) : "", tage = frist ? vtTage(frist) : null;
+  const zeile = (z) => { const w = z.werte, ende = art.id === "vertraege" ? VERTRAG.gekuendigt(z) : "", frist = art.id === "vertraege" && !ende ? isoAusExcel(w["Kündigen bis"]) : "", tage = frist ? vtTage(frist) : null;
     const marken = [
       mitFilter && !gewaehlt ? `<span class="${VERTRAG.mandant(z) ? "" : "chip-gelb"}">${esc(VERTRAG.mandant(z) || "Mandant fehlt")}</span>` : "",
+      ende ? `<span class="chip-gelb">${ende < heuteIso() ? "beendet" : "gekündigt zum"} ${datumDe(ende)}</span>` : "",
       frist ? `<span class="${tage <= VT_WARNTAGE ? "chip-gelb" : ""}">${tage < 0 ? "Frist war" : "kündigen bis"} ${datumDe(frist)}</span>` : "",
       art.id === "klaeren" && w.Antwort ? `<span>Antwort: ${esc(w.Antwort)}</span>` : "",
       "Ablage" in w && !w.Ablage ? `<span class="chip-gelb">Vertrag fehlt</span>` : ""].join("");
@@ -139,6 +157,7 @@ function viewVertraege() {
       <span class="zeile-sub">${art.sub.map((s) => (w[s] ? `<span>${esc(w[s])}</span>` : "")).join("")}${marken}</span></span>
       ${art.betrag && typeof w[art.betrag] === "number" ? `<span class="zeile-betrag num"><span class="b1">${eurEu(w[art.betrag])}</span>${w.Rhythmus ? `<br><span class="b2">${esc(w.Rhythmus)}</span>` : ""}</span>` : ""}</button></li>`; };
   const gruppen = []; for (const z of alle) { const g = art.gruppe ? String(z.werte[art.gruppe]) : art.text; let x = gruppen.find((y) => y.g === g); if (!x) gruppen.push((x = { g, l: [] })); x.l.push(z); }
+  if (vorbei.length) gruppen.push({ g: "Gekündigt und abgelaufen", l: vorbei });   // zählt nicht mehr in den Summen
   const naechste = art.id === "vertraege" ? VERTRAG.fristen(d).filter((x) => x.datum >= heuteIso() && passt(d.vertraege.zeilen[x.zeile])).slice(0, 3) : [];
   return `<div class="segment vt-arten" role="group" aria-label="Art" style="margin-bottom:10px">${VT_TABELLEN.map((x) => `<button type="button" data-vt-art="${x.id}" aria-pressed="${x === art}">${x.text}</button>`).join("")}</div>
   ${kopf ? `<div class="karte"><div class="karte-kopf"><h2>${kopf[1]}</h2><span class="neben">${alle.length} ${alle.length === 1 ? "Eintrag" : "Einträge"}</span></div>
@@ -155,9 +174,10 @@ function viewVertraege() {
 function vertragOeffnen(art, nr) {
   const t = S.vertraege[art.id], z = t.zeilen[nr], w = z.werte, pfad = String(w.Ablage || "").trim();
   const felder = t.spalten.filter((s) => !["Datei", "Ablage", art.titel].includes(s) && VERTRAG.anzeige(s, w[s]) !== "");
-  const dlg = blattOeffnen(blattHtml(esc(w[art.titel]), `${"Ablage" in w ? `<p class="hinweis" id="vt-datei">${pfad ? "Datei wird im OneDrive gesucht …" : "Zu diesem Eintrag ist keine Datei hinterlegt."}</p>` : ""}<dl class="vt-angaben">${felder.map((s) => `<div><dt>${esc(s)}</dt><dd>${esc(VERTRAG.anzeige(s, w[s]))}</dd></div>`).join("")}</dl>`,
+  const dlg = blattOeffnen(blattHtml(esc(w[art.titel]), `${"Ablage" in w ? `<p class="hinweis" id="vt-datei">${pfad ? "Datei wird im OneDrive gesucht …" : "Zu diesem Eintrag ist keine Datei hinterlegt."}</p>` : ""}<dl class="vt-angaben">${felder.map((s) => `<div><dt>${esc(s)}</dt><dd>${esc(VERTRAG.anzeige(s, w[s]))}</dd></div>`).join("")}</dl>${art.id === "vertraege" && "Hinweis" in w ? `<button type="button" class="knopf" id="vt-kuendigung">${VERTRAG.gekuendigt(z) ? "Kündigung ändern" : "Kündigung eintragen"}</button>` : ""}`,
     `<button type="button" class="knopf" data-zu>Schließen</button><button type="submit" class="knopf ${pfad ? "" : "primaer"}" id="vt-aendern">${art.nur ? "Beantworten" : "Ändern"}</button>${pfad ? `<a class="knopf primaer vt-link" id="vt-link" aria-disabled="true">Öffnen</a>` : ""}`, "vtform"));
   $("#vtform", dlg).addEventListener("submit", (ev) => { ev.preventDefault(); vertragFormular(art, nr); });
+  $("#vt-kuendigung", dlg)?.addEventListener("click", () => kuendigungFormular(art, z));
   if (!pfad) return;
   // Adresse vorher holen und als echten Link zeigen: Safari blockiert Fenster, die erst nach einer Abfrage aufgehen
   const text = $("#vt-datei", dlg), link = $("#vt-link", dlg);
@@ -168,6 +188,50 @@ function vertragOeffnen(art, nr) {
     Object.assign(link, { href: el.webUrl, target: "_blank", rel: "noopener", textContent: el.folder ? "Ordner öffnen" : "Vertrag öffnen" });
     link.removeAttribute("aria-disabled"); text.textContent = el.name || "";
   }).catch((e) => nicht(e.message || "Datei nicht erreichbar."));
+}
+
+// Kündigung (C242): Enddatum in die Excel, dazu die Pflichtfrage, ob sich Real Cash ändert.
+// Real Cash bleibt Herr seiner Daten: Bei „Ja“ öffnet sich dort der passende Posten mit Enddatum, gesichert wird dort.
+function kuendigungFormular(art, z) {
+  const alt = VERTRAG.gekuendigt(z), w = z.werte; let rc = "";
+  const betrag = typeof w.Betrag === "number" ? `${eurEu(w.Betrag)} ${esc(w.Rhythmus || "")}` : "";
+  const dlg = blattOeffnen(blattHtml(`Kündigung: ${esc(w[art.titel])}`, `<div class="feldgruppe"><div class="feld"><label for="vk-ende">Vertrag endet am</label><input type="date" id="vk-ende" value="${alt}"></div></div>
+    ${alt ? `<p class="hinweis">Feld leeren nimmt die Kündigung zurück.</p>` : ""}
+    <p id="vk-frage" style="margin:14px 0 8px"><b>Ändert sich Real Cash?</b>${betrag ? ` Im Vertrag stehen ${betrag}.` : ""}</p>
+    <div class="segment" role="group" aria-labelledby="vk-frage"><button type="button" data-vk-rc="ja" aria-pressed="false">Ja</button><button type="button" data-vk-rc="nein" aria-pressed="false">Nein</button></div>
+    <p class="hinweis" id="vk-text"></p><p class="blatt-meldung" role="alert"></p>`,
+    `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="vk-ok">${testmodus() ? "Test: " : ""}Sichern</button>`, "vkform"));
+  const ende = $("#vk-ende", dlg), ok = $("#vk-ok", dlg);
+  const text = () => { $(".blatt-meldung", dlg).textContent = ""; $("#vk-text", dlg).textContent = rc === "ja" ? (ende.value ? "Danach öffnet sich Real Cash beim passenden Posten mit diesem Enddatum. Dort noch „Sichern“, dann fällt der Betrag nach dem Enddatum heraus." : "Danach öffnet sich Real Cash beim passenden Posten ohne Enddatum. Dort noch „Sichern“.") : rc === "nein" ? "Real Cash bleibt, wie es ist." : ""; };
+  $$("[data-vk-rc]", dlg).forEach((b) => b.addEventListener("click", () => { rc = b.dataset.vkRc; $$("[data-vk-rc]", dlg).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); text(); }));
+  ende.addEventListener("input", text);
+  $("#vkform", dlg).addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      if (!ende.value && !alt && !ende.validity.badInput) { ende.focus(); throw new Error("Bitte das Datum eintragen, an dem der Vertrag endet."); }
+      if (ende.validity.badInput || ende.value && !/^20\d{2}-/.test(ende.value)) { ende.focus(); throw new Error("Bitte das Datum prüfen."); }
+      if (!rc) throw new Error("Bitte angeben, ob sich Real Cash ändert.");
+      if (testmodus()) { status("Testmodus: nichts geändert.", true); return; }
+      ok.disabled = true;
+      if (ende.value !== alt) {
+        await EUER.aendern(S.vertraege.m, art.tab, z, VERTRAG.kuendigungZellen(z, ende.value));
+        // Gemerkte Frist sofort anpassen, sonst mahnt die Startseite heute noch
+        const g = LS.get("vertragFristen", null);
+        if (g) { g.liste = g.liste.filter((x) => x.nr !== String(w["Nr."])); LS.set("vertragFristen", g); }
+      }
+      // Das Schließen nimmt den Verlaufseintrag des Blatts zurück (gemeinsam.js); erst danach weitergehen, sonst bricht der Wechsel ab
+      const zurueck = new Promise((fertig) => { addEventListener("popstate", fertig, { once: true }); setTimeout(fertig, 500); });
+      dlg.close(); S.vertraege = null;
+      if (rc === "ja") {
+        sessionStorage.setItem("rb.auftrag", JSON.stringify({ modul: "realcash", art: "vertragsende", zeit: Date.now(), name: String(w[art.titel] || ""), anbieter: String(w.Anbieter || ""), betrag: typeof w.Betrag === "number" ? w.Betrag : 0, rhythmus: String(w.Rhythmus || ""), ende: ende.value }));
+        await VERBUND.schreiben().catch((e) => console.warn("Cockpit", e));
+        await zurueck;
+        location.href = "/realcash/#plan";
+        return;
+      }
+      status(ende.value ? "Kündigung eingetragen" : "Kündigung zurückgenommen"); render();
+    } catch (x) { fehler(x); ok.disabled = false; }
+  });
 }
 
 function vertragFormular(art, nr, vorgabe = {}) {
