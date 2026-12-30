@@ -102,7 +102,7 @@ async function graph(url, { method = "GET", body, headers = {}, roh = false } = 
   if (!res.ok) {
     let msg = "";
     try { const j = await res.json(); msg = j.error?.code === "nameAlreadyExists" ? "Im Zielordner gibt es schon eine Datei mit diesem Namen." : j.error?.message || ""; } catch {}
-    throw new Error(msg || `OneDrive-Fehler (${res.status})`);
+    throw Object.assign(new Error(msg || `OneDrive-Fehler (${res.status})`), { status: res.status });
   }
   return res.status === 204 ? true : res.json();
 }
@@ -234,16 +234,19 @@ const OD = {
   },
   // Datensicherung: einmal je Sitzung vor dem ersten Speichern den bisherigen Stand nach
   // „<Ordner>/Sicherung/<Name>-JJJJ-MM-TT.json“ kopieren. Gibt es die Datei des Tages schon, bleibt sie.
-  // Fehler blockieren das Speichern nicht.
+  // Fehler blockieren das Speichern nicht, werden aber gemeldet (TAGESSICHERUNG in /familie/nachholen.js, C246).
   async sichern(pfad, text) {
     const tag = new Date().toLocaleDateString("sv"), schl = pfad + tag;
     if (!text || OD._gesichert?.[schl]) return;
     try {
       const teile = pfad.split("/"), name = teile.pop().replace(/\.json$/, "");
       const ordner = [...teile, "Sicherung"].join("/");
-      await this.ordnerSicher(ordner);
-      await graph(`${pfadUrl(`${ordner}/${name}-${tag}.json`)}:/content?@microsoft.graph.conflictBehavior=fail`, { method: "PUT", body: text, headers: { "Content-Type": "application/json" } });
-    } catch (e) { if (!(e instanceof Konflikt) && !/409|exist/i.test(String(e.message))) { console.warn("Sicherung", e); return; } }
+      await this.ordnerSicher(ordner).catch((e) => { if (e.status !== 409) throw e; });   // 409: anderes Gerät hat ihn gerade angelegt
+      const da = await graph(`${pfadUrl(`${ordner}/${name}-${tag}.json`)}:/content?@microsoft.graph.conflictBehavior=fail`, { method: "PUT", body: text, headers: { "Content-Type": "application/json" } })
+        .catch((e) => { if (e.status === 409 || e instanceof Konflikt) return true; throw e; });   // Sicherung des Tages gibt es schon
+      if (!da) throw new Error("Speicherort nicht gefunden (404)");
+    } catch (e) { window.TAGESSICHERUNG?.fehlt("Büro", e); return; }
+    window.TAGESSICHERUNG?.da("Büro");
     (OD._gesichert ||= {})[schl] = true;
   },
   async jsonSchreiben(pfad, daten, etag) {
@@ -580,6 +583,7 @@ async function statusAendern(mutator) {
       if (!S.statusEtag) await OD.ordnerSicher(CFG.daten);
       else await OD.sichern(DATEI_STATUS(), S.statusText);
       S.statusEtag = await OD.jsonSchreiben(DATEI_STATUS(), kopie, S.statusEtag);
+      window.TAGESSICHERUNG?.gespeichert("Büro");
       S.status = kopie;
       S.statusText = JSON.stringify(kopie, null, 1);
       return;
