@@ -197,12 +197,12 @@ function kuendigungFormular(art, z) {
   const betrag = typeof w.Betrag === "number" ? `${eurEu(w.Betrag)} ${esc(w.Rhythmus || "")}` : "";
   const dlg = blattOeffnen(blattHtml(`Kündigung: ${esc(w[art.titel])}`, `<div class="feldgruppe"><div class="feld"><label for="vk-ende">Vertrag endet am</label><input type="date" id="vk-ende" value="${alt}"></div></div>
     ${alt ? `<p class="hinweis">Feld leeren nimmt die Kündigung zurück.</p>` : ""}
-    <p id="vk-frage" style="margin:14px 0 8px"><b>Ändert sich Real Cash?</b>${betrag ? ` Im Vertrag stehen ${betrag}.` : ""}</p>
+    <p id="vk-frage" style="margin:14px 0 8px"><b>Ändert sich etwas in Finanzen?</b>${betrag ? ` Im Vertrag stehen ${betrag}.` : ""}</p>
     <div class="segment" role="group" aria-labelledby="vk-frage"><button type="button" data-vk-rc="ja" aria-pressed="false">Ja</button><button type="button" data-vk-rc="nein" aria-pressed="false">Nein</button></div>
     <p class="hinweis" id="vk-text"></p><p class="blatt-meldung" role="alert"></p>`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" id="vk-ok">${testmodus() ? "Test: " : ""}Sichern</button>`, "vkform"));
   const ende = $("#vk-ende", dlg), ok = $("#vk-ok", dlg);
-  const text = () => { $(".blatt-meldung", dlg).textContent = ""; $("#vk-text", dlg).textContent = rc === "ja" ? (ende.value ? "Danach öffnet sich Real Cash beim passenden Posten mit diesem Enddatum. Dort noch „Sichern“, dann fällt der Betrag nach dem Enddatum heraus." : "Danach öffnet sich Real Cash beim passenden Posten ohne Enddatum. Dort noch „Sichern“.") : rc === "nein" ? "Real Cash bleibt, wie es ist." : ""; };
+  const text = () => { $(".blatt-meldung", dlg).textContent = ""; $("#vk-text", dlg).textContent = rc === "ja" ? (ende.value ? "Danach öffnet sich Finanzen beim passenden Posten mit diesem Enddatum. Dort noch „Sichern“, dann fällt der Betrag nach dem Enddatum heraus." : "Danach öffnet sich Finanzen beim passenden Posten ohne Enddatum. Dort noch „Sichern“.") : rc === "nein" ? "Finanzen bleibt, wie es ist." : ""; };
   $$("[data-vk-rc]", dlg).forEach((b) => b.addEventListener("click", () => { rc = b.dataset.vkRc; $$("[data-vk-rc]", dlg).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); text(); }));
   ende.addEventListener("input", text);
   $("#vkform", dlg).addEventListener("submit", async (ev) => {
@@ -210,7 +210,7 @@ function kuendigungFormular(art, z) {
     try {
       if (!ende.value && !alt && !ende.validity.badInput) { ende.focus(); throw new Error("Bitte das Datum eintragen, an dem der Vertrag endet."); }
       if (ende.validity.badInput || ende.value && !/^20\d{2}-/.test(ende.value)) { ende.focus(); throw new Error("Bitte das Datum prüfen."); }
-      if (!rc) throw new Error("Bitte angeben, ob sich Real Cash ändert.");
+      if (!rc) throw new Error("Bitte angeben, ob sich in Finanzen etwas ändert.");
       if (testmodus()) { status("Testmodus: nichts geändert.", true); return; }
       ok.disabled = true;
       if (ende.value !== alt) {
