@@ -43,9 +43,11 @@ const testmodus = () => S.status?.testmodus !== false;
 const konto = () => LS.get("konto", null);
 function fristKlasse(f) { if (!f) return ""; const h = heuteIso(); if (f < h) return "neg"; const in7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10); return f <= in7 ? "bald" : ""; }
 function imTestGeprueft(id) { return (S.status?.protokoll || []).some((p) => p.id === id && p.test); }
+// Ordner der Kopien zu einem Protokolleintrag: bei Scans am Eintrag, bei E-Mails je Teil (C263)
+const kopieOrdner = (p) => [...new Set([p.zweitordner, ...(p.teile || []).map((t) => t.zweitordner)].filter(Boolean))];
 function ordnerListe() {
   const set = new Set((S.vorschlaege?.ordner || []).map(MERK.neu));
-  for (const p of S.status?.protokoll || []) { if (p.ordner && !p.todo) set.add(MERK.neu(p.ordner)); if (p.zweitordner) set.add(MERK.neu(p.zweitordner)); }
+  for (const p of S.status?.protokoll || []) { if (p.ordner && !p.todo) set.add(MERK.neu(p.ordner)); for (const k of kopieOrdner(p)) set.add(MERK.neu(k)); }
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
 }
 
@@ -188,7 +190,7 @@ function viewMehr() {
     <div class="eintrag"><span class="e-text">Vorschläge und Protokoll<span class="e-sub">${esc(op(CFG.daten))}</span></span></div>
   </div>
   <div class="gruppe"><h2>Protokoll</h2>
-    ${prot.length ? prot.map((p) => `<div class="eintrag"><span class="e-text">${esc(p.nach || p.von)}<span class="e-sub">${esc(zeitDe(p.zeit))} · ${p.erledigt ? "erledigt, " : ""}${p.todo && !p.kalender ? "zu den To-Dos" : "nach " + esc(ordnerKurz(p.ordner))}${p.kalender ? " + Aufgabe im Kalender" : ""}${p.zweitordner ? " + Kopie in " + esc(ordnerKurz(p.zweitordner)) : ""}${p.test ? " · Test, nicht ausgeführt" : ""}${p.wer ? " · " + esc(p.wer) : ""}</span></span></div>`).join("") : `<div class="eintrag"><span class="e-text leise">Noch nichts abgelegt.</span></div>`}
+    ${prot.length ? prot.map((p) => `<div class="eintrag"><span class="e-text">${esc(p.nach || p.von)}<span class="e-sub">${esc(zeitDe(p.zeit))} · ${p.erledigt ? "erledigt, " : ""}${p.todo && !p.kalender ? "zu den To-Dos" : "nach " + esc(ordnerKurz(p.ordner))}${p.kalender ? " + Aufgabe im Kalender" : ""}${kopieOrdner(p).map((k) => " + Kopie in " + esc(ordnerKurz(k))).join("")}${p.test ? " · Test, nicht ausgeführt" : ""}${p.wer ? " · " + esc(p.wer) : ""}</span></span></div>`).join("") : `<div class="eintrag"><span class="e-text leise">Noch nichts abgelegt.</span></div>`}
   </div>
   <div class="gruppe"><h2>Darstellung</h2>
     <div class="seg-feld"><div class="segment" id="m-design">${[["dunkel", "Dunkel"], ["hell", "Hell"], ["automatisch", "Wie System"]].map(([w, t]) => `<button type="button" data-w="${w}" aria-pressed="${LS.get("design", "dunkel") === w}">${t}</button>`).join("")}</div></div>
@@ -1231,7 +1233,9 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       <div class="teil-wahl" role="radiogroup" aria-label="${esc(n)}: ablegen?"><label><input type="radio" name="a-tu-${i}" data-teil="${i}">Ablegen</label><label><input type="radio" name="a-tu-${i}" data-nicht="${i}" ${ablage ? "" : "checked"}>Nicht ablegen</label></div></div>
       <div class="teil-ordner" data-to="${i}" hidden><label class="teil-lbl" for="a-tn-${i}">Dateiname</label><textarea rows="1" class="teil-feld teil-name" id="a-tn-${i}" data-tn="${i}" data-kein-diktat spellcheck="false">${esc(t.name)}</textarea>
         <label class="teil-lbl" for="a-tf-${i}">Ordner im OneDrive</label><div class="a-ordner-reihe"><input type="text" class="teil-feld" id="a-tf-${i}" data-tf="${i}" value="${esc(v.pfad)}" list="ordnerliste" data-ansicht="ordner" data-kein-diktat autocomplete="off" placeholder="unten antippen, eingeben oder sagen">${window.RB_SPRACHE?.kannHoeren ? `<button type="button" class="a-mikro" data-mikro="${i}" aria-label="Ordner sagen">${MIKRO_SVG}</button>` : ""}</div>
-        <p class="hinweis teil-pruef" data-pruef="${i}"></p></div>
+        <p class="hinweis teil-pruef" data-pruef="${i}"></p>${mail ? "" : `
+        <label class="teil-lbl" for="a-tk-${i}">Zusätzlich als Kopie in (optional)</label><input type="text" class="teil-feld" id="a-tk-${i}" data-tk="${i}" list="ordnerliste" data-ansicht="ordner" data-kein-diktat autocomplete="off" placeholder="leer lassen = nur ein Ort">
+        <p class="hinweis teil-pruef" data-pruef-k="${i}" hidden></p>`}</div>
     </li>`; }).join("")}</ul>
     ${euerBlockHtml("ae")}
     <h3 class="post-abschnitt">${ic("todos")}Aufgabe im Kalender</h3>
@@ -1258,6 +1262,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const nameVon = (t, i) => sichererName($(`[data-tn="${i}"]`, dlg).value.replace(/\s+/g, " ").trim() || t.name, t.name);
   const gewaehlt = () => teile.map((t, i) => ({ ...t, name: nameVon(t, i), i })).filter((t) => $(`[data-teil="${t.i}"]`, dlg).checked);
   const ordnerVon = (t) => pfadSauber(feldVon(t.i).value);
+  // C263: Anhänge auf Wunsch zusätzlich als Kopie in einen zweiten Ordner. Die E-Mail selbst nicht, sie wird nur einmal abgelegt
+  const kopieFeld = (i) => $(`[data-tk="${i}"]`, dlg), kopieVon = (t) => pfadSauber(kopieFeld(t.i)?.value || "");
   const offeneTeile = () => teile.map((_, i) => i).filter((i) => !$(`[name="a-tu-${i}"]:checked`, dlg));
   // C190: Jedes Dokument vor dem Ablegen ansehen; das Vollbild trägt den Namen, unter dem es gespeichert wird
   const inhalt = (t) => t.art === "mail" ? OUTLOOK.emlDatei(m, emlName) : anhangHolen(m, t.anh);
@@ -1284,6 +1290,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     if (!feld || !$(`[data-teil="${i}"]`, dlg).checked) return;   // Fenster zu oder Teil abgewählt
     const pfad = pfadSauber(feld.value);
     feld._baum?.folgen(); euer?.folgen(); pruef.classList.remove("neg");
+    if (kopieFeld(i)?.value) kopiePruefen(i);   // derselbe Ordner wie die Kopie?
     if (!pfad) { pruef.textContent = "Bitte Ordner wählen"; return; }
     pruef.textContent = "Ordner wird geprüft …";
     const r = await MERK.nachsehen(pfad);
@@ -1291,6 +1298,19 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     if (r.verschoben) { feld.value = r.pfad; feld._baum?.folgen(); euer?.folgen(); pruef.textContent = `Der Ordner wurde verschoben oder umbenannt, jetzt: ${r.pfad}`; return; }
     pruef.classList.toggle("neg", !r.da);
     pruef.textContent = (v.pfad && v.grund && pfad === pfadSauber(v.pfad) ? `Vorschlag ${v.grund} – bitte prüfen. ` : "") + (r.da ? "Ordner vorhanden" : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`);
+  };
+  const kopiePruefen = async (i) => {
+    const feld = kopieFeld(i), pruef = $(`[data-pruef-k="${i}"]`, dlg), nr = laeufe["k" + i] = (laeufe["k" + i] || 0) + 1;
+    if (!feld) return;
+    const pfad = pfadSauber(feld.value), gleich = pfad && gleicherOrdner(pfad, feldVon(i).value);
+    pruef.hidden = !pfad; pruef.classList.toggle("neg", !!gleich);
+    pruef.textContent = gleich ? "Das ist derselbe Ordner wie oben" : "Ordner wird geprüft …";
+    if (!pfad || gleich) return;
+    const r = await MERK.nachsehen(pfad);
+    if (nr !== laeufe["k" + i]) return;
+    if (r.verschoben) { feld.value = r.pfad; feld._baum?.folgen(); euer?.folgen(); pruef.textContent = `Der Ordner wurde verschoben oder umbenannt, jetzt: ${r.pfad}`; return; }
+    pruef.classList.toggle("neg", !r.da);
+    pruef.textContent = r.da ? "Ordner vorhanden" : `Ordner fehlt: ${pfad} – wird nach Rückfrage angelegt`;
   };
   // Vorschlag aus der Auswertung in alle Ordnerfelder, die noch niemand angefasst hat
   const ordnerVorschlagen = (pfad, grund) => {
@@ -1301,8 +1321,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const g = gewaehlt(), auf = $("#a-auf", dlg).checked, arch = $("#a-archiv", dlg).checked;
     $$("[data-to]", dlg).forEach((x) => { x.hidden = !$(`[data-teil="${x.dataset.to}"]`, dlg).checked; });
     $("#a-auf-felder", dlg).hidden = !auf;
-    const offen = offeneTeile().length;
-    const teileText = [g.length ? `${g.length === 1 ? "1 Teil" : g.length + " Teile"} ablegen` : "", euer?.aktiv() ? "EÜR" : "", auf ? "Aufgabe" : "", arch ? "archivieren" : ""].filter(Boolean);
+    const offen = offeneTeile().length, kopien = g.filter(kopieVon).length;
+    const teileText = [g.length ? `${g.length === 1 ? "1 Teil" : g.length + " Teile"} ablegen` : "", kopien ? `${kopien} ${kopien === 1 ? "Kopie" : "Kopien"}` : "", euer?.aktiv() ? "EÜR" : "", auf ? "Aufgabe" : "", arch ? "archivieren" : ""].filter(Boolean);
     ok.textContent = offen ? `Noch ${offen} ${offen === 1 ? "Angabe" : "Angaben"} nötig` : teileText.length ? teileText.join(" + ").replace(/^./, (c) => c.toUpperCase()) : "Bitte etwas wählen";
     namenZeigen();
   };
@@ -1312,6 +1332,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     aktual(); $(`[data-teil-karte="${i}"]`, dlg).classList.remove("fehlt");
     if (zuletzt && !beruehrt.has(f)) { f.value = zuletzt; beruehrt.add(f); }
     if (!f._baum) BAUM.anhaengen(f, f.closest(".a-ordner-reihe"));
+    const k = kopieFeld(i); if (k && !k._baum) BAUM.anhaengen(k, k, false);
     pruefen(i);
   }));
   $$("[data-nicht]", dlg).forEach((c) => c.addEventListener("change", () => $(`[data-teil-karte="${c.dataset.nicht}"]`, dlg).classList.remove("fehlt")));
@@ -1321,6 +1342,11 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     const i = +f.dataset.tf;
     f.addEventListener("input", () => { zuletzt = pfadSauber(f.value); clearTimeout(uhren[i]); uhren[i] = setTimeout(() => pruefen(i), 400); });
     f.addEventListener("change", () => pruefen(i));
+  });
+  $$("[data-tk]", dlg).forEach((f) => {
+    const i = +f.dataset.tk;
+    f.addEventListener("input", () => { aktual(); clearTimeout(uhren["k" + i]); uhren["k" + i] = setTimeout(() => kopiePruefen(i), 400); });
+    f.addEventListener("change", () => kopiePruefen(i));
   });
   $$("[data-mikro]", dlg).forEach((b) => b.addEventListener("click", async () => {
     const gesagt = await window.RB_SPRACHE.diktat({ titel: "Ordner sagen", hinweis: "z. B. „Gebäudeversicherung“ oder „Steuer 2026“", sofort: true });
@@ -1337,7 +1363,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   const setzen = (el, wert) => { if (el && wert && !beruehrt.has(el)) { el.value = wert; return true; } return false; };
   let gelesen = null, lieferant = null, belegNamen = {}, namePasst = new Set();   // aus dem Beleg, wenn die Mail selbst weitergeleitet wurde
   aktual();
-  euer = euerBlock($("#aform", dlg), () => gewaehlt().map(ordnerVon), aktual);
+  euer = euerBlock($("#aform", dlg), () => gewaehlt().flatMap((t) => [ordnerVon(t), kopieVon(t)]), aktual);
   euer.erkannt({ datum, absender: absText, text: m.subject || "" });
   const auswerten = (bildLesen) => mailAuswerten(m, anh, bildLesen).then((erg) => {
     const form = $("#aform", dlg), box = form && $("#a-empf", form);
@@ -1389,37 +1415,42 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       const erste = $(".ablage-teil.fehlt", dlg); erste.scrollIntoView({ block: "center" }); $("input[type=radio]", erste).focus({ preventScroll: true });
       status("Bitte bei jedem Teil „Ablegen“ oder „Nicht ablegen“ wählen.", true); return;
     }
-    const g = gewaehlt().map((t) => ({ ...t, ordner: ordnerVon(t) }));
+    const g = gewaehlt().map((t) => ({ ...t, ordner: ordnerVon(t), kopie: kopieVon(t) }));
     let auf = $("#a-auf", dlg).checked ? { titel: $("#a-titel", dlg).value.trim(), notiz: $("#a-notiz", dlg).value.trim(), frist: $("#a-frist", dlg).value, bereich: $("#a-bereich", dlg).value } : null;
     const archiv = $("#a-archiv", dlg).checked;
     if (!g.length && !auf && !archiv && !euer?.aktiv()) { status("Bitte etwas wählen: Teile ablegen, Aufgabe anlegen, EÜR oder archivieren.", true); return; }
     const ohne = g.find((t) => !t.ordner);
     if (ohne) { status(`Bitte einen Ordner wählen für „${ohne.name}“.`, true); feldVon(ohne.i).scrollIntoView({ block: "center" }); feldVon(ohne.i).focus({ preventScroll: true }); return; }
+    const doppelt = g.find((t) => t.kopie && gleicherOrdner(t.kopie, t.ordner));
+    if (doppelt) { status(`Der Ordner für die Kopie von „${doppelt.name}“ ist derselbe wie der erste.`, true); kopieFeld(doppelt.i).scrollIntoView({ block: "center" }); kopieFeld(doppelt.i).focus({ preventScroll: true }); return; }
     if (auf && erg.aktiv()) { const r = erg.lesen(); if (!r) return; auf = { titel: r.titel, frist: r.faellig, bereich: r.bereich, ergaenzt: r }; }
     if (auf && !auf.titel) { $("#a-titel", dlg).focus(); status("Bitte der Aufgabe einen Namen geben.", true); return; }
     let buchung = null;
     try { buchung = euer.lesen(); } catch (err) { status(err.message, true); return; }
     ok.disabled = true;
     // Ordner prüfen; umgezogene neu bestätigen, fehlende nach einer Rückfrage anlegen
-    if (g.length && !(await MERK.feldStimmt(...g.map((t) => feldVon(t.i))))) { ok.disabled = false; return; }
-    const ordner = [...new Set(g.map((t) => t.ordner))], fehlen = [];
+    if (g.length && !(await MERK.feldStimmt(...g.flatMap((t) => [feldVon(t.i), t.kopie ? kopieFeld(t.i) : null])))) { ok.disabled = false; return; }
+    const ordner = [...new Set(g.flatMap((t) => [t.ordner, t.kopie]).filter(Boolean))], fehlen = [];
     for (const o of ordner) { let e = null; try { e = await OD.element(o); } catch { e = null; } if (!(e && e.folder)) fehlen.push(o); }
     if (fehlen.length) { if (!(await frage("Ordner anlegen?", `${fehlen.map((o) => `„${o}“`).join(", ")} gibt es im OneDrive noch nicht. Neu anlegen?`, { ja: "Anlegen" }))) return; }
     else dlg.close();
     try {
       status("Wird erledigt …");
       for (const o of fehlen) await OD.ordnerSicher(o);
-      const abgelegt = [];
+      const abgelegt = [], ohneKopie = [];
       for (const t of g) {
         const datei = t.art === "mail" ? await OUTLOOK.emlDatei(m, t.name) : await OUTLOOK.anhangDatei(m, t.anh, t.name);
         const erg = await OD.hochladen(t.ordner, datei);
-        abgelegt.push({ art: t.art, id: erg?.id || "", name: erg?.name || datei.name, ordner: t.ordner });
+        const ab = { art: t.art, id: erg?.id || "", name: erg?.name || datei.name, ordner: t.ordner };
+        abgelegt.push(ab);
+        // Scheitert nur die Kopie, läuft alles Übrige weiter; gemeldet wird es am Ende
+        if (t.kopie) { ab.kopieZiel = t.kopie; try { ab.kopie = { ordner: t.kopie, name: (await OD.hochladen(t.kopie, datei))?.name || datei.name }; } catch (e) { console.warn("Kopie", e); ohneKopie.push(`„${ab.name}“ in „${t.kopie}“`); } }
       }
       if (auf) {
         // Die E-Mail hängt an: abgelegte .eml nutzen, sonst eigene Kopie im Kalender-Ordner
         let eml = abgelegt.find((x) => x.art === "mail");
         if (!eml) { await OD.ordnerSicher(CFG.kalenderAnhaenge); const erg = await OD.hochladen(CFG.kalenderAnhaenge, await OUTLOOK.emlDatei(m, emlName)); eml = { id: erg?.id || "", name: erg?.name || emlName, ordner: CFG.kalenderAnhaenge }; }
-        const bezug = { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" }, wohin = abgelegt.length ? `Abgelegt: ${abgelegt.map((x) => `${x.name} → ${x.ordner}`).join("; ")}` : "";
+        const bezug = { art: "mail", id: eml.id, name: eml.name, ordner: eml.ordner, titel: m.subject || "E-Mail" }, wohin = abgelegt.length ? `Abgelegt: ${abgelegt.map((x) => `${x.name} → ${x.ordner}${x.kopie ? ` (Kopie: ${x.kopie.ordner})` : ""}`).join("; ")}` : "";
         // C157: einzeln abgelegte Anhänge hängen ebenfalls an der Aufgabe
         const anlagen = abgelegt.filter((x) => x.art !== "mail" && x.id).map((x) => ({ art: "datei", id: x.id, name: x.name, ordner: x.ordner }));
         if (auf.ergaenzt) await kalenderErgaenzen("Post", auf.ergaenzt, [bezug, ...anlagen], wohin);
@@ -1435,16 +1466,20 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
         : auf ? { tu: "aufgabe", aufgabe: true, bereich: auf.bereich, archiv } : { tu: "archiv" };
       if (abgelegt.length || auf) await statusAendern((s) => {
         if (haupt) s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: haupt } : {}), ...(dom ? { [dom]: haupt } : {}) };
-        s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: abgelegt.map((x) => x.name).join(", "), ordner: haupt || undefined, teile: abgelegt.length ? abgelegt.map((x) => ({ name: x.name, ordner: x.ordner })) : undefined, kalender: auf ? true : undefined, ergaenzt: auf?.ergaenzt ? true : undefined, archiviert: archiv || undefined, todo: false, test: false, wer: konto()?.name || "", mail: true });
+        s.protokoll.push({ zeit: new Date().toISOString(), id: "mail:" + m.id, von: m.subject || "E-Mail", nach: abgelegt.map((x) => x.name).join(", "), ordner: haupt || undefined, teile: abgelegt.length ? abgelegt.map((x) => ({ name: x.name, ordner: x.ordner, zweitordner: x.kopie?.ordner })) : undefined, kalender: auf ? true : undefined, ergaenzt: auf?.ergaenzt ? true : undefined, archiviert: archiv || undefined, todo: false, test: false, wer: konto()?.name || "", mail: true });
         LERNEN.eintragen(s, m, lieferant ? { lieferant } : absender, tat);
         if (gelesen && buchung) try { BELEGWISSEN.lernen(s, gelesen, belegBestaetigt(buchung)); } catch (e) { console.warn("Lieferantenwissen", e); }
       }).then(() => { MERK.abgleich(); });
       // Beleg in der EÜR ist der Anhang im Business-Ordner, sonst die E-Mail selbst
-      const beleg = buchung && [...abgelegt].filter((x) => EUER.business(x.ordner)).sort((a, b) => (a.art === "mail") - (b.art === "mail"))[0];
+      // C263: Liegt nur die Kopie im Business-Ordner, ist sie der Beleg; kam sie nicht an, die erste Ablage
+      const belege = abgelegt.flatMap((x) => EUER.business(x.ordner) ? [x] : EUER.business(x.kopieZiel || "") ? [{ ...x, ...x.kopie }] : []);
+      const beleg = buchung && belege.sort((a, b) => (a.art === "mail") - (b.art === "mail"))[0];
       const eu = beleg ? await euerNachAblage(buchung, `${beleg.ordner}/${beleg.name}`) : null;
-      const text = [abgelegt.length ? `${abgelegt.length === 1 ? "1 Teil" : abgelegt.length + " Teile"} abgelegt` : "", auf ? (auf.ergaenzt ? "Aufgabe wird ergänzt" : "Aufgabe im Kalender") : "", eu?.text || "", archiv ? "archiviert" : ""].filter(Boolean).join(", ");
+      const kopien = abgelegt.filter((x) => x.kopie).length;
+      const text = [abgelegt.length ? `${abgelegt.length === 1 ? "1 Teil" : abgelegt.length + " Teile"} abgelegt` : "", kopien ? `${kopien} ${kopien === 1 ? "Kopie" : "Kopien"}` : "", auf ? (auf.ergaenzt ? "Aufgabe wird ergänzt" : "Aufgabe im Kalender") : "", eu?.text || "", archiv ? "archiviert" : ""].filter(Boolean).join(", ");
       if (archiv) { await OUTLOOK.archivieren(m.id); if (tat.tu === "archiv") LERNEN.merken(m, absender, tat); nachArchiv(text); } else nachOhneArchiv(text);
-      if (eu?.fehler) status(eu.fehler, true);
+      const probleme = [ohneKopie.length ? `Abgelegt, aber die Kopie fehlt: ${ohneKopie.join(", ")}. Bitte im OneDrive von Hand kopieren.` : "", eu?.fehler || ""].filter(Boolean);
+      if (probleme.length) status(probleme.join(" "), true);
     } catch (e) { fehler(e); }
   });
 }

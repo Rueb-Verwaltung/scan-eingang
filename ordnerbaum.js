@@ -30,7 +30,7 @@ const MERK = (() => {
     const s = S.status || {}, v = S.vorschlaege || {};
     Object.values(s.mailOrdner || {}).forEach(dazu);
     Object.values(s.gewohnheiten || {}).forEach((g) => (g.letzte || []).forEach((x) => dazu(x.ordner)));   // C155
-    for (const x of [...(s.protokoll || []).slice().reverse(), ...Object.values(s.todos || {}), ...(v.vorschlaege || [])]) { dazu(x.ordner); dazu(x.zielordner); dazu(x.zweitordner); (x.teile || []).forEach((t) => dazu(t.ordner)); }
+    for (const x of [...(s.protokoll || []).slice().reverse(), ...Object.values(s.todos || {}), ...(v.vorschlaege || [])]) { dazu(x.ordner); dazu(x.zielordner); dazu(x.zweitordner); (x.teile || []).forEach((t) => { dazu(t.ordner); dazu(t.zweitordner); }); }
     (v.ordner || []).forEach(dazu);
     return [...m].slice(0, MAX);
   }
@@ -133,7 +133,8 @@ const BAUM = (() => {
   // Welches Namensfeld gehört zu diesem Ordnerfeld? Bei den Teilen einer Mail das desselben Teils
   function namensFeld(inp) {
     const form = inp.closest("form"); if (!form) return null;
-    if (inp.dataset.tf !== undefined) return $(`[data-tn="${inp.dataset.tf}"]`, form);
+    const teil = inp.dataset.tf ?? inp.dataset.tk;
+    if (teil !== undefined) return $(`[data-tn="${teil}"]`, form);
     return $(`#${inp.id.split("-")[0]}-name`, form);
   }
   // Baum unter ein Ordnerfeld hängen; offen = sofort zeigen, sonst hinter einem Knopf (z. B. zweiter Ordner)
