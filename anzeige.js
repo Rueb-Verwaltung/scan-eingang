@@ -91,7 +91,7 @@ const ANZEIGE = (() => {
     kn("zu").addEventListener("click", () => dlg.close());
     kn("kleiner").addEventListener("click", () => zoom(STUFEN.findLast((s) => s < stufe - .01) || 1)); kn("groesser").addEventListener("click", () => zoom(STUFEN.find((s) => s > stufe + .01) || stufe));
     flaeche.addEventListener("dblclick", (e) => zoom(stufe > 1 ? 1 : 2, e.clientX, e.clientY));
-    // Zwei Finger zoomen nur das Dokument, vergrößert verschiebt ein Finger frei (C258, medien.js)
+    // Zwei Finger zoomen nur das Dokument, vergrößert verschiebt ein Finger frei (C261, medien.js)
     RB_MEDIEN.schieben(flaeche, { nah: () => stufe > 1, stufe: () => stufe, zoom });
     dlg.addEventListener("gesturestart", (e) => e.preventDefault());   // iOS: nicht die ganze Seite zoomen
     dlg.addEventListener("close", () => { zu = true; clearTimeout(uhr); waechter?.disconnect(); doc?.destroy(); urls.forEach((u) => URL.revokeObjectURL(u)); dlg.remove(); });
