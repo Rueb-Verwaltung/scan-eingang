@@ -500,7 +500,7 @@ async function uebernehmen(d, v, ein, nrs = []) {
     if (ein.beleg && !test) try { BELEGWISSEN.lernen(s, v.beleg, ein.beleg); } catch (e) { console.warn("Lieferantenwissen", e); }   // Lernen darf das Ablegen nie stören
   });
   // C260: Was eben gelernt wurde, gilt sofort für die übrigen Scans dieses Absenders
-  if (!test && v?.absender) for (const [id, r] of Object.entries(S.regel)) if (r.absender === v.absender) delete S.regel[id];
+  if (!test && v?.absender) (S.regelAlt ||= new Set()).add(v.absender);
   const aFehler = aktionenMeldung(erg);
   const buchung = ein.euer && !test ? await euerNachAblage(ein.euer, `${EUER.business(zielPfad) || !ein.zweitordner ? zielPfad : ein.zweitordner}/${ein.dateiname}`) : null;
   if (buchung?.fehler) status(buchung.fehler, true);
@@ -1715,7 +1715,10 @@ async function neuLaden() {
 }
 // Regeln: für Scans ohne Claude-Vorschlag sofort einen Vorschlag aus bisherigen Ablagen bilden (kein Verbrauch, nichts wird bewegt)
 async function regelnAnwenden() {
-  if (!window.REGELN || S.regelLaeuft) return;
+  if (!window.REGELN) return;
+  if (S.regelLaeuft) { S.regelNochmal = true; return; }   // der laufende Durchgang kennt das eben Gelernte noch nicht
+  for (const [id, r] of Object.entries(S.regel)) if (S.regelAlt?.has(r.absender)) delete S.regel[id];
+  S.regelAlt = null;
   const ids = new Set(S.eingang.map((d) => d.id));
   for (const id of Object.keys(S.regel)) if (!ids.has(id)) delete S.regel[id];
   const l = S.vorschlaege?.vorschlaege || [];
@@ -1727,6 +1730,7 @@ async function regelnAnwenden() {
   try { await REGELN.anwenden(offen, MERK.statusHeute(), S.vorschlaege, istClaude, (erg) => { Object.assign(S.regel, erg); neuZeichnen(); }, ordnerListe()); }
   catch (e) { console.warn("Regeln", e); }
   finally { S.regelLaeuft = false; neuZeichnen(); }
+  if (S.regelNochmal) { S.regelNochmal = false; return regelnAnwenden(); }
 }
 // Verschobene oder umbenannte Ordner erkennen (C146); ändert sich ein Vorschlag, wird neu gezeichnet
 async function ordnerAbgleichen() {

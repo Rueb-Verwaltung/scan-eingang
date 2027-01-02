@@ -327,17 +327,17 @@ const BELEG = (() => {
     const bezug = gut && !guthaben ? (hinter(zeilen, /(?<![a-zäöü])rechnungs?\s?-?\s?(?:nummer|nr\.?)|zu(?:r)? rechnung|original invoice/i, nummer, false)?.wert || "") : "";
 
     const betrag = Math.abs(saldo ? saldo.wert.wert : brutto) * (gut ? -1 : 1);
-    let euro = !w || w === "EUR" ? betrag : null;
+    let euro = !w || w === "EUR" ? betrag : null, klar = false;   // klar (C260): fremde Währung, Betrag selbst aber sicher gelesen
     if (euro === null) {
       const e = euroIn(text);
       if (e) euro = (gut ? -1 : 1) * e;
-      else { unsicher.push("betrag"); hinweise.push(`Rechnung in ${w}: Für die EÜR zählt der abgebuchte Euro-Betrag laut Kontoauszug.`); }
+      else { klar = !unsicher.includes("betrag"); unsicher.push("betrag"); hinweise.push(`Rechnung in ${w}: Für die EÜR zählt der abgebuchte Euro-Betrag laut Kontoauszug.`); }
     }
     if (/\boss\b|one[- ]stop[- ]shop/i.test(text) && ust) { unsicher.push("satz"); hinweise.push("Die Steuer läuft über das EU-Verfahren One-Stop-Shop (§§ 18i, 18j UStG), das für Verkäufe an Privatkunden gilt. Steuerschlüssel und Vorsteuerabzug prüfen."); }
     if (saldo) hinweise.push(`Abrechnung über ${eur(brutto)}, davon ${gut ? "Guthaben" : "noch offen"} ${eur(Math.abs(betrag))}.`);
     if (pr?.gemischt) { unsicher.push("satz"); hinweise.push("Zwei Steuersätze: In der EÜR je Satz eine Buchung anlegen."); }
     if (/keine gültige umsatzsteuerrechnung|unverbindliche informationskopie/i.test(text)) hinweise.push("Dieses PDF ist nur eine Informationskopie. Für den Vorsteuerabzug gilt allein die elektronische Rechnung (XML).");
-    return { art: gut ? "gutschrift" : "rechnung", nr: nr?.wert || "", datum: tag?.iso || "", faellig, von: raum?.[0] || "", bis: raum?.[1] || "", netto, ust, satz, brutto: brutto === null ? null : Math.abs(brutto), betrag, waehrung: w || "EUR", euro,
+    return { betragKlar: klar, art: gut ? "gutschrift" : "rechnung", nr: nr?.wert || "", datum: tag?.iso || "", faellig, von: raum?.[0] || "", bis: raum?.[1] || "", netto, ust, satz, brutto: brutto === null ? null : Math.abs(brutto), betrag, waehrung: w || "EUR", euro,
       lieferant: lief?.name || "", ustid, zahlung, bezug: bezug === nr?.wert ? "" : bezug, probe: pr ? true : gerechnet || satz === 0 ? null : false, quelle: "text", unsicher: [...new Set(unsicher)], hinweise };
   }
   const eur = (n) => Number(n).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
@@ -396,7 +396,7 @@ const BELEG = (() => {
     const wa = r.waehrung || "EUR", betrag = Math.abs(zahlbar) * (gut ? -1 : 1);
     if (wa !== "EUR") { unsicher.push("betrag"); hinweise.push(`Rechnung in ${wa}: Für die EÜR zählt der abgebuchte Euro-Betrag laut Kontoauszug.`); }
     const z58 = /^(?:49|59)$/.test(r.zahl), karte = /^(?:48|54|55|68)$/.test(r.zahl);
-    return { art: gut ? "gutschrift" : "rechnung", nr: r.nr, datum: r.datum, faellig: r.faellig, von: r.von, bis: r.bis, netto: r.netto === null ? null : Math.abs(r.netto), ust: Math.abs(r.ust || 0), satz, brutto: Math.abs(r.brutto), betrag, waehrung: wa, euro: wa === "EUR" ? betrag : null,
+    return { betragKlar: stimmt, art: gut ? "gutschrift" : "rechnung", nr: r.nr, datum: r.datum, faellig: r.faellig, von: r.von, bis: r.bis, netto: r.netto === null ? null : Math.abs(r.netto), ust: Math.abs(r.ust || 0), satz, brutto: Math.abs(r.brutto), betrag, waehrung: wa, euro: wa === "EUR" ? betrag : null,
       lieferant: r.lieferant, ustid: r.ustid, zahlung: { art: z58 ? "Lastschrift" : karte ? "Karte" : r.zahl ? "Überweisung" : "", bezahlt: r.offen === 0, auto: z58 || karte, datum: "" }, bezug: r.bezug, probe: stimmt, quelle: "xml", leistung: [...new Set(r.leistung.filter(Boolean))].slice(0, 3).join(", ").slice(0, 100), umkehr: r.kat.includes("AE"), unsicher, hinweise };
   }
 

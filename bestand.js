@@ -65,7 +65,9 @@ const BESTAND = (() => {
      Betrag, Rechnungsnummer, Datum und Monat galten nur für das alte Schreiben. Der Betrag wird neu eingesetzt, wenn er sicher gelesen ist;
      das übrige fällt weg. Eine lange Nummer bleibt nur, wenn sie auch im neuen Schreiben steht (Vertrags- oder Kundennummer). */
   const WAEHRUNG = "€|\\$|£|(?:EUR|USD|GBP|CHF)(?![a-z])", ZEICHEN = { EUR: "€", USD: "$", GBP: "£" };
-  const BETRAG = `(?<![\\d.,])(?:(?:${WAEHRUNG})\\s*)?(?:\\d{1,3}(?:\\.?\\d{3})*,\\d{2}(?!\\d)(\\s*)(${WAEHRUNG})?|(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(\\s*)(${WAEHRUNG}))`;
+  // Ohne Währung zählt eine Zahl mit zwei Nachkommastellen nur als Betrag, wenn keine Einheit folgt („65,50 qm“, „3,25 Prozent“)
+  const EINHEIT = "%|°|(?:qm|m²|m2|m³|m3|qkm|km|cm|mm|m|ha|ar|kwh|mwh|kw|kwp|wh|w|kg|g|t|l|ml|gb|mb|tb|std|stunden|h|uhr|prozent|stk|stück|tage?)(?![a-zäöüß0-9])";
+  const BETRAG = `(?<![\\d.,])(?:(?:${WAEHRUNG})\\s*\\d{1,3}(?:\\.?\\d{3})*(?:,\\d{2})?(?![\\d,])(?:(\\s*)(${WAEHRUNG}))?|\\d{1,3}(?:\\.?\\d{3})*,\\d{2}(?!\\d)(?:(\\s*)(${WAEHRUNG})|(?!\\s*(?:${EINHEIT})))|(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(\\s*)(${WAEHRUNG}))`;
   const MONATE = "januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember", KURZ = "jan|feb|mär|mrz|apr|jun|jul|aug|sept?|okt|nov|dez";
   const MONAT = `(?<![a-zäöüß])(?:(?:${MONATE})(?![a-zäöüß-])(?:\\s+20\\d{2}(?!\\d))?|(?:${KURZ})\\.?\\s+20\\d{2}(?!\\d))`;
   const hatBetrag = (thema) => new RegExp(BETRAG, "i").test(String(thema || "").normalize("NFC"));
@@ -73,16 +75,18 @@ const BESTAND = (() => {
   function themaRein(b, datum, text = "", ordner = [], betrag = null) {
     const pers = personen(ordner), da = new Set(norm(text).split(/[^a-z]+/)), glatt = eng(text), WEG = "\u0001"; let erster = true;
     const zahl = betrag ? Math.abs(betrag.wert).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "", code = betrag?.waehrung || "EUR";
-    let s = String(b.thema || "").normalize("NFC").replace(new RegExp(BETRAG, "gi"), (alt, l1, w1, l2, w2) => {
+    let s = String(b.thema || "").normalize("NFC").replace(new RegExp(BETRAG, "gi"), (alt, l1, w1, l2, w2, l3, w3) => {
       if (!zahl || !erster) return ` ${WEG} `; erster = false;
-      const w = w1 || w2, zeichen = w && w.toUpperCase() === code ? w : ZEICHEN[code] || code;
-      return `${zahl}${w ? (l1 ?? l2 ?? "") + zeichen : code === "EUR" ? "" : " " + zeichen}`;
+      const vorn = new RegExp(`^(?:${WAEHRUNG})`, "i").exec(alt)?.[0]; if (vorn) return `${vorn.toUpperCase() === code ? vorn : ZEICHEN[code] || code}${/^\D+\s/.test(alt) ? " " : ""}${zahl}`;
+      const w = w1 || w2 || w3, zeichen = w && w.toUpperCase() === code ? w : ZEICHEN[code] || code;
+      return `${zahl}${w ? (l1 ?? l2 ?? l3 ?? "") + zeichen : code === "EUR" ? "" : " " + zeichen}`;
     });
     s = s.replace(/(?<![a-zäöüß])(?:passwort|kennwort|pin)(?![a-zäöüß])(?:\s+\S*\d\S*)?/gi, ` ${WEG} `).replace(/(?<!\d)\d{1,2}\.\d{1,2}\.(?:20\d{2}|\d{2})?(?!\d)/g, ` ${WEG} `).replace(new RegExp(MONAT, "gi"), ` ${WEG} `);
     s = s.split(/\s+/).map((w) => {
       const j = /^(\D{0,2})(20\d{2})(\D{0,2})$/.exec(w);   // „Abrechnung Waldwerke 2019“ (abgelegt 2020) → im Jahr 2027 „… 2026“
       if (j) { const von = +String(b.tag || "").slice(0, 4); return von && Math.abs(von - +j[2]) <= 1 ? j[1] + (+j[2] + +datum.slice(0, 4) - von) + j[3] : w; }
       if (zahl && w.includes(zahl)) return w;
+      if (/^\d+,\d+\D*$/.test(w)) return w;   // Fläche, Prozentsatz
       const lang = w.replace(/\D/g, "").length > 3 || /^(?:re|rg|inv|rnr)[-_.]?\d+$/i.test(w);
       return lang && !(eng(w).length > 3 && glatt.includes(eng(w))) ? WEG : w;
     }).join(" ");
@@ -96,9 +100,10 @@ const BESTAND = (() => {
   /* ---------- Mehrere Namen je Absender (C260) ----------
      Eine Versicherung schickt „Hausrat“ und „Haftpflicht“. Gemerkt werden beide; welcher Name passt, entscheiden die Wörter im neuen Schreiben. */
   const MAX_FORMEN = 8;
-  // Wörter eines Namens, an denen man das Thema erkennt: ohne Füllwörter, Absender, Betrag, Monat, Jahr
+  // Wörter eines Namens, an denen man das Thema erkennt: ohne Füllwörter, Absender, Betrag, Nummern, Monat, Jahr –
+  // gereinigt wie der Vorschlag selbst, damit sich beide wiedererkennen
   function merkmale(thema, absender = "", person = "") {
-    const ab = new Set(norm(absender).split(/[^a-z0-9]+/)), roh = String(thema || "").normalize("NFC").replace(new RegExp(BETRAG, "gi"), " ") + " " + String(person || "").replace(/^[^,]*,/, "");
+    const ab = new Set(norm(absender).split(/[^a-z0-9]+/)), roh = themaRein({ thema }, "") + " " + String(person || "").replace(/^[^,]*,/, "");
     return [...new Set(norm(roh).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^20\d\d$/.test(w) && (/[a-z]/.test(w) || w.length > 3) && !LEER.has(w) && !ab.has(w)))];
   }
   const formKennung = (f, absender) => merkmale(f.thema, absender, f.person).sort().join(" ");
@@ -107,12 +112,13 @@ const BESTAND = (() => {
     const k = formKennung(f, absender), alt = statt ? formKennung(statt, absender) : k, neu = !formen.some((x) => formKennung(x, absender) === k);
     return [...formen.filter((x) => { const kx = formKennung(x, absender); return kx !== k && !(neu && kx === alt); }), f].slice(-MAX_FORMEN);
   }
-  // Der zuletzt bestätigte Name gilt, außer ein älterer hat mehr eigene Wörter im Text. belegt: mindestens ein Wort des Namens steht im Schreiben
+  // Der zuletzt bestätigte Name gilt, außer ein älterer hat mehr eigene Wörter im Text. belegt: mindestens ein Wort des Themas steht im Schreiben;
+  // der Name einer Person genügt dafür nicht, er steht in jeder Anschrift
   function formWaehlen(formen, text, absender) {
     const t = norm(text), glatt = eng(t), einzeln = new Set(t.split(/[^a-z0-9]+/)), steht = (w) => (w.length > 5 ? glatt.includes(w) : einzeln.has(w));
     const m = formen.map((f) => merkmale(f.thema, absender, f.person)), nur = (a, b) => m[a].filter((w) => !m[b].includes(w) && steht(w)).length;
     let i = formen.length - 1; for (let k = i - 1; k >= 0; k--) if (nur(k, i) > nur(i, k)) i = k;
-    return { form: formen[i], belegt: !!m[i]?.some(steht), andere: formen.filter((_, k) => k !== i) };
+    return { form: formen[i], belegt: i >= 0 && merkmale(formen[i].thema, absender).some(steht), letzte: i === formen.length - 1, andere: formen.filter((_, k) => k !== i) };
   }
 
   /* ---------- Laden: Dateinamen der bekannten Ordner ---------- */

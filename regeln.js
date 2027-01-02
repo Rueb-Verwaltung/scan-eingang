@@ -323,9 +323,9 @@
     const art = lohn ? "" : wie && wie.art ? (beleg && beleg.art === "gutschrift" ? "G" : wie.art) : beleg && /^[RG]?$/.test((treffer && treffer.art) || "") && kat ? kat.art : (treffer && treffer.art) || (kat && kat.art) || "";
     const ordnerKat = kat ? ordnerFuer(kat.regel.ordner, ordnerListe, lohn ? info.text : "") : "";
     const monat = lohn ? lohnMonat(info.text, datum) : "", ziel = (treffer && treffer.ordner) || (wie && wie.ordner) || ordnerKat;
-    const zielordner = ziel && (lohn || wie) ? jahresOrdner(ziel, (monat || datum).slice(0, 4), ordnerListe) : ziel;
+    const zielordner = ziel && (lohn || wie || (treffer?.wahl && !treffer.wahl.letzte)) ? jahresOrdner(ziel, (monat || datum).slice(0, 4), ordnerListe) : ziel;
     // C260: Betrag neu einsetzen, alte Nummern und Monate weglassen. Nicht sicher gelesen: lieber keiner als der alte
-    const betragNeu = beleg ? (beleg.unsicher.includes("betrag") || !beleg.betrag ? null : { wert: beleg.betrag, waehrung: beleg.waehrung }) : kat?.betrag ? { wert: kat.betrag, waehrung: "EUR" } : null;
+    const betragNeu = beleg ? ((beleg.unsicher.includes("betrag") && !beleg.betragKlar) || !beleg.betrag ? null : { wert: beleg.betrag, waehrung: beleg.waehrung }) : kat?.betrag ? { wert: kat.betrag, waehrung: "EUR" } : null;
     const ausName = treffer && treffer.wahl ? window.BESTAND.themaRein(treffer, datum, info.text, [], betragNeu) : treffer && treffer.thema;
     const roh = (lohn && absender) || ausName || (wie && window.BESTAND.themaFuer(wie, datum, info.text, ordnerListe, betragNeu)) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
     const thema = roh.replace(/[\\/:*?"<>|#%]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);

@@ -164,8 +164,10 @@ const LERNEN = (() => {
       // C260: mehrere Namen je Anbieter – der passende zum Inhalt; alte Nummern und Monate fallen weg
       const inhalt = `${m.subject || ""} ${t}`, wahl = v?.vorlage && muster === v.vorlage ? BESTAND.formWaehlen((v.vorlagen?.length ? v.vorlagen : [v.vorlage]).map(alsForm), inhalt, v.wer?.name) : null, form = wahl?.form || art;
       if (wahl?.belegt) passt.add(a.id);
-      const rest = wahl ? BESTAND.themaRein(form, tag, inhalt) || wer?.name || form.rest : form.rest;
-      const betrag = !form.betrag ? "" : b ? Math.abs(b.betrag).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + ({ EUR: "€", USD: "$", GBP: "£" }[b.waehrung] || b.waehrung) : betragAus(t);
+      const gelesen = b ? Math.abs(b.betrag).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + ({ EUR: "€", USD: "$", GBP: "£" }[b.waehrung] || b.waehrung) : betragAus(t), betrag = form.betrag ? gelesen : "";
+      // Steht der Betrag an anderer Stelle oder in anderer Schreibweise („Hausrat 13,34 EUR“), wird er dort neu eingesetzt
+      const geld = form.betrag ? null : b ? { wert: b.betrag, waehrung: b.waehrung || "EUR" } : gelesen ? { wert: +gelesen.replace(/[^\d,]/g, "").replace(",", "."), waehrung: gelesen.endsWith("$") ? "USD" : "EUR" } : null;
+      const rest = wahl ? BESTAND.themaRein(form, tag, inhalt, [], geld) || wer?.name || form.rest : form.rest;
       const gut = b ? b.art === "gutschrift" : /gutschrift|credit note/i.test(`${m.subject || ""} ${t.slice(0, 250)}`);
       const zusatz = quittung(a) && pdfs.length > 1 ? " Zahlungsbeleg" : "";
       const n = sichererName(`${tag} ${gut ? "G" : "R"} ${betrag ? betrag + " " : ""}${rest}${zusatz}${/\.[a-z]+$/i.exec(a.name)[0].toLowerCase()}`, a.name);
