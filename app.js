@@ -495,10 +495,12 @@ async function uebernehmen(d, v, ein, nrs = []) {
     try { await (ein.todo.ergaenzt ? kalenderErgaenzen("Büro", ein.todo.ergaenzt, [bezug]) : kalenderAufgabe(ein.todo.text, ein.todo.frist, ein.todo.bereich, bezug, v.zusammenfassung)); } catch (e) { aufgabeFehler = e; }
   }
   await statusAendern((s) => {
-    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, absender: v?.absender || undefined, ordner: zielPfad, zweitordner: ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, kalender: ein.todo && !aufgabeFehler && !test ? true : undefined, ergaenzt: ein.todo?.ergaenzt && !aufgabeFehler && !test ? true : undefined, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), aktionen: erg.length ? erg : undefined });
+    s.protokoll.push({ zeit: new Date().toISOString(), id: d.id, von: d.name, nach: ein.dateiname, absender: v?.absender || undefined, ordner: zielPfad, zweitordner: ein.zweitordner && !kopieFehler ? ein.zweitordner : undefined, todo: !!ein.todo, kalender: ein.todo && !aufgabeFehler && !test ? true : undefined, ergaenzt: ein.todo?.ergaenzt && !aufgabeFehler && !test ? true : undefined, test, wer: konto()?.name || "", geaendert: abweichungen(v, ein), berichtigt: (v?.dateiname || "") !== ein.dateiname ? !!v?.namePasst : undefined, aktionen: erg.length ? erg : undefined });
     if (s.protokoll.length > 500) s.protokoll = s.protokoll.slice(-500);
     if (ein.beleg && !test) try { BELEGWISSEN.lernen(s, v.beleg, ein.beleg); } catch (e) { console.warn("Lieferantenwissen", e); }   // Lernen darf das Ablegen nie stören
   });
+  // C260: Was eben gelernt wurde, gilt sofort für die übrigen Scans dieses Absenders
+  if (!test && v?.absender) for (const [id, r] of Object.entries(S.regel)) if (r.absender === v.absender) delete S.regel[id];
   const aFehler = aktionenMeldung(erg);
   const buchung = ein.euer && !test ? await euerNachAblage(ein.euer, `${EUER.business(zielPfad) || !ein.zweitordner ? zielPfad : ein.zweitordner}/${ein.dateiname}`) : null;
   if (buchung?.fehler) status(buchung.fehler, true);
@@ -1333,7 +1335,7 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
   $("#aform", dlg).addEventListener("change", (e) => beruehrt.add(e.target));
   for (const ev of ["input", "change"]) $("#aform", dlg).addEventListener(ev, namenZeigen);
   const setzen = (el, wert) => { if (el && wert && !beruehrt.has(el)) { el.value = wert; return true; } return false; };
-  let gelesen = null, lieferant = null;   // aus dem Beleg, wenn die Mail selbst weitergeleitet wurde
+  let gelesen = null, lieferant = null, belegNamen = {}, namePasst = new Set();   // aus dem Beleg, wenn die Mail selbst weitergeleitet wurde
   aktual();
   euer = euerBlock($("#aform", dlg), () => gewaehlt().map(ordnerVon), aktual);
   euer.erkannt({ datum, absender: absText, text: m.subject || "" });
@@ -1354,7 +1356,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
     // Eigene Weiterleitung oder Freemail: Ordner und Name richten sich nach dem Lieferanten im Beleg
     lieferant = bl && !bl.unsicher.includes("lieferant") && (!absender.address || FREEMAIL.test(absender.address)) ? LERNEN.lieferant(bl) : null;
     const wie = g0 || !lieferant ? g0 : LERNEN.fuer(m, { lieferant });
-    const belegNamen = LERNEN.belegNamen(m, anh, erg?.texte, wie, lieferant || (FREEMAIL.test(absender.address || "") && bl ? null : LERNEN.anbieter(absender)), erg?.belege, !!lieferant);
+    namePasst = new Set();
+    belegNamen = LERNEN.belegNamen(m, anh, erg?.texte, wie, lieferant || (FREEMAIL.test(absender.address || "") && bl ? null : LERNEN.anbieter(absender)), erg?.belege, !!lieferant, namePasst);
     teile.forEach((t, i) => { if (t.anh && belegNamen[t.anh.id]) setzen($(`[data-tn="${i}"]`, dlg), belegNamen[t.anh.id]); });
     if (!h) { zeigen("<p>Nichts Bekanntes erkannt – bitte selbst einordnen.</p>"); return; }
     // Ordner: gelernte Adresse geht vor, dann gelernter Absender, dann Ordnername, dann Stichwort
@@ -1427,7 +1430,8 @@ async function mailErledigen(m, absender, modus, nachArchiv, nachOhneArchiv) {
       const oft = (o) => abgelegt.filter((x) => x.ordner === o).length;
       const haupt = [...abgelegt].sort((x, y) => oft(y.ordner) - oft(x.ordner) || (x.art === "mail") - (y.art === "mail"))[0]?.ordner || "";
       const mitMail = abgelegt.some((x) => x.art === "mail"), mitAnh = abgelegt.some((x) => x.art === "anhang");
-      const tat = abgelegt.length ? { tu: "ablage", ordner: haupt, teile: mitMail && mitAnh ? "alles" : mitAnh ? "anhang" : "mail", aufgabe: !!auf, bereich: auf?.bereich || "", archiv, namen: abgelegt.filter((x) => x.art === "anhang").map((x) => x.name) }
+      const tat = abgelegt.length ? { tu: "ablage", ordner: haupt, teile: mitMail && mitAnh ? "alles" : mitAnh ? "anhang" : "mail", aufgabe: !!auf, bereich: auf?.bereich || "", archiv, namen: abgelegt.filter((x) => x.art === "anhang").map((x) => x.name),
+          ersetzt: g.filter((t) => t.art === "anhang").map((t) => (namePasst.has(t.anh.id) && belegNamen[t.anh.id] !== t.name ? belegNamen[t.anh.id] : null)) }
         : auf ? { tu: "aufgabe", aufgabe: true, bereich: auf.bereich, archiv } : { tu: "archiv" };
       if (abgelegt.length || auf) await statusAendern((s) => {
         if (haupt) s.mailOrdner = { ...(s.mailOrdner || {}), ...(adr ? { [adr]: haupt } : {}), ...(dom ? { [dom]: haupt } : {}) };

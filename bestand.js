@@ -61,12 +61,58 @@ const BESTAND = (() => {
     const { x, punkte } = treffer[0], anderer = treffer.find((y) => y.x.ordner !== x.ordner && y.punkte > punkte * 0.85);
     return { ordner: x.ordner, art: x.art, thema: x.name.replace(/\s*\(\d+\)$|\s+\d$/, "").trim(), tag: x.tag, wie: `${x.tag} ${x.art ? x.art + " " : ""}${x.name}`, n: x.n, monat: x.tag.length === 7, unsicher: !!anderer, oder: anderer ? anderer.x.ordner : "" };
   }
-  // Jahreszahl im Namen mitführen: „Abrechnung Waldwerke 2019“ (abgelegt 2020) → im Jahr 2027 „… 2026“
-  // Lange Nummern (Rechnungsnummer, Kennwort) gelten nur für das alte Schreiben, Namen von Personen nur, wenn sie auch im neuen stehen
-  function themaFuer(b, datum, text = "", ordner = []) {
-    const pers = personen(ordner), da = new Set(norm(text).split(/[^a-z]+/));
-    return b.thema.replace(/\b(20\d{2})\b/, (j) => (Math.abs(+b.tag.slice(0, 4) - +j) <= 1 ? String(+j + +datum.slice(0, 4) - +b.tag.slice(0, 4)) : j))
-      .split(" ").filter((w) => !/\d{5}/.test(w) && !/^(passwort|kennwort|pin)$/i.test(w) && !norm(w).split(/[^a-z]+/).some((x) => pers.has(x) && !da.has(x))).join(" ").replace(/[\s,&-]+$/, "").trim() || b.thema;
+  /* ---------- Name für das neue Schreiben aus einem alten Namen (C224, C260) ----------
+     Betrag, Rechnungsnummer, Datum und Monat galten nur für das alte Schreiben. Der Betrag wird neu eingesetzt, wenn er sicher gelesen ist;
+     das übrige fällt weg. Eine lange Nummer bleibt nur, wenn sie auch im neuen Schreiben steht (Vertrags- oder Kundennummer). */
+  const WAEHRUNG = "€|\\$|£|(?:EUR|USD|GBP|CHF)(?![a-z])", ZEICHEN = { EUR: "€", USD: "$", GBP: "£" };
+  const BETRAG = `(?<![\\d.,])(?:(?:${WAEHRUNG})\\s*)?(?:\\d{1,3}(?:\\.?\\d{3})*,\\d{2}(?!\\d)(\\s*)(${WAEHRUNG})?|(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(\\s*)(${WAEHRUNG}))`;
+  const MONATE = "januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember", KURZ = "jan|feb|mär|mrz|apr|jun|jul|aug|sept?|okt|nov|dez";
+  const MONAT = `(?<![a-zäöüß])(?:(?:${MONATE})(?![a-zäöüß-])(?:\\s+20\\d{2}(?!\\d))?|(?:${KURZ})\\.?\\s+20\\d{2}(?!\\d))`;
+  const hatBetrag = (thema) => new RegExp(BETRAG, "i").test(String(thema || "").normalize("NFC"));
+  // betrag = { wert, waehrung } oder null. ordner nur beim Archiv: Namen von Personen gelten dort nur, wenn sie auch im neuen Schreiben stehen
+  function themaRein(b, datum, text = "", ordner = [], betrag = null) {
+    const pers = personen(ordner), da = new Set(norm(text).split(/[^a-z]+/)), glatt = eng(text), WEG = "\u0001"; let erster = true;
+    const zahl = betrag ? Math.abs(betrag.wert).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "", code = betrag?.waehrung || "EUR";
+    let s = String(b.thema || "").normalize("NFC").replace(new RegExp(BETRAG, "gi"), (alt, l1, w1, l2, w2) => {
+      if (!zahl || !erster) return ` ${WEG} `; erster = false;
+      const w = w1 || w2, zeichen = w && w.toUpperCase() === code ? w : ZEICHEN[code] || code;
+      return `${zahl}${w ? (l1 ?? l2 ?? "") + zeichen : code === "EUR" ? "" : " " + zeichen}`;
+    });
+    s = s.replace(/(?<![a-zäöüß])(?:passwort|kennwort|pin)(?![a-zäöüß])(?:\s+\S*\d\S*)?/gi, ` ${WEG} `).replace(/(?<!\d)\d{1,2}\.\d{1,2}\.(?:20\d{2}|\d{2})?(?!\d)/g, ` ${WEG} `).replace(new RegExp(MONAT, "gi"), ` ${WEG} `);
+    s = s.split(/\s+/).map((w) => {
+      const j = /^(\D{0,2})(20\d{2})(\D{0,2})$/.exec(w);   // „Abrechnung Waldwerke 2019“ (abgelegt 2020) → im Jahr 2027 „… 2026“
+      if (j) { const von = +String(b.tag || "").slice(0, 4); return von && Math.abs(von - +j[2]) <= 1 ? j[1] + (+j[2] + +datum.slice(0, 4) - von) + j[3] : w; }
+      if (zahl && w.includes(zahl)) return w;
+      const lang = w.replace(/\D/g, "").length > 3 || /^(?:re|rg|inv|rnr)[-_.]?\d+$/i.test(w);
+      return lang && !(eng(w).length > 3 && glatt.includes(eng(w))) ? WEG : w;
+    }).join(" ");
+    // „Nr.“, „vom“, „bis“ vor einer weggefallenen Angabe fallen mit weg
+    const davor = new RegExp(`(^|\\s)(?:(?:rechnungs?|beleg|kunden|vertrags)?-?(?:nr|nummer)|no|re|rg|vom|bis|zum|für|ab|im|seit|und|-|–)\\.?:?\\s+(?=${WEG})`, "gi");
+    for (let alt = ""; alt !== s;) { alt = s; s = s.replace(davor, "$1").replace(new RegExp(`${WEG}\\s+${WEG}`, "g"), WEG); }
+    return s.split(WEG).join(" ").split(/\s+/).filter((w) => w && !/^[()[\]]+$/.test(w) && !norm(w).split(/[^a-z]+/).some((x) => pers.has(x) && !da.has(x))).join(" ").replace(/^[\s,&–-]+|[\s,&–-]+$/g, "");
+  }
+  const themaFuer = (b, datum, text, ordner, betrag) => themaRein(b, datum, text, ordner, betrag) || b.thema;
+
+  /* ---------- Mehrere Namen je Absender (C260) ----------
+     Eine Versicherung schickt „Hausrat“ und „Haftpflicht“. Gemerkt werden beide; welcher Name passt, entscheiden die Wörter im neuen Schreiben. */
+  const MAX_FORMEN = 8;
+  // Wörter eines Namens, an denen man das Thema erkennt: ohne Füllwörter, Absender, Betrag, Monat, Jahr
+  function merkmale(thema, absender = "", person = "") {
+    const ab = new Set(norm(absender).split(/[^a-z0-9]+/)), roh = String(thema || "").normalize("NFC").replace(new RegExp(BETRAG, "gi"), " ") + " " + String(person || "").replace(/^[^,]*,/, "");
+    return [...new Set(norm(roh).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^20\d\d$/.test(w) && (/[a-z]/.test(w) || w.length > 3) && !LEER.has(w) && !ab.has(w)))];
+  }
+  const formKennung = (f, absender) => merkmale(f.thema, absender, f.person).sort().join(" ");
+  // formen: ältester zuerst, der letzte ist der zuletzt bestätigte
+  function formMerken(formen, f, absender, statt) {
+    const k = formKennung(f, absender), alt = statt ? formKennung(statt, absender) : k, neu = !formen.some((x) => formKennung(x, absender) === k);
+    return [...formen.filter((x) => { const kx = formKennung(x, absender); return kx !== k && !(neu && kx === alt); }), f].slice(-MAX_FORMEN);
+  }
+  // Der zuletzt bestätigte Name gilt, außer ein älterer hat mehr eigene Wörter im Text. belegt: mindestens ein Wort des Namens steht im Schreiben
+  function formWaehlen(formen, text, absender) {
+    const t = norm(text), glatt = eng(t), einzeln = new Set(t.split(/[^a-z0-9]+/)), steht = (w) => (w.length > 5 ? glatt.includes(w) : einzeln.has(w));
+    const m = formen.map((f) => merkmale(f.thema, absender, f.person)), nur = (a, b) => m[a].filter((w) => !m[b].includes(w) && steht(w)).length;
+    let i = formen.length - 1; for (let k = i - 1; k >= 0; k--) if (nur(k, i) > nur(i, k)) i = k;
+    return { form: formen[i], belegt: !!m[i]?.some(steht), andere: formen.filter((_, k) => k !== i) };
   }
 
   /* ---------- Laden: Dateinamen der bekannten Ordner ---------- */
@@ -88,6 +134,6 @@ const BESTAND = (() => {
       LS.set("bestand", stand); return JSON.stringify(stand.themen) !== vorher;
     })().finally(() => { laeuft = null; }));
   }
-  return { lernen, finde, themaFuer, laden, themen: () => stand?.themen || [] };
+  return { lernen, finde, themaFuer, themaRein, hatBetrag, formMerken, formWaehlen, laden, themen: () => stand?.themen || [] };
 })();
 window.BESTAND = BESTAND;

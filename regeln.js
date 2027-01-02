@@ -19,20 +19,24 @@
     return { art, thema: s.trim(), person };
   }
 
-  // Regeln aus der Vergangenheit: je Absender der zuletzt bestätigte Ordner und Name
+  // Regeln aus der Vergangenheit: je Absender der zuletzt bestätigte Ordner und Name; weitere Namen desselben Absenders in „formen“ (C260)
   function lernen(status, vorschlaege) {
     const regeln = new Map();
     const vListe = (vorschlaege && vorschlaege.vorschlaege) || [];
     const nachId = new Map(vListe.map((v) => [v.id, v]));
-    const dazu = (absender, r) => {
+    const dazu = (absender, r, statt) => {
       const k = norm(absender); if (k.length < 4 || /^(rub|rueb)\b/.test(k)) return;
-      regeln.set(k, { ...r, absender, schluessel: k });   // spätere Einträge überschreiben frühere = zuletzt gilt
+      const formen = window.BESTAND ? window.BESTAND.formMerken(regeln.get(k)?.formen || [], r, absender, statt) : [r];
+      regeln.set(k, { ...r, absender, schluessel: k, formen });   // spätere Einträge überschreiben frühere = zuletzt gilt
     };
     for (const e of (status && status.protokoll) || []) {
-      if (e.test || e.mail || e.todo || !e.ordner || String(e.ordner).startsWith("Scans")) continue;
+      if (e.test || e.mail || !e.ordner || String(e.ordner).startsWith("Scans")) continue;
       const v = nachId.get(e.id);
       const absender = e.absender || (v && v.absender);
-      if (absender) dazu(absender, { ordner: e.ordner, zweitordner: e.zweitordner || "", ...zerlegeName(e.nach), zuletzt: String(e.zeit || "").slice(0, 10) });
+      // Umbenannt, obwohl der Vorschlag zum Text passte: eine Berichtigung, der alte Name gilt nicht mehr. Passte er nicht, war es ein anderes Thema, und beide bleiben.
+      // Einträge vor C260 sagen das nicht; für sie gilt wie bisher nur der letzte Name.
+      const statt = e.berichtigt !== false && e.geaendert?.dateiname?.[0] ? zerlegeName(e.geaendert.dateiname[0]) : null, tag = (/^\d{4}-\d{2}(?:-\d{2})?/.exec(e.nach || "") || [String(e.zeit || "").slice(0, 10)])[0];
+      if (absender) dazu(absender, { ordner: e.ordner, zweitordner: e.zweitordner || "", ...zerlegeName(e.nach), tag, zuletzt: String(e.zeit || "").slice(0, 10) }, statt);
     }
     const adressen = (status && status.mailOrdner) || {};
     return { regeln, adressen, bestand: window.BESTAND ? window.BESTAND.themen() : [] };   // bestand: Themen aus dem Archiv (C224)
@@ -302,7 +306,9 @@
       for (const r of gelernt.regeln.values()) {
         if ((von && von.includes(r.schluessel)) || t.includes(" " + r.schluessel + " ")) if (!best || r.schluessel.length > best.schluessel.length) best = r;
       }
-      if (best) treffer = { ...best, grund: "Absender" };
+      // C260: Welcher der Namen dieses Absenders passt zu diesem Schreiben?
+      const wahl = best && window.BESTAND ? window.BESTAND.formWaehlen(best.formen, `${info.betreff || ""} ${info.thema || ""} ${info.text}`, best.absender) : null;
+      if (best) treffer = { ...best, ...(wahl ? wahl.form : {}), wahl, grund: "Absender" };
     }
     // C224: Auf der Abrechnung stehen auch Krankenkasse und Bank. Deren gelernter Ordner gilt nicht, solange es einen Ordner für Abrechnungen gibt
     const lohnWorte = KATALOG.find((k) => k.id === "lohn").ordner;
@@ -318,7 +324,10 @@
     const ordnerKat = kat ? ordnerFuer(kat.regel.ordner, ordnerListe, lohn ? info.text : "") : "";
     const monat = lohn ? lohnMonat(info.text, datum) : "", ziel = (treffer && treffer.ordner) || (wie && wie.ordner) || ordnerKat;
     const zielordner = ziel && (lohn || wie) ? jahresOrdner(ziel, (monat || datum).slice(0, 4), ordnerListe) : ziel;
-    const roh = (lohn && absender) || (treffer && treffer.thema) || (wie && window.BESTAND.themaFuer(wie, datum, info.text, ordnerListe)) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
+    // C260: Betrag neu einsetzen, alte Nummern und Monate weglassen. Nicht sicher gelesen: lieber keiner als der alte
+    const betragNeu = beleg ? (beleg.unsicher.includes("betrag") || !beleg.betrag ? null : { wert: beleg.betrag, waehrung: beleg.waehrung }) : kat?.betrag ? { wert: kat.betrag, waehrung: "EUR" } : null;
+    const ausName = treffer && treffer.wahl ? window.BESTAND.themaRein(treffer, datum, info.text, [], betragNeu) : treffer && treffer.thema;
+    const roh = (lohn && absender) || ausName || (wie && window.BESTAND.themaFuer(wie, datum, info.text, ordnerListe, betragNeu)) || [kat && kat.regel.name, absender].filter(Boolean).join(" ") || "Schreiben";
     const thema = roh.replace(/[\\/:*?"<>|#%]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
     const person = (treffer && treffer.person) || "";
     const dateiname = lohn ? `${monat} ${thema}${endung(d.name)}` : `${wie && wie.monat ? datum.slice(0, 7) : datum} ${art ? art + " " : ""}${thema}${person ? " - " + person : ""}${endung(d.name)}`;
@@ -330,11 +339,15 @@
     if (kurz) teile.push(`Ablegen in „${kurz}“${treffer ? ` – wie zuletzt bei ${treffer.absender}` : wie ? ` – wie bei „${wie.wie}“${wie.n > 1 ? ` (${wie.n}× dort)` : ""}` : " – Ordner nach Stichwort"}.`);
     else teile.push("Keinen passenden Ordner gefunden – bitte wählen.");
     if (wie && wie.unsicher) teile.push(`Ähnliches liegt auch in „${wie.oder.split("/").slice(-2).join(" › ")}“ – bitte prüfen.`);
+    const vorbild = lohn ? null : treffer ? treffer.wahl && treffer : wie, offen = !lohn && treffer?.wahl && !treffer.wahl.belegt && treffer.wahl.andere.length > 0;
+    if (vorbild && !betragNeu && window.BESTAND.hatBetrag(vorbild.thema)) teile.push("Betrag nicht sicher gelesen – bitte im Dateinamen ergänzen.");
+    if (offen) teile.push(`Von diesem Absender gibt es mehrere Namen, zuletzt „${thema}“ – bitte prüfen.`);
     if (kat && kat.hinweis) teile.push(kat.hinweis);
     return {
       id: d.id, datei: d.name, quelle: "regel", datum, absender, art, person, betrag: kat ? kat.betrag : null, typ: kat ? kat.regel.id : "", typName: kat ? kat.regel.name : "", fachhinweis: (kat && kat.hinweis) || "",
       dateiname, zielordner, zweitordner: (treffer && treffer.zweitordner) || "", todo: todo || null, beleg, gelernt: !!treffer, fristImText: !!(kat && kat.fristImText),
-      sicherheit: wie && wie.unsicher ? "niedrig" : treffer && kat ? "hoch" : "mittel", dringend: kat ? kat.dringend : false,
+      namePasst: !lohn && !!treffer?.wahl?.belegt,
+      sicherheit: (wie && wie.unsicher) || offen ? "niedrig" : treffer && kat ? "hoch" : "mittel", dringend: kat ? kat.dringend : false,
       empfehlung: teile.join(" "),
       hinweis: `Vorschlag aus ${[treffer && `euren Ablagen (${treffer.grund} „${treffer.absender}“)`, wie && `eurem Archiv („${wie.wie}“)`, kat && `dem Stichwortkatalog (${kat.regel.name})`].filter(Boolean).join(" und ")}, ohne Claude. Claude kann bei Bedarf nachprüfen.`,
     };

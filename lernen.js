@@ -3,7 +3,8 @@
    archivieren, löschen. Daraus wird ein Vorschlag als Knopf an der E-Mail. Von allein passiert nie etwas.
    Belege von Anbietern, die hier noch nie bearbeitet wurden: Die App sucht im OneDrive den neuesten Beleg desselben
    Anbieters und schlägt dessen Ordner und Namensformat vor (nur lesend).
-   Gespeichert in status.json › gewohnheiten: Schlüssel → { name, letzte: [{ tu, ordner, teile, aufgabe, bereich, archiv, an, zeit, m }], vorlage, aus } */
+   Gespeichert in status.json › gewohnheiten: Schlüssel → { name, letzte: [{ tu, ordner, teile, aufgabe, bereich, archiv, an, zeit, m }], vorlage, vorlagen, aus }
+   vorlagen (C260): die letzten Namen desselben Anbieters, ältester zuerst; vorlage bleibt der letzte davon */
 "use strict";
 const LERNEN = (() => {
   const MAX_LETZTE = 5, MAX_EINTRAEGE = 300, TAG = 864e5;
@@ -46,24 +47,28 @@ const LERNEN = (() => {
   }
 
   /* ---------- Merken ---------- */
-  // „2026-12-07 R 13,34€ Microsoft.pdf“ → { betrag: true, rest: "Microsoft" }
+  // „2026-12-07 R 13,34€ Microsoft.pdf“ → { betrag: true, rest: "Microsoft", tag: "2026-12-07" }
   const NAME = /^(\d{4}-\d{2}-\d{2}) ([RG]) (?:\d[\d.]*,\d{2}\s*[€$]\s*)?(.+?)\.pdf$/i;
   function vorlageAus(name) {
     const m = NAME.exec(String(name || "")); if (!m) return null;
     const rest = m[3].replace(/ (?:Zahlungsbeleg|\d)$/i, "").trim();
-    return rest ? { betrag: /^\S+ [RG] \d[\d.]*,\d{2}\s*[€$]/.test(name), rest } : null;
+    return rest ? { betrag: /^\S+ [RG] \d[\d.]*,\d{2}\s*[€$]/.test(name), rest, tag: m[1] } : null;
   }
-  // In den Status schreiben (innerhalb von statusAendern). e = { tu, ordner, teile, aufgabe, bereich, archiv, an, namen }
+  const alsForm = (v) => ({ ...v, thema: v.rest });   // so erwartet es bestand.js
+  // In den Status schreiben (innerhalb von statusAendern). e = { tu, ordner, teile, aufgabe, bereich, archiv, an, namen, ersetzt }
   function eintragen(s, m, absender, e) {
     const k = schluessel(m, absender); if (!k) return;
     const alle = s.gewohnheiten = { ...(s.gewohnheiten || {}) }, g = { ...(alle[k.id] || {}), name: k.art === "sonst" ? (absender || absenderVon(m)).name || k.wer.name : k.wer.name };
-    const { namen = [], ...tat } = e, letzte = (g.letzte || []).slice(), vor = letzte[letzte.length - 1];
+    const { namen = [], ersetzt = [], ...tat } = e, letzte = (g.letzte || []).slice(), vor = letzte[letzte.length - 1];
     const neu = { ...tat, zeit: new Date().toISOString(), m: m.internetMessageId || m.conversationId || m.id };
     // Erst weitergeleitet oder abgelegt, dann weggeräumt: das ist eine Bearbeitung, nicht zwei
     if (vor && vor.m === neu.m && neu.tu === "archiv" && vor.tu !== "archiv") letzte[letzte.length - 1] = { ...vor, archiv: true };
     else letzte.push(neu);
     g.letzte = letzte.slice(-MAX_LETZTE);
-    const v = namen.map(vorlageAus).find(Boolean); if (v) g.vorlage = v;
+    const l = namen.map((n, i) => [vorlageAus(n), ersetzt[i] ? vorlageAus(ersetzt[i]) : null]).filter(([v]) => v); if (l.length) g.vorlage = l[0][0];
+    let formen = (g.vorlagen || (alle[k.id]?.vorlage ? [alle[k.id].vorlage] : [])).map(alsForm);
+    for (const [v, statt] of l.reverse()) formen = BESTAND.formMerken(formen, alsForm(v), g.name, statt && alsForm(statt));   // der erste Anhang zuletzt: er gilt wie bisher
+    if (l.length) g.vorlagen = formen.map(({ thema, ...v }) => v);
     alle[k.id] = g;
     const ids = Object.keys(alle);
     if (ids.length > MAX_EINTRAEGE) ids.sort((a, b) => String(alle[a].letzte?.at(-1)?.zeit).localeCompare(String(alle[b].letzte?.at(-1)?.zeit))).slice(0, ids.length - MAX_EINTRAEGE).forEach((x) => delete alle[x]);
@@ -82,7 +87,7 @@ const LERNEN = (() => {
       const n = l.filter((x) => gleich(x, z)).length;
       // Wegräumen erst vorschlagen, wenn es zweimal hintereinander so war
       if ((z.tu === "archiv" || z.tu === "loeschen") && !(l.length > 1 && gleich(l[l.length - 2], z))) return null;
-      return { ...z, ordner: z.ordner ? MERK.neu(z.ordner) : "", vorlage: g.vorlage || null, n, quelle: "gelernt", art: k.art, wer: k.wer };
+      return { ...z, ordner: z.ordner ? MERK.neu(z.ordner) : "", vorlage: g.vorlage || null, vorlagen: g.vorlagen || null, n, quelle: "gelernt", art: k.art, wer: k.wer };
     }
     const a = k.art === "beleg" && m.hasAttachments ? archiv[k.wer.wort]?.treffer : null;
     return a ? { tu: "ablage", ordner: MERK.neu(a.ordner), teile: "anhang", archiv: true, vorlage: a.vorlage, n: 0, quelle: "archiv", beispiel: a.beispiel, art: k.art, wer: k.wer } : null;
@@ -148,16 +153,22 @@ const LERNEN = (() => {
     }
     return "";
   }
+  // passt: hier landen Anhänge, bei denen der gelernte Name zum Inhalt passt (C260).
   // texte: Anhang-Kennung → Text des PDFs. Ergebnis: Anhang-Kennung → Name (nur für PDFs, nur bei bekanntem Format)
-  function belegNamen(m, anhaenge, texte, v, wer, belege = {}, weitergeleitet = false) {
+  function belegNamen(m, anhaenge, texte, v, wer, belege = {}, weitergeleitet = false, passt = new Set()) {
     const muster = v?.vorlage || ((artVon(m) === "beleg" || Object.keys(belege).length) && Object.values(S.status?.gewohnheiten || {}).some((g) => g.vorlage?.betrag) && wer ? { betrag: true, rest: wer.name } : null), eigen = (b) => weitergeleitet && b && !b.unsicher.includes("lieferant") && kurzName(b.lieferant) ? { betrag: true, rest: kurzName(b.lieferant) } : null;
     const pdfs = (anhaenge || []).filter((a) => (/\.pdf$/i.test(a.name) && texte?.[a.id]) || (belege[a.id] && /\.(?:jpe?g|png|webp)$/i.test(a.name))), quittung = (a) => /receipt|quittung|zahlungsbeleg/i.test(a.name), erg = {}, weg = new Set();
     for (const a of pdfs.slice().sort((x, y) => quittung(x) - quittung(y))) {
       const b = belege[a.id], art = muster || eigen(b); if (!art) continue;
-      const t = texte[a.id] || "", betrag = !art.betrag ? "" : b ? Math.abs(b.betrag).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + ({ EUR: "€", USD: "$", GBP: "£" }[b.waehrung] || b.waehrung) : betragAus(t);
+      const t = texte[a.id] || "", tag = (b && !b.unsicher.includes("datum") && b.datum) || datumAus(t) || String(m.receivedDateTime || "").slice(0, 10);
+      // C260: mehrere Namen je Anbieter – der passende zum Inhalt; alte Nummern und Monate fallen weg
+      const inhalt = `${m.subject || ""} ${t}`, wahl = v?.vorlage && muster === v.vorlage ? BESTAND.formWaehlen((v.vorlagen?.length ? v.vorlagen : [v.vorlage]).map(alsForm), inhalt, v.wer?.name) : null, form = wahl?.form || art;
+      if (wahl?.belegt) passt.add(a.id);
+      const rest = wahl ? BESTAND.themaRein(form, tag, inhalt) || wer?.name || form.rest : form.rest;
+      const betrag = !form.betrag ? "" : b ? Math.abs(b.betrag).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + ({ EUR: "€", USD: "$", GBP: "£" }[b.waehrung] || b.waehrung) : betragAus(t);
       const gut = b ? b.art === "gutschrift" : /gutschrift|credit note/i.test(`${m.subject || ""} ${t.slice(0, 250)}`);
       const zusatz = quittung(a) && pdfs.length > 1 ? " Zahlungsbeleg" : "";
-      const n = sichererName(`${(b && !b.unsicher.includes("datum") && b.datum) || datumAus(t) || String(m.receivedDateTime || "").slice(0, 10)} ${gut ? "G" : "R"} ${betrag ? betrag + " " : ""}${art.rest}${zusatz}${/\.[a-z]+$/i.exec(a.name)[0].toLowerCase()}`, a.name);
+      const n = sichererName(`${tag} ${gut ? "G" : "R"} ${betrag ? betrag + " " : ""}${rest}${zusatz}${/\.[a-z]+$/i.exec(a.name)[0].toLowerCase()}`, a.name);
       if (!weg.has(n)) { weg.add(n); erg[a.id] = n; }
     }
     // Die E-Rechnung heißt wie ihr PDF
