@@ -768,9 +768,9 @@ dialog.anzeige[open] { display: flex; flex-direction: column; }
 .az-kopf { display: flex; align-items: baseline; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid var(--linie); }
 .az-kopf b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .az-seite { flex: none; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.az-flaeche { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px; outline: none; }
+.az-flaeche { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px; outline: none; touch-action: pan-x pan-y; }
 .az-blatt { display: block; box-sizing: border-box; width: calc(min(100%, 1000px) * var(--zoom, 1)); max-width: none; height: auto; margin: 0 auto 10px; background: #fff; color: #111; }
-.az-blatt canvas { display: block; width: 100%; height: 100%; }
+.az-blatt canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 .az-text { margin: 0; padding: 12px; font: inherit; font-size: calc(15px * var(--zoom, 1)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .az-info { padding: 24px 12px 12px; text-align: center; color: var(--text-2); }
 .az-leiste { display: flex; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--linie); background: var(--flaeche); }

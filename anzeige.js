@@ -76,20 +76,25 @@ const ANZEIGE = (() => {
     if (vorspann) { const v = document.createElement("div"); v.className = "az-vorspann"; v.innerHTML = vorspann; flaeche.append(v); }
     flaeche.append(inhalt);
     const anzeige = dlg.querySelector(".az-seite"), kn = (n) => dlg.querySelector(`[data-az=${n}]`);
-    let stufe = 0, doc = null, zu = false, waechter = null; const urls = [];
+    let stufe = 1, doc = null, zu = false, waechter = null, uhr = 0; const urls = [];
     let setzen = () => {};
-    const zoom = (n) => {
-      const alt = STUFEN[stufe]; stufe = Math.max(0, Math.min(STUFEN.length - 1, n)); const f = STUFEN[stufe] / alt;
-      const mx = (flaeche.scrollLeft + flaeche.clientWidth / 2) * f, my = (flaeche.scrollTop + flaeche.clientHeight / 2) * f;
-      flaeche.style.setProperty("--zoom", STUFEN[stufe]); kn("kleiner").disabled = stufe === 0; kn("groesser").disabled = stufe === STUFEN.length - 1;
-      if (f !== 1) { flaeche.scrollLeft = mx - flaeche.clientWidth / 2; flaeche.scrollTop = my - flaeche.clientHeight / 2; }
-      setzen();
+    // z: 1 bis 5. x, y: Stelle auf dem Bildschirm, die stehen bleibt. Scharf gezeichnet wird, sobald die Finger ruhen
+    const zoom = (z, x, y) => {
+      z = Math.max(1, Math.min(5, z)); const r = flaeche.getBoundingClientRect(); x ??= r.left + flaeche.clientWidth / 2; y ??= r.top + flaeche.clientHeight / 2;
+      const aendern = () => { stufe = z; flaeche.style.setProperty("--zoom", z); };
+      if (z === stufe) aendern(); else RB_MEDIEN.stelleHalten(flaeche, inhalt.querySelectorAll(".az-blatt,.az-text"), x, y, aendern);
+      flaeche.style.touchAction = z > 1 ? "none" : "";   // vergrößert verschiebt RB_MEDIEN.schieben, sonst scrollt der Browser
+      kn("kleiner").disabled = z <= 1; kn("groesser").disabled = z >= STUFEN.at(-1);
+      clearTimeout(uhr); uhr = setTimeout(() => setzen(), 120);
     };
-    zoom(0);
+    zoom(1);
     kn("zu").addEventListener("click", () => dlg.close());
-    kn("kleiner").addEventListener("click", () => zoom(stufe - 1)); kn("groesser").addEventListener("click", () => zoom(stufe + 1));
-    flaeche.addEventListener("dblclick", () => zoom(stufe ? 0 : 2));
-    dlg.addEventListener("close", () => { zu = true; waechter?.disconnect(); doc?.destroy(); urls.forEach((u) => URL.revokeObjectURL(u)); dlg.remove(); });
+    kn("kleiner").addEventListener("click", () => zoom(STUFEN.findLast((s) => s < stufe - .01) || 1)); kn("groesser").addEventListener("click", () => zoom(STUFEN.find((s) => s > stufe + .01) || stufe));
+    flaeche.addEventListener("dblclick", (e) => zoom(stufe > 1 ? 1 : 2, e.clientX, e.clientY));
+    // Zwei Finger zoomen nur das Dokument, vergrößert verschiebt ein Finger frei (C258, medien.js)
+    RB_MEDIEN.schieben(flaeche, { nah: () => stufe > 1, stufe: () => stufe, zoom });
+    dlg.addEventListener("gesturestart", (e) => e.preventDefault());   // iOS: nicht die ganze Seite zoomen
+    dlg.addEventListener("close", () => { zu = true; clearTimeout(uhr); waechter?.disconnect(); doc?.destroy(); urls.forEach((u) => URL.revokeObjectURL(u)); dlg.remove(); });
     const nichtMoeglich = (text, blob) => {
       const p = document.createElement("p"); p.className = "az-info"; p.textContent = text + " ";
       const l = document.createElement("a"); l.className = "knopf"; l.rel = "noopener";
@@ -119,7 +124,7 @@ const ANZEIGE = (() => {
       // Nur Seiten in Sichtnähe zeichnen, entfernte wieder freigeben
       const nah = new Set();
       const zeichnen = async (b) => {
-        const z = STUFEN[stufe]; if (b.dataset.z === String(z)) return; b.dataset.z = z;
+        const z = stufe; if (b.dataset.z === String(z)) return; b.dataset.z = z;
         try {
           const s = await doc.getPage(+b.dataset.n), vp = s.getViewport({ scale: 1 }); b.style.aspectRatio = `${vp.width} / ${vp.height}`;
           const c = await malen(s, b.clientWidth || innerWidth);
